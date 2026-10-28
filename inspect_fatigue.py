@@ -73,7 +73,7 @@ def main():
 
     rows = sorted((fv.message_row(m) for m in msgs), key=lambda r: r[0])
     stream = [{"t": t, "pos": {"s": sp, "y": y if y is not None else 0.0, "x": x if x is not None else 0.0},
-               "p": {"io_239": ign}} for (t, sp, ign, y, x, _odo) in rows]
+               "p": {"io_239": ign}} for (t, sp, ign, y, x, _odo, _belt) in rows]
     result = fatigue_engine.analyze_telemetry_stream(stream, vehicle_name=args.vehicle)
     timeline = list(reversed(result["timeline"]))      # engine returns newest first
     violations = result["violations"]

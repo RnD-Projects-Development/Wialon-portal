@@ -23,7 +23,8 @@ import ssl
 import threading
 from collections import Counter
 from datetime import datetime, timedelta
-from flask import Flask, jsonify, request, render_template_string, Response
+from flask import Flask, abort, jsonify, request, render_template_string, Response, redirect
+from werkzeug.exceptions import HTTPException
 
 # Force UTF-8 stdout
 if sys.stdout.encoding != "utf-8":
@@ -36,26 +37,39 @@ import fleet_violations
 import reports
 import regions
 import review_modal
+import date_picker
 import theme
 import dashboard_data
 import dashboard_export
 import dashboard_page
 import violation_store
+import genuine_api
+import tenants
+from wialon_alerts import WialonSession
+
+# FleetView (TPL Trakker) side, served at /tcs. Kept fully separate from the Wialon code path above:
+# its own API client, its own snapshot store, its own nightly scheduler.
+import fleetview_client
+import fleetview_store
+import fleetview_archive
+import fleetview_history
+import fleetview_page
+import fleetview_summary_page
+import auth
 
 app = Flask(__name__)
+# Sign-in gates every route; an account's client decides whether it sees /unilever, /sos or /tcs. See auth.py.
+auth.init_app(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(BASE_DIR, "wialon_output")
 
-# Read from .env only (supabase_client copies it into the environment on import). Never write a token
-# here: code is committed, and a token in a commit stays in the history.
-WIALON_TOKEN = os.environ.get("WIALON_TOKEN", "")
-if not WIALON_TOKEN:
-    print("[Wialon] WIALON_TOKEN is not set in .env: live Wialon data is unavailable.")
+# Tokens are read from .env only (supabase_client copies it into the environment on import). Never write
+# a token here: code is committed, and a token in a commit stays in the history.
 WIALON_BASE_URL = os.environ.get("WIALON_BASE_URL", "https://hst-api.wialon.eu")
 
 SSL_CTX = ssl.create_default_context()
-CURRENT_SESSION = {"sid": None, "gis_sid": None, "gis_host": "https://geocode-maps.wialon.com", "uid": 601786058, "last_login": 0}
+# Coordinates -> address. Shared by every portal: it holds map addresses, not anything about a fleet.
 GEOCODE_CACHE = {}
 
 class InspectionReportCache:
@@ -94,32 +108,37 @@ class InspectionReportCache:
         with self._lock:
             self._cache.clear()
 
-INSPECTION_CACHE = InspectionReportCache(max_size=500)
-
 # ---------------------------------------------------------------------------
 # Wialon Live API Helpers & GIS Geocoding
 # ---------------------------------------------------------------------------
-def wialon_login():
-    """Obtain or reuse a live Wialon session ID and GIS session."""
+# Every helper below takes the Portal (one Wialon account, see Portal and tenants.py) it works for, so
+# one account's login, caches and data never serve another's.
+def wialon_login(p):
+    """Obtain or reuse a live Wialon session ID and GIS session for this portal's account."""
+    session = p.session
     now = time.time()
-    if CURRENT_SESSION["sid"] and (now - CURRENT_SESSION["last_login"] < 1200):
-        return CURRENT_SESSION["sid"]
+    if session["sid"] and (now - session["last_login"] < 1200):
+        return session["sid"]
 
-    url = f"{WIALON_BASE_URL}/wialon/ajax.html?svc=token/login&params=" + urllib.parse.quote(json.dumps({"token": WIALON_TOKEN}))
+    token = os.environ.get(p.tenant.token_env, "")
+    if not token:
+        print(f"[Wialon] {p.tenant.token_env} is not set in .env: live {p.tenant.label} data is unavailable.")
+        return None
+    url = f"{WIALON_BASE_URL}/wialon/ajax.html?svc=token/login&params=" + urllib.parse.quote(json.dumps({"token": token}))
     try:
         req = urllib.request.Request(url)
         with urllib.request.urlopen(req, timeout=15, context=SSL_CTX) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             if "eid" in data:
-                CURRENT_SESSION["sid"] = data["eid"]
-                CURRENT_SESSION["gis_sid"] = data.get("gis_sid")
-                CURRENT_SESSION["gis_host"] = data.get("gis_geocode", "https://geocode-maps.wialon.com")
-                CURRENT_SESSION["uid"] = data.get("user", {}).get("id", 601786058)
-                CURRENT_SESSION["last_login"] = now
-                print(f"[Wialon] Logged in live! SID: {data['eid'][:10]}... GIS SID: {str(data.get('gis_sid'))[:10]}...")
+                session["sid"] = data["eid"]
+                session["gis_sid"] = data.get("gis_sid")
+                session["gis_host"] = data.get("gis_geocode", "https://geocode-maps.wialon.com")
+                session["uid"] = data.get("user", {}).get("id")
+                session["last_login"] = now
+                print(f"[Wialon] {p.tenant.label} logged in live! SID: {data['eid'][:10]}... GIS SID: {str(data.get('gis_sid'))[:10]}...")
                 return data["eid"]
     except Exception as e:
-        print(f"[Wialon] Login error: {e}")
+        print(f"[Wialon] {p.tenant.label} login error: {e}")
     return None
 
 URDU_MAP = {
@@ -180,7 +199,7 @@ def clean_landmark_string(addr, lat, lon):
         return resolve_pakistan_corridor(lat, lon)
     return clean
 
-def batch_geocode_coords(coords_list):
+def batch_geocode_coords(p, coords_list):
     """
     Reverse geocode coordinates into actual human-readable landmarks, roads, and cities.
     Never leaves raw coordinates in the user interface.
@@ -205,10 +224,10 @@ def batch_geocode_coords(coords_list):
                 unique_missing[key] = {"lat": lat, "lon": lon}
 
     if unique_missing:
-        sid = wialon_login()
-        gis_sid = CURRENT_SESSION.get("gis_sid")
-        uid = CURRENT_SESSION.get("uid", 601786058)
-        gis_host = CURRENT_SESSION.get("gis_host", "https://geocode-maps.wialon.com")
+        wialon_login(p)
+        gis_sid = p.session.get("gis_sid")
+        uid = p.session.get("uid")
+        gis_host = p.session.get("gis_host", "https://geocode-maps.wialon.com")
 
         missing_items = list(unique_missing.items())[:50]
         CHUNK_SIZE = 25
@@ -250,9 +269,9 @@ def batch_geocode_coords(coords_list):
 
     return results
 
-def wialon_call(svc, params, retry=True):
+def wialon_call(p, svc, params, retry=True):
     """Execute a Wialon API call with automatic session re-login on expired SID (error 1 or 4)."""
-    sid = wialon_login()
+    sid = wialon_login(p)
     if not sid:
         return None
 
@@ -266,21 +285,20 @@ def wialon_call(svc, params, retry=True):
         if isinstance(data, dict) and data.get("error") in [1, 4]:
             if retry:
                 print(f"[Wialon] Session expired (error {data.get('error')}), re-authenticating...")
-                CURRENT_SESSION["sid"] = None
-                CURRENT_SESSION["last_login"] = 0
-                return wialon_call(svc, params, retry=False)
+                p.session["sid"] = None
+                p.session["last_login"] = 0
+                return wialon_call(p, svc, params, retry=False)
         return data
     except Exception as e:
         print(f"[Wialon] API error calling {svc}: {e}")
         return None
 
-DRIVER_CACHE = {"data": {}, "last_fetched": 0}
-
-def fetch_live_drivers_from_wialon():
-    """Fetch all 280 drivers and their assigned unit IDs from Wialon live API."""
+def fetch_live_drivers_from_wialon(p):
+    """Every driver in this account's resource and the unit each is bound to, from the live API."""
+    cache = p.drivers
     now = time.time()
-    if DRIVER_CACHE["data"] and (now - DRIVER_CACHE["last_fetched"] < 600):
-        return DRIVER_CACHE["data"]
+    if cache["data"] and (now - cache["last_fetched"] < 600):
+        return cache["data"]
 
     params = {
         "spec": {
@@ -294,24 +312,29 @@ def fetch_live_drivers_from_wialon():
         "from": 0,
         "to": 0
     }
-    data = wialon_call("core/search_items", params)
+    data = wialon_call(p, "core/search_items", params)
     mapping = {}
     if isinstance(data, dict) and "items" in data and len(data["items"]) > 0:
-        drvrs = data["items"][0].get("drvrs", {})
+        # a token can see other accounts' resources too (SOS's sees tpl_unilever): read our own only
+        resource = next((r for r in data["items"] if r.get("nm") == p.tenant.resource_name), None)
+        if resource is None:
+            print(f"[Wialon] resource {p.tenant.resource_name} not visible to the {p.tenant.label} token")
+            return cache["data"] or {}
+        drvrs = resource.get("drvrs", {})
         for did, d in drvrs.items():
             bu = d.get("bu")
-            name = d.get("n", "").replace("\ufeff", "").strip()
+            name = d.get("n", "").replace("﻿", "").strip()
             if bu and name:
                 mapping[int(bu)] = name
-        DRIVER_CACHE["data"] = mapping
-        DRIVER_CACHE["last_fetched"] = now
-        print(f"[Wialon] Successfully synced {len(mapping)} live driver-to-vehicle assignments from API.")
+        cache["data"] = mapping
+        cache["last_fetched"] = now
+        print(f"[Wialon] {p.tenant.label}: synced {len(mapping)} live driver-to-vehicle assignments from API.")
         return mapping
-    return DRIVER_CACHE["data"] or {}
+    return cache["data"] or {}
 
-def fetch_live_vehicles_from_wialon():
+def fetch_live_vehicles_from_wialon(p):
     """Fetch all vehicles live from Wialon API with the 6 core fields and driver names."""
-    driver_map = fetch_live_drivers_from_wialon()
+    driver_map = fetch_live_drivers_from_wialon(p)
 
     params = {
         "spec": {
@@ -325,27 +348,29 @@ def fetch_live_vehicles_from_wialon():
         "from": 0,
         "to": 0
     }
-    data = wialon_call("core/search_items", params)
+    data = wialon_call(p, "core/search_items", params)
     if isinstance(data, dict) and "items" in data and len(data["items"]) > 0:
-        return parse_raw_wialon_items(data["items"], driver_map=driver_map)
+        return parse_raw_wialon_items(p, data["items"], driver_map=driver_map)
 
-    print("[Wialon] Live search returned no items or error. Using cached snapshot.")
-    return load_cached_vehicles(driver_map=driver_map)
+    print(f"[Wialon] {p.tenant.label}: live search returned no items or error. Using cached snapshot.")
+    return load_cached_vehicles(p, driver_map=driver_map)
 
-def load_cached_vehicles(driver_map=None):
-    cache_path = os.path.join(OUTPUT_DIR, "02_search_all_units_full_data.json")
-    if os.path.exists(cache_path):
+def load_cached_vehicles(p, driver_map=None):
+    # only a tenant with an offline snapshot of its own has one to fall back to
+    cache_path = p.tenant.snapshot_file
+    if cache_path and os.path.exists(cache_path):
         with open(cache_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-            return parse_raw_wialon_items(data.get("items", []), driver_map=driver_map)
+            return parse_raw_wialon_items(p, data.get("items", []), driver_map=driver_map)
     return []
 
-def parse_raw_wialon_items(items, driver_map=None):
+def parse_raw_wialon_items(p, items, driver_map=None):
     if driver_map is None:
-        driver_map = fetch_live_drivers_from_wialon()
+        driver_map = fetch_live_drivers_from_wialon(p)
 
     now_unix = int(time.time())
     parsed = []
+    odometer_param, ignition_param = p.tenant.odometer_param, p.tenant.ignition_param
 
     for item in items:
         if not isinstance(item, dict):
@@ -354,23 +379,23 @@ def parse_raw_wialon_items(items, driver_map=None):
         nm = item.get("nm", "Unknown")
         pos = item.get("pos") or {}
         lmsg = item.get("lmsg") or {}
-        p = (lmsg.get("p") or {}) if isinstance(lmsg, dict) else {}
+        params = (lmsg.get("p") or {}) if isinstance(lmsg, dict) else {}
 
         # The Core Telemetry Fields:
         speed = float(pos.get("s") or 0.0)                               # 1. Speed (km/h)
         lat = float(pos.get("y") or 0.0)                                 # 2. Location (lat)
         lon = float(pos.get("x") or 0.0)                                 # 2. Location (lon)
-        # 3. Mileage (Physical Odometer km from io_16 in meters, with cnm fallback)
-        io_16 = p.get("io_16")
+        # 3. Mileage (physical odometer, in metres above 10,000, with cnm fallback)
+        raw_odo = params.get(odometer_param)
         cnm_val = item.get("cnm") or 0
-        if io_16 is not None and float(io_16) > 0:
-            raw_odo = float(io_16)
+        if raw_odo is not None and float(raw_odo) > 0:
+            raw_odo = float(raw_odo)
             mileage = round(raw_odo * 0.001, 1) if raw_odo > 10000 else round(raw_odo, 1)
         elif cnm_val and float(cnm_val) > 0:
             mileage = round(float(cnm_val) / 1000.0, 1)
         else:
             mileage = 0.0
-        ignition = int(p.get("io_239") or 0)                             # 4. Physical Ignition Wire (io_239)
+        ignition = int(params.get(ignition_param) or 0)                  # 4. Physical ignition wire
         engine_on = (ignition == 1)                                      # 5. Engine ON flag (strict physical ignition)
         t = pos.get("t") or lmsg.get("t") or now_unix                    # 6. Timestamp
 
@@ -407,50 +432,112 @@ def parse_raw_wialon_items(items, driver_map=None):
     return parsed
 
 # ---------------------------------------------------------------------------
-# Fleet violations (every vehicle, refreshed in the background)
+# Portals: one per Wialon account (tenants.py)
 # ---------------------------------------------------------------------------
-MONITOR = fleet_violations.FleetViolationMonitor(
-    cache_path=os.path.join(OUTPUT_DIR, "fleet_telemetry_cache.json.gz"),
-    driver_lookup=fetch_live_drivers_from_wialon,
-)
-VIOLATION_TYPE_KEYS = [t["key"] for t in fleet_violations.VIOLATION_TYPES]
+# Fatigue Driving emails are Unilever's only (tenants.Tenant.fatigue_alerts); the queue table is its own.
 ALERTS = notifier.FatigueAlerter(lambda: db.supabase_client)
-REPORTS = reports.ReportService(
-    cache_dir=os.path.join(OUTPUT_DIR, "report_cache"),
-    driver_lookup=fetch_live_drivers_from_wialon,
-    store=violation_store.ViolationStore(db.supabase_client),
-    locate=lambda violations: with_locations(violations),
-    notify=ALERTS.enqueue,
-)
+
+
+class Portal:
+    """Everything the violations portal holds for one Wialon account: its live login, driver list,
+    fleet monitor, archive (ReportService over the tenant's own Supabase tables) and every cache.
+    Nothing here is shared with another account's Portal."""
+
+    def __init__(self, tenant):
+        self.tenant = tenant
+        os.makedirs(tenant.output_dir, exist_ok=True)
+        self.session = {"sid": None, "gis_sid": None, "gis_host": "https://geocode-maps.wialon.com",
+                        "uid": None, "last_login": 0}
+        self.drivers = {"data": {}, "last_fetched": 0}
+        self.inspections = InspectionReportCache(max_size=500)
+        self.limits_cache = {"at": 0, "items": []}
+        self.payloads = {}
+        self.payload_lock = threading.Lock()
+        self.monitor = fleet_violations.FleetViolationMonitor(
+            cache_path=os.path.join(tenant.output_dir, "fleet_telemetry_cache.json.gz"),
+            driver_lookup=lambda: fetch_live_drivers_from_wialon(self),
+            tenant=tenant,
+        )
+        self.reports = reports.ReportService(
+            cache_dir=os.path.join(tenant.output_dir, "report_cache"),
+            driver_lookup=lambda: fetch_live_drivers_from_wialon(self),
+            store=violation_store.ViolationStore(db.supabase_client, prefix=tenant.table_prefix,
+                                                 alerts=tenant.fatigue_alerts),
+            locate=lambda violations: with_locations(self, violations),
+            notify=ALERTS.enqueue if tenant.fatigue_alerts else None,
+            tenant=tenant,
+        )
+        self.reports.after_prewarm = lambda: warm_payloads(self)
+
+    def config(self):
+        return fatigue_engine.get_compliance_config(self.tenant.config_path)
+
+    def start_background_jobs(self):
+        # Reports read the nightly archive, so the rolling fleet scan (monitor.start) is no longer run: it
+        # re-downloaded 24 hours of telemetry for every vehicle every 5 minutes for a view the portal dropped.
+        self.reports.start_scheduler()
+
+
+def _seed_config(tenant):
+    """A new tenant starts from Unilever's current limits; after that the two are edited separately."""
+    if tenant.config_path != tenants.UNILEVER.config_path and not os.path.exists(tenant.config_path):
+        fatigue_engine.save_compliance_config(fatigue_engine.get_compliance_config(tenants.UNILEVER.config_path),
+                                              tenant.config_path)
+
+
+PORTALS = {}
+for _tenant in tenants.TENANTS.values():
+    if not os.environ.get(_tenant.token_env):
+        # its pages answer 503 until the token is added to .env and the portal restarted
+        print(f"[Wialon] {_tenant.token_env} is not set in .env: the {_tenant.label} portal is unavailable.")
+        continue
+    _seed_config(_tenant)
+    PORTALS[_tenant.key] = Portal(_tenant)
+
+
+def current_portal():
+    """The Portal the request's path belongs to (/api/sos/... -> SOS, /api/... -> Unilever). auth.py has
+    already checked that the signed-in account owns that path."""
+    tenant = tenants.for_path(request.path) or tenants.UNILEVER
+    p = PORTALS.get(tenant.key)
+    if p is None:
+        abort(503, f"The {tenant.label} portal is not configured: set {tenant.token_env} in .env and restart.")
+    return p
 
 
 def fatigue_violations_by_key(keys):
     """{alert key: violation record} for queued alerts, read back out of the archive so the email
     describes exactly what the portal shows. Keys carry their own timestamp, so the days to read are
-    known without touching the queue table again."""
+    known without touching the queue table again. Alerts are Unilever's only."""
     if not keys:
         return {}
+    p = PORTALS["unilever"]
     days = sorted({notifier.key_day(k) for k in keys})
-    stored = REPORTS.store.load(days[0], days[-1], types=[notifier.ALERT_TYPE])
-    return {notifier.alert_key(v): v for v in with_locations(stored)}
+    stored = p.reports.store.load(days[0], days[-1], types=[notifier.ALERT_TYPE])
+    return {notifier.alert_key(v): v for v in with_locations(p, stored)}
+
+
+def start_background_jobs():
+    for p in PORTALS.values():
+        p.start_background_jobs()
+    if "unilever" in PORTALS:
+        ALERTS.start_worker(fatigue_violations_by_key)
+    fleetview_archive.start_scheduler()
 
 
 @app.before_request
 def ensure_background_jobs_running():
-    # Reports read the nightly archive, so the rolling fleet scan (MONITOR.start) is no longer run: it
-    # re-downloaded 24 hours of telemetry for every vehicle every 5 minutes for a view the portal dropped.
-    REPORTS.start_scheduler()
-    ALERTS.start_worker(fatigue_violations_by_key)
+    start_background_jobs()
 
 
-def with_locations(violations):
+def with_locations(p, violations):
     """Copies of violation records with a display location: Wialon's own address for notification
     violations, reverse geocoding for violations calculated from telemetry."""
     out = [dict(v) for v in violations]
     todo = [v for v in out if not v.get("location")]      # archived violations already carry one
     needs_geocode = [v for v in todo if not v.get("address")]
     if needs_geocode:
-        geocoded = batch_geocode_coords([{"lat": v["lat"] or 0.0, "lon": v["lon"] or 0.0} for v in needs_geocode])
+        geocoded = batch_geocode_coords(p, [{"lat": v["lat"] or 0.0, "lon": v["lon"] or 0.0} for v in needs_geocode])
         for v, loc in zip(needs_geocode, geocoded):
             v["location"] = loc
     for v in todo:
@@ -459,25 +546,38 @@ def with_locations(violations):
     return out
 
 
-def violation_types_payload():
+def violation_types_payload(p):
     """Types in display order with a one-line explanation; Fatigue Driving uses the saved limits."""
-    cfg = fatigue_engine.get_compliance_config()
+    cfg = p.config()
     minutes = fatigue_engine.parse_time_str_to_minutes
     fatigue_text = (f"{cfg['max_continuous_drive_day']} h of driving ({cfg['max_continuous_drive_night']} h at night) "
                     f"with no {minutes(cfg['min_reset_stop'])}-min stop, then no {minutes(cfg['min_break_day'])}-min break")
     return [{"key": t["key"], "label": t["label"],
              "description": fatigue_text if t["key"] == "FATIGUE_DRIVING" else t["description"]}
-            for t in fleet_violations.VIOLATION_TYPES]
+            for t in p.tenant.violation_types]
 
 
 def scan_status_payload(status):
     return {key: status.get(key) for key in
             ("state", "units_total", "units_loaded", "last_refresh", "window_from", "window_to", "messages", "error")}
 
+
+def api_route(path, unilever_only=False, **options):
+    """Registers a view under every portal's API prefix: /api<path> for Unilever, /api/sos<path> for SOS.
+    The view finds its portal with current_portal(); auth.py keeps each account to its own prefix."""
+    def register(view):
+        for tenant in tenants.TENANTS.values():
+            if unilever_only and tenant is not tenants.UNILEVER:
+                continue
+            endpoint = view.__name__ if tenant is tenants.UNILEVER else f"{tenant.key}_{view.__name__}"
+            app.add_url_rule(tenant.api + path, endpoint, view, **options)
+        return view
+    return register
+
 # ---------------------------------------------------------------------------
 # API Routes
 # ---------------------------------------------------------------------------
-@app.route("/api/summary")
+@api_route("/summary")
 def api_summary():
     """Benign endpoint for legacy / cached browser pollers."""
     return jsonify({"status": "ok", "message": "Summary KPI cards retired in favor of single paginated vehicle table."})
@@ -518,21 +618,22 @@ def vehicle_matches_query(v, query):
 
     return False
 
-@app.route("/api/vehicles")
+@api_route("/vehicles")
 def api_vehicles():
     """
     Primary endpoint for the violations table: every vehicle with at least one violation of the
     displayed types in the last 24 hours, taken from the background fleet monitor.
     """
+    p = current_portal()
     page = max(1, int(request.args.get("page", 1)))
     limit = max(1, int(request.args.get("limit", 6)))
     search = request.args.get("search", "").strip()
     type_filter = request.args.get("status", "").strip().upper()
 
-    snap = MONITOR.snapshot()
-    vehicles = fetch_live_vehicles_from_wialon()
+    snap = p.monitor.snapshot()
+    vehicles = fetch_live_vehicles_from_wialon(p)
 
-    by_type = {key: 0 for key in VIOLATION_TYPE_KEYS}
+    by_type = {key: 0 for key in p.tenant.type_keys}
     violating_vehicles = []
     for v in vehicles:
         vios = snap["violations"].get(v.get("id"))
@@ -571,7 +672,7 @@ def api_vehicles():
             "total_violations": sum(by_type.values()),
             "by_type": by_type,
         },
-        "types": violation_types_payload(),
+        "types": violation_types_payload(p),
         "scan": scan_status_payload(snap["status"]),
         "live_timestamp": datetime.now(fleet_violations.PKT).strftime("%Y-%m-%d %H:%M:%S")
     })
@@ -597,19 +698,19 @@ def requested_window(args):
     return window_from, window_to
 
 
-def inspection_payload(vehicle_id, vehicle_name, window_from, window_to, bypass_cache=False):
+def inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypass_cache=False):
     """
     One vehicle's telemetry stream over the window, geocoded, with its violations. Returns
     (payload, from_cache); the cache is what makes exporting the stream you are looking at free.
     """
     cache_key = f"inspect:{vehicle_id}:{window_from}:{window_to}"
     if not bypass_cache:
-        cached = INSPECTION_CACHE.get(cache_key)
+        cached = p.inspections.get(cache_key)
         if cached is not None:
             return cached, True
 
-    report = MONITOR.vehicle_report(int(vehicle_id), window_from, window_to,
-                                    lead_sec=fleet_violations.TELEMETRY_LEAD_SEC)
+    report = p.monitor.vehicle_report(int(vehicle_id), window_from, window_to,
+                                      lead_sec=fleet_violations.TELEMETRY_LEAD_SEC)
     timeline = report["result"].get("timeline", [])
 
     # Geocode timeline locations, keeping the coordinates the address is about
@@ -622,11 +723,11 @@ def inspection_payload(vehicle_id, vehicle_name, window_from, window_to, bypass_
             except ValueError:
                 row["lat"] = row["lon"] = None
             coords_to_geo.append({"lat": row["lat"] or 0.0, "lon": row["lon"] or 0.0})
-        for row, g in zip(timeline, batch_geocode_coords(coords_to_geo)):
+        for row, g in zip(timeline, batch_geocode_coords(p, coords_to_geo)):
             if g and g != "No GPS Fix":
                 row["location"] = g
 
-    violations = with_locations(report["violations"])
+    violations = with_locations(p, report["violations"])
 
     # Tag telemetry message rows with any violations that occurred at that time
     if timeline and violations:
@@ -637,14 +738,14 @@ def inspection_payload(vehicle_id, vehicle_name, window_from, window_to, bypass_
             closest_row = min(timeline, key=lambda r: abs(r.get("time_unix", 0) - v_time))
             if abs(closest_row.get("time_unix", 0) - v_time) <= 300:
                 v_type = v.get("type", "VIOLATION")
-                v_label = fleet_violations.TYPE_LABELS.get(v_type, v_type)
+                v_label = p.tenant.type_labels.get(v_type, v_type)
                 curr_status = closest_row.get("status", "")
                 if not curr_status or curr_status == "Normal":
                     closest_row["status"] = f"VIOLATION ({v_label})"
                 elif "VIOLATION" not in curr_status and "BREACH" not in curr_status:
                     closest_row["status"] = f"VIOLATION ({v_label})"
 
-    driver = fetch_live_drivers_from_wialon().get(int(vehicle_id)) or "Unassigned"
+    driver = fetch_live_drivers_from_wialon(p).get(int(vehicle_id)) or "Unassigned"
 
     payload = {
         "vehicle": vehicle_name,
@@ -666,11 +767,11 @@ def inspection_payload(vehicle_id, vehicle_name, window_from, window_to, bypass_
             "by_type": dict(Counter(v["type"] for v in violations))
         }
     }
-    INSPECTION_CACHE.set(cache_key, payload, ttl_seconds=120)
+    p.inspections.set(cache_key, payload, ttl_seconds=120)
     return payload, False
 
 
-@app.route("/api/vehicle-report")
+@api_route("/vehicle-report")
 def api_vehicle_report():
     """
     Inspect view for one vehicle: its telemetry stream re-read from Wialon, Fatigue Driving evaluated on
@@ -680,6 +781,7 @@ def api_vehicle_report():
     raised on - the continuous drive run for Fatigue Driving, a few minutes either side of the trigger
     for a notification alert - so the stream shows what the vehicle was doing when the alert fired.
     """
+    p = current_portal()
     vehicle_id = request.args.get("vehicleId", "").strip()
     vehicle_name = request.args.get("vehicleName", "Selected Vehicle")
     if not vehicle_id.isdigit():
@@ -691,7 +793,7 @@ def api_vehicle_report():
 
     bypass_cache = request.args.get("bypass_cache", "0").lower() in ["1", "true", "yes"]
     try:
-        payload, from_cache = inspection_payload(vehicle_id, vehicle_name, window_from, window_to, bypass_cache)
+        payload, from_cache = inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypass_cache)
     except Exception as exc:
         print(f"[Vehicle Report] Failed for {vehicle_name} ({vehicle_id}): {exc}")
         return jsonify({"error": f"Could not load telemetry for {vehicle_name} from Wialon: {exc}"}), 502
@@ -700,22 +802,22 @@ def api_vehicle_report():
     resp.headers["X-Cache"] = "HIT" if from_cache else "MISS"
     return resp
 
-def build_compliance_report(selected_vehicle=None):
+def build_compliance_report(p, selected_vehicle=None):
     """Compiles the report of every violating vehicle in the fleet monitor's current 24h window."""
-    snap = MONITOR.snapshot()
+    snap = p.monitor.snapshot()
     status = snap["status"]
-    all_units = fetch_live_vehicles_from_wialon()
+    all_units = fetch_live_vehicles_from_wialon(p)
     if selected_vehicle:
         all_units = [u for u in all_units if u.get("vehicle") == selected_vehicle or str(u.get("id")) == str(selected_vehicle)]
 
-    categories = {key: 0 for key in VIOLATION_TYPE_KEYS}
+    categories = {key: 0 for key in p.tenant.type_keys}
     violating_items = []
     all_detailed_violations = []
     for u in all_units:
         vios = snap["violations"].get(u.get("id"))
         if not vios:
             continue
-        vios = with_locations(vios)
+        vios = with_locations(p, vios)
         for v in vios:
             categories[v["type"]] += 1
         all_detailed_violations.extend(vios)
@@ -728,7 +830,7 @@ def build_compliance_report(selected_vehicle=None):
             "violation_counts": dict(Counter(v["type"] for v in vios))
         })
 
-    all_detailed_violations.sort(key=lambda v: v["time_unix"], reverse=True)
+    all_detailed_violations.sort(key=lambda v: v["time_unix"])
     violating_items.sort(key=lambda x: -x["violation_count"])
 
     return {
@@ -742,12 +844,13 @@ def build_compliance_report(selected_vehicle=None):
         "total_violating_vehicles": len(violating_items),
         "total_violations": len(all_detailed_violations),
         "categories": categories,
-        "category_labels": {t["key"]: t["label"] for t in fleet_violations.VIOLATION_TYPES},
+        "category_labels": dict(p.tenant.type_labels),
         "items": violating_items,
         "detailed_violations": all_detailed_violations
     }
 
-@app.route("/api/generate-report", methods=["POST"])
+# Unilever only: the generated_reports table it saves to holds Unilever reports and has no tenant column
+@api_route("/generate-report", unilever_only=True, methods=["POST"])
 def api_generate_report():
     """
     Explicitly triggered ONLY when the user clicks 'Generate Report'.
@@ -756,12 +859,13 @@ def api_generate_report():
     3. Returns the saved report to display in the frontend modal.
     """
     try:
+        p = current_portal()
         data = request.get_json() or {}
-        status = MONITOR.snapshot()["status"]
+        status = p.monitor.snapshot()["status"]
         if status.get("state") != "ready":
             return jsonify({"status": "error", "message": f"Fleet scan still loading ({status.get('units_loaded', 0)}/{status.get('units_total', 0)} vehicles). Try again in a minute."}), 503
 
-        report_payload = build_compliance_report(selected_vehicle=data.get("vehicle"))
+        report_payload = build_compliance_report(p, selected_vehicle=data.get("vehicle"))
 
         # Save to Supabase (and local SQLite backup)
         save_res = db.save_generated_report(report_payload)
@@ -775,25 +879,28 @@ def api_generate_report():
         print(f"[Generate Report] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
-@app.route("/api/export-csv", methods=["GET"])
+@api_route("/export-csv", methods=["GET"])
 def api_export_csv():
     """Flat CSV of every violation in the report being viewed: one row per violation."""
     try:
         import io, csv
-        rep = REPORTS.report(request.args.get("report_id", "").strip())
+        p = current_portal()
+        rep = p.reports.report(request.args.get("report_id", "").strip())
         if not rep:
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
-        payload = report_payload(rep)
+        payload = report_payload(p, rep)
 
         output = io.StringIO()
         output.write("﻿")  # UTF-8 BOM for Microsoft Excel
         writer = csv.writer(output)
-        writer.writerow(["#", "Vehicle", "Driver", "Violation Time (PKT)", "Violation Type",
-                         "Continuous Drive (min)", "Day / Night", "Rest Taken (min)", "Speed (km/h)", "Ignition",
-                         "Odometer (km)", "Location", "Latitude", "Longitude", "Details"])
+        seatbelt = bool(p.tenant.seatbelt_sensor)
+        writer.writerow(["#", "Vehicle", "Driver", "Region", "Violation Time (PKT)", "Violation Type",
+                         "Continuous Drive (min)", "Day / Night", "Rest Taken (min)", "Speed (km/h)", "Ignition"]
+                        + (["Seatbelt"] if seatbelt else [])
+                        + ["Odometer (km)", "Location", "Latitude", "Longitude", "Details"])
 
         rows = sorted((v for item in payload["vehicles"] for v in item["violations"]),
-                      key=lambda v: v["time_unix"], reverse=True)
+                      key=lambda v: v["time_unix"])
         for idx, vio in enumerate(rows, 1):
             tel = vio.get("telemetry") or {}
             speed = tel.get("speed_kmh", vio.get("speed_kmh"))
@@ -811,6 +918,7 @@ def api_export_csv():
                 vio["rest_minutes"] if vio.get("rest_minutes") is not None else "",
                 speed if speed is not None else "",
                 ("IGN ON" if tel.get("ignition") == 1 else "IGN OFF") if tel else "",
+            ] + ([tel.get("seatbelt") or ""] if seatbelt else []) + [
                 tel.get("odometer_km") or "",
                 vio.get("location", ""),
                 vio.get("lat"),
@@ -821,26 +929,27 @@ def api_export_csv():
         period = payload["label"].replace(" ", "_")
         filename = f"Violations_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.csv"
         return Response(output.getvalue(), mimetype="text/csv",
-                        headers={"Content-Disposition": f"attachment; filename={filename}",
+                        headers={"Content-Disposition": attachment(filename),
                                  "Content-Type": "text/csv; charset=utf-8"})
     except Exception as e:
         print(f"[Export CSV] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
-WIALON_LIMITS_CACHE = {"at": 0, "items": []}
 
+def wialon_alert_limits(p):
+    """The thresholds behind the portal's Wialon alert types, read from the notifications themselves."""
+    cache = p.limits_cache
+    if time.time() - cache["at"] < 600 and cache["items"]:
+        return cache["items"]
 
-def wialon_alert_limits():
-    """The thresholds behind the six Wialon alert types, read from the notifications themselves."""
-    if time.time() - WIALON_LIMITS_CACHE["at"] < 600 and WIALON_LIMITS_CACHE["items"]:
-        return WIALON_LIMITS_CACHE["items"]
-
-    session = reports.WialonSession(fleet_violations.load_env().get("WIALON_BASE_URL", "https://hst-api.wialon.eu"),
-                                    fleet_violations.load_env()["WIALON_TOKEN"])
+    env = fleet_violations.load_env()
+    session = WialonSession(env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu"), env[p.tenant.token_env])
     try:
-        resource = session.search("avl_resource", 1 | 0x400)[0]
+        resource = next((r for r in session.search("avl_resource", 1 | 0x400) if r["nm"] == p.tenant.resource_name), None)
+        if resource is None:
+            raise RuntimeError(f"Wialon resource {p.tenant.resource_name} is not visible to this token")
         by_name = {n["n"]: n for n in (resource.get("unf") or {}).values()}
-        wanted = {t["evt_name"]: t for t in fleet_violations.VIOLATION_TYPES if t["evt_name"]}
+        wanted = {t["evt_name"]: t for t in p.tenant.violation_types if t["evt_name"]}
         ids = [int(by_name[name]["id"]) for name in wanted if name in by_name]
         details = session.call("resource/get_notification_data", {"itemId": resource["id"], "col": ids}) if ids else []
     finally:
@@ -871,27 +980,31 @@ def wialon_alert_limits():
                       "note": note or "set in Wialon", "disabled": bool(n.get("fl", 0) & 0x2),
                       "wialon_rule": n["n"]})
 
-    order = [t["key"] for t in fleet_violations.VIOLATION_TYPES]
+    order = p.tenant.type_keys
     items.sort(key=lambda x: order.index(x["key"]) if x["key"] in order else 99)
-    WIALON_LIMITS_CACHE.update(at=time.time(), items=items)
+    cache.update(at=time.time(), items=items)
     return items
 
 
-@app.route("/api/wialon-limits")
+@api_route("/wialon-limits")
 def api_wialon_limits():
     try:
-        return jsonify({"limits": wialon_alert_limits()})
+        return jsonify({"limits": wialon_alert_limits(current_portal())})
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[Wialon limits] {e}")
         return jsonify({"limits": [], "error": str(e)}), 502
 
-def write_styled_sheet(ws, columns, rows):
+
+def write_styled_sheet(ws, columns, rows, start_row=1):
     """
     The portal's one Excel look, shared by every xlsx export: deep purple header, banded rows, thin
     borders, autofilter, frozen header row, landscape A4 fitted one page wide with the header repeated.
 
     columns is a list of (title, width, horizontal alignment, wrap, number format); rows is a list of
     value lists in the same order. Rows whose wrapping columns overflow are given extra height.
+    start_row puts the header lower down, leaving the rows above it free for a summary block.
     """
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
@@ -902,16 +1015,16 @@ def write_styled_sheet(ws, columns, rows):
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
     for index, (title, width, _align, _wrap, _fmt) in enumerate(columns, 1):
-        cell = ws.cell(row=1, column=index, value=title)
+        cell = ws.cell(row=start_row, column=index, value=title)
         cell.font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
         ws.column_dimensions[get_column_letter(index)].width = width
-    ws.row_dimensions[1].height = 30
+    ws.row_dimensions[start_row].height = 30
 
-    for row_number, values in enumerate(rows, start=2):
-        banded = (row_number % 2 == 0)
+    for row_number, values in enumerate(rows, start=start_row + 1):
+        banded = ((row_number - start_row) % 2 == 1)
         for index, (value, (_title, _width, align, wrap, fmt)) in enumerate(zip(values, columns), 1):
             cell = ws.cell(row=row_number, column=index, value=value)
             cell.font = Font(name="Arial", size=10)
@@ -925,9 +1038,9 @@ def write_styled_sheet(ws, columns, rows):
         lines = max([len(str(v)) / float(c[1] - 2) for v, c in zip(values, columns) if c[3]] + [1.0])
         ws.row_dimensions[row_number].height = 16 * min(int(lines) + (1 if lines % 1 else 0), 4)
 
-    last_row = max(len(rows) + 1, 2)
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{last_row}"
-    ws.freeze_panes = "A2"
+    last_row = start_row + max(len(rows), 1)
+    ws.auto_filter.ref = f"A{start_row}:{get_column_letter(len(columns))}{last_row}"
+    ws.freeze_panes = f"A{start_row + 1}"
 
     # printing: landscape, one page wide, header repeated on every page
     ws.page_setup.orientation = "landscape"
@@ -935,11 +1048,25 @@ def write_styled_sheet(ws, columns, rows):
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
-    ws.print_title_rows = "1:1"
+    ws.print_title_rows = f"{start_row}:{start_row}"
     ws.print_options.horizontalCentered = True
     ws.page_margins.left = ws.page_margins.right = 0.3
     ws.page_margins.top = ws.page_margins.bottom = 0.5
     ws.sheet_view.showGridLines = False
+
+
+def drop_column(columns, values, title):
+    """columns and rows without the column called title (a column this fleet has no data for)."""
+    i = next(k for k, c in enumerate(columns) if c[0] == title)
+    return columns[:i] + columns[i + 1:], [row[:i] + row[i + 1:] for row in values]
+
+
+def attachment(filename):
+    """Content-Disposition for a download. Header values must be Latin-1 or waitress fails the response
+    after the view has returned, and period labels carry an en dash ('23–24 Oct 2026'): so filename gets
+    an ASCII copy and filename* the real name."""
+    plain = filename.replace("–", "-").encode("ascii", "ignore").decode()
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(filename)}"
 
 
 def xlsx_response(wb, filename):
@@ -948,25 +1075,29 @@ def xlsx_response(wb, filename):
     wb.save(stream)
     return Response(stream.getvalue(),
                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename={filename}"})
+                    headers={"Content-Disposition": attachment(filename)})
 
 
-@app.route("/api/export-xlsx", methods=["GET"])
+@api_route("/export-xlsx", methods=["GET"])
 def api_export_xlsx():
     """Formatted Excel workbook: one row per violation in the report being viewed."""
     try:
         from openpyxl import Workbook
 
+        p = current_portal()
         preset = request.args.get("preset", "").upper()
-        if preset in PERIOD_PRESETS:
-            rep = REPORTS.build_report(*preset_window(preset))
+        if preset:
+            try:
+                rep = p.reports.build_report(*period_window(p, preset))
+            except ValueError as e:
+                return jsonify({"status": "error", "message": str(e)}), 400
         else:
-            rep = REPORTS.report(request.args.get("report_id", "").strip())
+            rep = p.reports.report(request.args.get("report_id", "").strip())
         if not rep:
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
-        payload = report_payload(rep)
+        payload = report_payload(p, rep)
         rows = sorted((v for item in payload["vehicles"] for v in item["violations"]),
-                      key=lambda v: v["time_unix"], reverse=True)
+                      key=lambda v: v["time_unix"])
 
         # column, width, horizontal alignment, wrap, number format
         columns = [
@@ -982,6 +1113,7 @@ def api_export_xlsx():
             ("Rest Taken (min)", 13, "center", False, "0.0"),
             ("Speed (km/h)", 12, "center", False, "0"),
             ("Ignition", 11, "center", False, None),
+            ("Seatbelt", 14, "center", False, None),
             ("Odometer (km)", 14, "center", False, "#,##0.0"),
             ("Location", 46, "left", True, None),
             ("Latitude", 12, "center", False, "0.000000"),
@@ -1007,6 +1139,7 @@ def api_export_xlsx():
                 vio.get("rest_minutes"),
                 tel.get("speed_kmh", vio.get("speed_kmh")),
                 ("IGN ON" if tel.get("ignition") == 1 else "IGN OFF") if tel else None,
+                tel.get("seatbelt"),
                 tel.get("odometer_km"),
                 vio.get("location", ""),
                 vio.get("lat"),
@@ -1014,6 +1147,8 @@ def api_export_xlsx():
                 vio.get("details", ""),
             ])
 
+        if not p.tenant.seatbelt_sensor:
+            columns, values = drop_column(columns, values, "Seatbelt")
         wb = Workbook()
         ws = wb.active
         ws.title = "Violations"
@@ -1021,12 +1156,14 @@ def api_export_xlsx():
 
         period = payload["label"].replace(" ", "_")
         return xlsx_response(wb, f"Violations_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.xlsx")
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[Export XLSX] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
-@app.route("/api/export-telemetry-xlsx", methods=["GET"])
+@api_route("/export-telemetry-xlsx", methods=["GET"])
 def api_export_telemetry_xlsx():
     """
     The inspection view's telemetry stream as an Excel workbook, in the same look as the violations
@@ -1039,6 +1176,7 @@ def api_export_telemetry_xlsx():
     try:
         from openpyxl import Workbook
 
+        p = current_portal()
         vehicle_id = request.args.get("vehicleId", "").strip()
         vehicle_name = request.args.get("vehicleName", "Selected Vehicle").strip() or "Selected Vehicle"
         if not vehicle_id.isdigit():
@@ -1053,7 +1191,7 @@ def api_export_telemetry_xlsx():
         run_to = int(run_to) if run_to.isdigit() else None
         newest_first = request.args.get("order", "asc").lower() == "desc"
 
-        payload, _ = inspection_payload(vehicle_id, vehicle_name, window_from, window_to)
+        payload, _ = inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to)
         # the engine returns the stream newest first; the sheet follows the table's toggle
         timeline = payload["timeline"] if newest_first else list(reversed(payload["timeline"]))
 
@@ -1062,6 +1200,7 @@ def api_export_telemetry_xlsx():
             ("Message Time (PKT)", 21, "center", False, None),
             ("Speed (km/h)", 12, "center", False, "0.0"),
             ("Ignition", 11, "center", False, None),
+            ("Seatbelt", 14, "center", False, None),
             ("Drive / Stop Timer", 16, "center", False, None),
             ("State", 22, "left", False, None),
             ("In Run", 9, "center", False, None),
@@ -1083,6 +1222,7 @@ def api_export_telemetry_xlsx():
                 row.get("time", "-"),
                 row.get("speed"),
                 "IGN ON" if row.get("ignition") == "ON" else "IGN OFF",
+                row.get("seatbelt"),
                 row.get("dwell_rest"),
                 row.get("state"),
                 in_run,
@@ -1092,6 +1232,8 @@ def api_export_telemetry_xlsx():
                 row.get("status", ""),
             ])
 
+        if not p.tenant.seatbelt_sensor:
+            columns, values = drop_column(columns, values, "Seatbelt")
         wb = Workbook()
         ws = wb.active
         # Excel sheet names cannot hold []:*?/\ and stop at 31 characters
@@ -1105,35 +1247,43 @@ def api_export_telemetry_xlsx():
         else:
             stamp = f"last24h_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}"
         return xlsx_response(wb, f"Telemetry_{plate}_{stamp}.xlsx")
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[Export Telemetry XLSX] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
-@app.route("/api/export-dashboard-xlsx", methods=["GET"])
+@api_route("/export-dashboard-xlsx", methods=["GET"])
 def api_export_dashboard_xlsx():
     """Management dashboard workbook: KPI cards, four charts, the data behind them, live formulas."""
     try:
+        p = current_portal()
         preset = request.args.get("preset", "").upper()
-        if preset in PERIOD_PRESETS:
-            rep = REPORTS.build_report(*preset_window(preset))
+        if preset:
+            try:
+                rep = p.reports.build_report(*period_window(p, preset))
+            except ValueError as e:
+                return jsonify({"status": "error", "message": str(e)}), 400
         else:
-            rep = REPORTS.report(request.args.get("report_id", "").strip())
+            rep = p.reports.report(request.args.get("report_id", "").strip())
         if not rep:
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
-        payload = report_payload(rep)
-        blob = dashboard_export.build_workbook(payload, fleet_violations.TYPE_LABELS)
+        payload = report_payload(p, rep)
+        blob = dashboard_export.build_workbook(payload, p.tenant.type_labels, p.tenant.label,
+                                               seatbelt=bool(p.tenant.seatbelt_sensor))
         period = payload["label"].replace(" ", "_")
         filename = f"Violation_Dashboard_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.xlsx"
         return Response(blob,
                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f"attachment; filename={filename}"})
+                        headers={"Content-Disposition": attachment(filename)})
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[Export dashboard] Error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
 PERIOD_PRESETS = {"1D": 1, "7D": 7, "15D": 15, "30D": 30}
-MAX_REPORT_DAYS = 31
 
 
 def preset_window(preset):
@@ -1144,10 +1294,66 @@ def preset_window(preset):
     return time_to - days * 86400, time_to, ("Yesterday" if days == 1 else f"Last {days} days")
 
 
-def report_payload(rep, verdicts=True):
+# A custom period travels wherever a shortcut does, as its first and last day: "2026-10-12~2026-10-18".
+# It may only be made of days the nightly archive holds complete, so it never starts a Wialon calculation.
+CUSTOM_PERIOD = re.compile(r"^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$")
+
+
+def custom_label(first, last):
+    """'14 Oct 2026', '12–18 Oct 2026' or '28 Sep – 4 Oct 2026'."""
+    a, b = datetime.strptime(first, "%Y-%m-%d"), datetime.strptime(last, "%Y-%m-%d")
+    if a == b:
+        return f"{a.day} {a:%b %Y}"
+    if (a.year, a.month) == (b.year, b.month):
+        return f"{a.day}–{b.day} {b:%b %Y}"
+    first_year = f" {a.year}" if a.year != b.year else ""
+    return f"{a.day} {a:%b}{first_year} – {b.day} {b:%b %Y}"
+
+
+def period_window(p, key):
+    """(from, to, label) for a period key: a shortcut ('7D') or a custom range of archived days. Raises
+    ValueError, with a reason the page can show, for anything else."""
+    key = str(key or "").strip().upper()
+    if key in PERIOD_PRESETS:
+        return preset_window(key)
+    m = CUSTOM_PERIOD.match(key)
+    if not m:
+        raise ValueError("period must be 1D, 7D, 15D, 30D or a range of archived days")
+    first, last = m.groups()
+    try:
+        time_from = int(datetime.strptime(first, "%Y-%m-%d").replace(tzinfo=fleet_violations.PKT).timestamp())
+        time_to = int(datetime.strptime(last, "%Y-%m-%d").replace(tzinfo=fleet_violations.PKT).timestamp()) + 86400
+    except ValueError:
+        raise ValueError(f"{first} to {last} is not a real date range")
+    if time_to <= time_from:
+        raise ValueError("The range ends before it starts")
+    archived = set(p.reports.archived_days())
+    missing = [d for d in (reports.day_name(t) for t in range(time_from, time_to, 86400)) if d not in archived]
+    if missing:
+        shown = ", ".join(missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+        raise ValueError(f"Not in the archive: {shown}. Pick days the archive holds.")
+    return time_from, time_to, custom_label(first, last)
+
+
+def period_key(time_from, time_to):
+    """The custom period key for whole days [time_from, time_to)."""
+    return f"{reports.day_name(time_from)}~{reports.day_name(time_to - 86400)}"
+
+
+@api_route("/archive/days")
+def api_archive_days():
+    """The days a custom period may be picked from, and today in PKT (the calendar's 'now')."""
+    p = current_portal()
+    days = p.reports.archived_days()
+    return jsonify({"days": days, "today": reports.day_name(int(time.time())),
+                    "oldest": days[0] if days else None, "newest": days[-1] if days else None})
+
+
+def report_payload(p, rep, verdicts=True):
     """Report grouped by vehicle, with a display location on every violation. Each violation keeps the
     driver bound to the vehicle when its day was calculated, so a view makes no Wialon call."""
-    violations = REPORTS.annotate(with_locations(rep["violations"]), verdicts=verdicts)
+    violations = p.reports.annotate(with_locations(p, rep["violations"]), verdicts=verdicts)
+    violations.sort(key=lambda v: v["time_unix"])   # every list built from this reads oldest first
     for v in violations:
         v["driver"] = v.get("driver") or "Unassigned"
     by_vehicle = {}
@@ -1157,58 +1363,61 @@ def report_payload(rep, verdicts=True):
             "violations": [], "violation_counts": {}})
         item["violations"].append(v)
         item["violation_counts"][v["type"]] = item["violation_counts"].get(v["type"], 0) + 1
-    vehicles = sorted(by_vehicle.values(), key=lambda x: (-len(x["violations"]), -x["violations"][0]["time_unix"]))
+    vehicles = sorted(by_vehicle.values(), key=lambda x: (-len(x["violations"]), -x["violations"][-1]["time_unix"]))
     for item in vehicles:
         item["violation_count"] = len(item["violations"])
 
-    by_type = {key: 0 for key in VIOLATION_TYPE_KEYS}
+    by_type = {key: 0 for key in p.tenant.type_keys}
     for v in violations:
         by_type[v["type"]] = by_type.get(v["type"], 0) + 1
 
     return {
         **{k: rep[k] for k in ("id", "label", "from", "to", "from_unix", "to_unix", "generated_at", "days")},
         "summary": {
-            "total_fleet": rep.get("fleet_size") or MONITOR.snapshot()["status"].get("units_total", 0),
+            "total_fleet": rep.get("fleet_size") or p.monitor.snapshot()["status"].get("units_total", 0),
             "violating_vehicles_count": len(vehicles),
             "total_violations": len(violations),
             "by_type": by_type,
         },
-        "types": violation_types_payload(),
+        "types": violation_types_payload(p),
         "archive": rep.get("archive") or {},
-        "reviews_problem": REPORTS.reviews_error,
+        "reviews_problem": p.reports.reviews_error,
         "vehicles": vehicles,
     }
 
 
-@app.route("/api/report/start", methods=["POST"])
+@api_route("/report/start", methods=["POST"])
 def api_report_start():
     """Start building a frozen report; returns a job id to poll."""
+    p = current_portal()
     data = request.get_json() or {}
     now = int(time.time())
     preset = str(data.get("preset", "")).upper()
-    if preset in PERIOD_PRESETS:
-        time_from, time_to, label = preset_window(preset)
-    else:
-        try:
+    try:
+        if preset:
+            time_from, time_to, label = period_window(p, preset)
+        else:
             time_from, time_to = int(data["from_unix"]), int(data["to_unix"])
-        except (KeyError, TypeError, ValueError):
-            return jsonify({"error": "Send preset (1D/7D/15D/30D) or from_unix and to_unix"}), 400
-        if not 60 <= time_to - time_from <= MAX_REPORT_DAYS * 86400:
-            return jsonify({"error": f"Period must be between 1 minute and {MAX_REPORT_DAYS} days"}), 400
-        label = "Custom period"
-    job_id = REPORTS.start(time_from, time_to, label)
+            if time_from != reports.day_start(time_from) or time_to != reports.day_start(time_to):
+                raise ValueError("A custom period is whole days, 00:00 to 00:00 PKT")
+            time_from, time_to, label = period_window(p, period_key(time_from, time_to))
+    except (KeyError, TypeError):
+        return jsonify({"error": "Send preset (1D/7D/15D/30D or a range of archived days) or from_unix and to_unix"}), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    job_id = p.reports.start(time_from, time_to, label)
     # An archived period is ready in well under a second: answer with it rather than make the page poll
     deadline = time.time() + 3
-    job = REPORTS.job(job_id)
+    job = p.reports.job(job_id)
     while job.get("state") == "running" and time.time() < deadline:
         time.sleep(0.05)
-        job = REPORTS.job(job_id)
+        job = p.reports.job(job_id)
     return jsonify({"job_id": job_id, "label": label, **job})
 
 
-@app.route("/api/report/job/<job_id>")
+@api_route("/report/job/<job_id>")
 def api_report_job(job_id):
-    job = REPORTS.job(job_id)
+    job = current_portal().reports.job(job_id)
     if not job:
         return jsonify({"error": "Unknown report job"}), 404
     return jsonify(job)
@@ -1217,8 +1426,7 @@ def api_report_job(job_id):
 # A shortcut's report only changes when the archive does (after midnight, or new limits), so it is
 # serialized and compressed once and handed to the browser with an ETag. The browser keeps it and asks
 # "still this version?" on the next request; the answer is a 304 with no body until the archive changes.
-PAYLOAD_CACHE = {}
-_payload_lock = threading.Lock()
+# Each portal keeps its own (Portal.payloads).
 
 
 def report_version(rep):
@@ -1229,19 +1437,32 @@ def report_version(rep):
     return ("archive", rep["from"], rep["to"], a.get("archived_at"), tuple(a.get("stale_days") or ()))
 
 
-def cached_json(kind, preset, version, build):
+# Bump when what a cached payload carries changes without the archive changing, so browsers holding the
+# old body by its ETag fetch the new one (2: seat belt state on each violation).
+PAYLOAD_FORMAT = 2
+
+
+CUSTOM_PAYLOADS_KEPT = 40
+
+
+def cached_json(p, kind, preset, version, build):
     """Serialized, gzipped JSON for (kind, preset), built again only when version changes."""
-    with _payload_lock:
-        hit = PAYLOAD_CACHE.get((kind, preset))
+    with p.payload_lock:
+        hit = p.payloads.get((kind, preset))
     if hit and hit["version"] == version:
         return hit
-    etag = hashlib.sha1(repr((kind, version)).encode("utf-8")).hexdigest()[:24]
+    # the tenant is part of the ETag, so a browser can never reuse one portal's body for another's
+    etag = hashlib.sha1(repr((p.tenant.key, kind, version, PAYLOAD_FORMAT)).encode("utf-8")).hexdigest()[:24]
     data = build()
     data["version"] = etag
     body = json.dumps(data, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
     entry = {"version": version, "etag": etag, "gz": gzip.compress(body, 5), "size": len(body)}
-    with _payload_lock:
-        PAYLOAD_CACHE[(kind, preset)] = entry
+    with p.payload_lock:
+        p.payloads[(kind, preset)] = entry
+        # custom periods are one-offs: keep only the most recent few, not every range ever picked
+        custom = [k for k in p.payloads if k[1] not in PERIOD_PRESETS]
+        for k in custom[:-CUSTOM_PAYLOADS_KEPT]:
+            del p.payloads[k]
     return entry
 
 
@@ -1257,88 +1478,86 @@ def send_cached(entry):
     return resp.make_conditional(request)
 
 
-def preset_payload(preset):
-    time_from, time_to, label = preset_window(preset)
-    rep = REPORTS.build_report(time_from, time_to, label)
+def preset_payload(p, preset):
+    time_from, time_to, label = period_window(p, preset)
+    rep = p.reports.build_report(time_from, time_to, label)
 
     def build():
-        REPORTS.pin(rep)
-        return report_payload(rep, verdicts=False)
-    return cached_json("report", preset, report_version(rep), build)
+        p.reports.pin(rep)
+        return report_payload(p, rep, verdicts=False)
+    return cached_json(p, "report", preset, report_version(rep), build)
 
 
 DASHBOARD_DATA_VERSION = "v2_region_vehicles"
 
-def dashboard_payload(preset):
-    time_from, time_to, label = preset_window(preset)
-    rep = REPORTS.build_report(time_from, time_to, label)
-    version = (report_version(rep), REPORTS.reviews_fingerprint(), REPORTS.regions_version(), DASHBOARD_DATA_VERSION)
+def dashboard_payload(p, preset):
+    time_from, time_to, label = period_window(p, preset)
+    rep = p.reports.build_report(time_from, time_to, label)
+    version = (report_version(rep), p.reports.reviews_fingerprint(), p.reports.regions_version(), DASHBOARD_DATA_VERSION)
 
     def build():
-        payload = report_payload(rep)
+        payload = report_payload(p, rep)
         violations = [v for item in payload["vehicles"] for v in item["violations"]]
-        data = dashboard_data.build(violations, fleet_violations.VIOLATION_TYPES)
+        data = dashboard_data.build(violations, p.tenant.violation_types)
         data.update(preset=preset, fleet_size=payload["summary"]["total_fleet"], archive=payload["archive"],
                     reviews_problem=payload["reviews_problem"],
                     period={"label": label, "from": payload["from"], "to": payload["to"]})
         return data
-    return cached_json("dashboard", preset, version, build)
+    return cached_json(p, "dashboard", preset, version, build)
 
 
-def warm_payloads():
+def warm_payloads(p):
     """Once the archive job holds the shortcuts in memory, package them too, so a first click sends at once."""
     for preset in PERIOD_PRESETS:
         try:
-            if REPORTS.window_ready(*preset_window(preset)[:2]):
-                preset_payload(preset)
-                dashboard_payload(preset)
+            if p.reports.window_ready(*preset_window(preset)[:2]):
+                preset_payload(p, preset)
+                dashboard_payload(p, preset)
         except Exception as e:
-            print(f"[Payloads] {preset}: {e}")
-    print("[Payloads] shortcuts packaged")
+            print(f"[Payloads] {p.tenant.label} {preset}: {e}")
+    print(f"[Payloads] {p.tenant.label} shortcuts packaged")
 
 
-REPORTS.after_prewarm = warm_payloads
-
-
-@app.route("/api/report/preset/<preset>")
+@api_route("/report/preset/<preset>")
 def api_report_preset(preset):
     """A shortcut's report. Review verdicts are not in it (they change with every click, and would make
     the browser download the whole report again); the page reads them from /api/reviews."""
+    p = current_portal()
     preset = preset.upper()
-    if preset not in PERIOD_PRESETS:
-        return jsonify({"error": "preset must be 1D, 7D, 15D or 30D"}), 400
-    time_from, time_to, label = preset_window(preset)
-    if not REPORTS.window_ready(time_from, time_to):
+    try:
+        time_from, time_to, label = period_window(p, preset)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if not p.reports.window_ready(time_from, time_to):
         # days still to calculate: build it in the background and let the page follow the job
-        job_id = REPORTS.start(time_from, time_to, label)
-        return jsonify({"job_id": job_id, "label": label, **REPORTS.job(job_id)}), 202
-    return send_cached(preset_payload(preset))
+        job_id = p.reports.start(time_from, time_to, label)
+        return jsonify({"job_id": job_id, "label": label, **p.reports.job(job_id)}), 202
+    return send_cached(preset_payload(p, preset))
 
 
-@app.route("/api/reviews")
+@api_route("/reviews")
 def api_reviews():
     """Review verdicts in a time window: [vehicle_id, type, time_unix, verdict] each."""
+    p = current_portal()
     try:
         time_from, time_to = int(request.args["from_unix"]), int(request.args["to_unix"])
     except (KeyError, TypeError, ValueError):
         return jsonify({"error": "Send from_unix and to_unix"}), 400
-    items = [[k[0], k[1], k[2], verdict] for k, verdict in REPORTS.reviews().items() if time_from <= k[2] < time_to]
-    return jsonify({"reviews": items, "problem": REPORTS.reviews_error})
+    items = [[k[0], k[1], k[2], verdict] for k, verdict in p.reports.reviews().items() if time_from <= k[2] < time_to]
+    return jsonify({"reviews": items, "problem": p.reports.reviews_error})
 
 
-@app.route("/dashboard")
-def dashboard():
-    return Response(dashboard_page.DASHBOARD_HTML, mimetype="text/html")
-
-
-@app.route("/api/dashboard")
+@api_route("/dashboard")
 def api_dashboard():
     """Cards and chart data for one shortcut period, added up on the server."""
+    p = current_portal()
     preset = request.args.get("preset", "7D").upper()
-    if preset not in PERIOD_PRESETS:
-        return jsonify({"error": "preset must be 1D, 7D, 15D or 30D"}), 400
     try:
-        entry = dashboard_payload(preset)
+        period_window(p, preset)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        entry = dashboard_payload(p, preset)
     except Exception as e:
         print(f"[Dashboard] {e}")
         return jsonify({"error": f"Could not build the dashboard: {e}"}), 500
@@ -1350,20 +1569,20 @@ def api_dashboard():
 TYPE_VIOLATIONS_MAX = 1000
 
 
-def type_violations_payload(preset, vtype):
-    time_from, time_to, label = preset_window(preset)
-    rep = REPORTS.build_report(time_from, time_to, label)
+def type_violations_payload(p, preset, vtype):
+    time_from, time_to, label = period_window(p, preset)
+    rep = p.reports.build_report(time_from, time_to, label)
     # verdicts are shown per row, so the review fingerprint has to be part of the cache version
-    version = (report_version(rep), REPORTS.reviews_fingerprint(), vtype, TYPE_VIOLATIONS_MAX)
+    version = (report_version(rep), p.reports.reviews_fingerprint(), vtype, TYPE_VIOLATIONS_MAX)
 
     def build():
-        payload = report_payload(rep)
+        payload = report_payload(p, rep)
         rows = [v for item in payload["vehicles"] for v in item["violations"] if v["type"] == vtype]
-        rows.sort(key=lambda v: v["time_unix"], reverse=True)
-        shown = rows[:TYPE_VIOLATIONS_MAX]
+        rows.sort(key=lambda v: v["time_unix"])
+        shown = rows[-TYPE_VIOLATIONS_MAX:]   # the newest ones when capped, still oldest first
         return {
             "type": vtype,
-            "type_label": fleet_violations.TYPE_LABELS.get(vtype, vtype),
+            "type_label": p.tenant.type_labels.get(vtype, vtype),
             "preset": preset,
             "period": {"label": label, "from": payload["from"], "to": payload["to"]},
             "total": len(rows),
@@ -1380,20 +1599,21 @@ def type_violations_payload(preset, vtype):
                 "location": v.get("location") or v.get("address") or "",
                 "speed_kmh": v.get("speed_kmh"),
                 "continuous_drive_minutes": v.get("continuous_drive_minutes"),
+                "seatbelt": (v.get("telemetry") or {}).get("seatbelt"),
             } for v in shown],
         }
-    return cached_json(f"type-violations:{vtype}", preset, version, build)
+    return cached_json(p, f"type-violations:{vtype}", preset, version, build)
 
 
-def vehicle_violations_payload(preset, vehicle_id):
-    time_from, time_to, label = preset_window(preset)
-    rep = REPORTS.build_report(time_from, time_to, label)
-    version = (report_version(rep), REPORTS.reviews_fingerprint(), vehicle_id)
+def vehicle_violations_payload(p, preset, vehicle_id):
+    time_from, time_to, label = period_window(p, preset)
+    rep = p.reports.build_report(time_from, time_to, label)
+    version = (report_version(rep), p.reports.reviews_fingerprint(), vehicle_id)
 
     def build():
-        payload = report_payload(rep)
+        payload = report_payload(p, rep)
         item = next((i for i in payload["vehicles"] if int(i["id"]) == vehicle_id), None)
-        rows = sorted(item["violations"] if item else [], key=lambda v: v["time_unix"], reverse=True)
+        rows = sorted(item["violations"] if item else [], key=lambda v: v["time_unix"])
         return {
             "vehicle_id": vehicle_id,
             "vehicle": (item or {}).get("vehicle"),
@@ -1402,103 +1622,174 @@ def vehicle_violations_payload(preset, vehicle_id):
             "total": len(rows),
             "violations": rows,
         }
-    return cached_json(f"vehicle-violations:{vehicle_id}", preset, version, build)
+    return cached_json(p, f"vehicle-violations:{vehicle_id}", preset, version, build)
 
 
-@app.route("/api/dashboard/vehicle-violations")
+@api_route("/dashboard/vehicle-violations")
 def api_dashboard_vehicle_violations():
     """One vehicle's violations for a period, for the review workbench opened from a dashboard chart."""
+    p = current_portal()
     preset = request.args.get("preset", "7D").upper()
     vehicle_id = request.args.get("vehicleId", "").strip()
-    if preset not in PERIOD_PRESETS:
-        return jsonify({"error": "preset must be 1D, 7D, 15D or 30D"}), 400
+    try:
+        period_window(p, preset)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     if not vehicle_id.isdigit():
         return jsonify({"error": "vehicleId is required"}), 400
     try:
-        entry = vehicle_violations_payload(preset, int(vehicle_id))
+        entry = vehicle_violations_payload(p, preset, int(vehicle_id))
     except Exception as e:
         print(f"[Dashboard] vehicle-violations {vehicle_id}: {e}")
         return jsonify({"error": f"Could not load violations for this vehicle: {e}"}), 500
     return send_cached(entry)
 
 
-@app.route("/api/dashboard/type-violations")
+@api_route("/dashboard/type-violations")
 def api_dashboard_type_violations():
     """The individual violations behind one bar of the dashboard's Genuine vs False chart."""
+    p = current_portal()
     preset = request.args.get("preset", "7D").upper()
     vtype = request.args.get("type", "").strip().upper()
-    if preset not in PERIOD_PRESETS:
-        return jsonify({"error": "preset must be 1D, 7D, 15D or 30D"}), 400
-    if vtype not in VIOLATION_TYPE_KEYS:
+    try:
+        period_window(p, preset)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if vtype not in p.tenant.type_keys:
         return jsonify({"error": f"Unknown violation type {vtype}"}), 400
     try:
-        entry = type_violations_payload(preset, vtype)
+        entry = type_violations_payload(p, preset, vtype)
     except Exception as e:
         print(f"[Dashboard] type-violations {vtype}: {e}")
         return jsonify({"error": f"Could not load {vtype} violations: {e}"}), 500
     return send_cached(entry)
 
 
-@app.route("/api/review", methods=["POST"])
+@api_route("/review", methods=["POST"])
 def api_review():
     """Mark one violation Genuine or False (verdict null clears it back to pending)."""
+    p = current_portal()
     data = request.get_json() or {}
     try:
         key = (int(data["vehicle_id"]), str(data["type"]), int(data["time_unix"]))
     except (KeyError, TypeError, ValueError):
         return jsonify({"status": "error", "message": "Send vehicle_id, type and time_unix"}), 400
-    if key[1] not in VIOLATION_TYPE_KEYS:
+    if key[1] not in p.tenant.type_keys:
         return jsonify({"status": "error", "message": f"Unknown violation type {key[1]}"}), 400
     verdict = data.get("verdict")
     verdict = str(verdict).upper() if verdict else None
     if verdict not in (None,) + violation_store.VERDICTS:
         return jsonify({"status": "error", "message": "verdict must be GENUINE, FALSE or null"}), 400
     try:
-        REPORTS.set_review(key, verdict)
+        p.reports.set_review(key, verdict)
     except Exception as e:
-        problem = REPORTS.store.reviews_problem() if REPORTS.store else None
+        problem = p.reports.store.reviews_problem() if p.reports.store else None
         print(f"[Review] {e}")
         return jsonify({"status": "error", "message": problem or str(e)}), 502
     return jsonify({"status": "success", "verdict": verdict})
 
 
-@app.route("/api/archive/status")
+# --------------------------------------------------------------------------- genuine violations API
+# Every violation marked Genuine, for systems outside the portal (genuine_api.py). Unilever only for now.
+
+def _genuine_api(build):
+    p = current_portal()
+    try:
+        return jsonify(build(p))
+    except genuine_api.ApiError as e:
+        return jsonify({"error": e.message}), e.status
+    except Exception as e:
+        print(f"[Genuine API] {request.path}: {e}")
+        return jsonify({"error": "Could not read genuine violations"}), 500
+
+
+@api_route("/v1/genuine-violations", unilever_only=True)
+def api_v1_genuine_violations():
+    return _genuine_api(lambda p: genuine_api.list_payload(p.reports, p.tenant, request.args))
+
+
+@api_route("/v1/genuine-violations/summary", unilever_only=True)
+def api_v1_genuine_summary():
+    return _genuine_api(lambda p: genuine_api.summary_payload(p.reports, p.tenant, request.args))
+
+
+@api_route("/v1/genuine-violations/<int:vehicle_id>/<vtype>/<int:time_unix>", unilever_only=True)
+def api_v1_genuine_violation(vehicle_id, vtype, time_unix):
+    return _genuine_api(lambda p: genuine_api.one_payload(p.reports, p.tenant, vehicle_id, vtype, time_unix))
+
+
+@api_route("/archive/status")
 def api_archive_status():
     """Where the nightly archive stands: tables found, days stored, and any calculation running."""
-    return jsonify(REPORTS.archive_status())
+    return jsonify(current_portal().reports.archive_status())
 
 
-@app.route("/api/report/<report_id>")
+@api_route("/report/<report_id>")
 def api_report(report_id):
-    rep = REPORTS.report(report_id)
+    p = current_portal()
+    rep = p.reports.report(report_id)
     if not rep:
         return jsonify({"error": "That report is no longer in memory. Build it again."}), 404
-    return jsonify(report_payload(rep))
+    return jsonify(report_payload(p, rep))
 
 
-@app.route("/api/vehicles-list")
+@api_route("/vehicles-list")
 def api_vehicles_list():
     """Returns sorted list of all fleet units for the selector dropdown."""
-    vehicles = fetch_live_vehicles_from_wialon()
+    vehicles = fetch_live_vehicles_from_wialon(current_portal())
     units = [{"id": v["id"], "name": v["vehicle"], "driver": v["driver"]} for v in vehicles]
     units.sort(key=lambda u: u["name"])
     return jsonify({"units": units, "total": len(units)})
 
-@app.route("/api/config", methods=["GET", "POST"])
+@api_route("/config", methods=["GET", "POST"])
 def api_config():
+    p = current_portal()
     if request.method == "POST":
         payload = request.json or {}
         invalid = [k for k in fatigue_engine.DEFAULT_CONFIG if k in payload and isinstance(fatigue_engine.DEFAULT_CONFIG[k], str)
                    and not fatigue_engine.is_valid_hhmm(payload[k])]
         if invalid:
             return jsonify({"status": "error", "message": f"Use HH:MM (for example 02:30) for: {', '.join(invalid)}"}), 400
-        fatigue_engine.save_compliance_config({**fatigue_engine.get_compliance_config(), **payload})
-        INSPECTION_CACHE.clear()
-        REPORTS.clear_cache()      # locally cached days were calculated with the old limits
-        REPORTS.limits_changed()   # recalculate the archived days with the new ones, in the background
+        fatigue_engine.save_compliance_config({**p.config(), **payload}, p.tenant.config_path)
+        p.inspections.clear()
+        p.reports.clear_cache()      # locally cached days were calculated with the old limits
+        p.reports.limits_changed()   # recalculate the archived days with the new ones, in the background
         return jsonify({"status": "success", "config": payload})
 
-    return jsonify(fatigue_engine.get_compliance_config())
+    return jsonify(p.config())
+
+
+# --------------------------------------------------------------------------- pages
+# Every Wialon portal is the same page. Unilever's is served as written; another tenant's is the same
+# page pointed at its own routes (/api/sos/..., /sos/dashboard) and naming its own fleet.
+_PAGE_CACHE = {}
+
+
+def tenant_page(name, html, tenant):
+    """html with its URLs and fleet name moved over to tenant. Raises if a Unilever /api URL survives, so
+    a page can never quietly call another tenant's routes."""
+    if tenant is tenants.UNILEVER:
+        return html
+    key = (name, tenant.key)
+    if key not in _PAGE_CACHE:
+        out = html
+        for quote in ("`", "'", '"'):
+            out = out.replace(quote + "/api/", quote + tenant.api + "/")
+            out = out.replace(quote + "/dashboard?", quote + tenant.dashboard + "?")
+            out = out.replace(quote + "/?preset=", quote + tenant.home + "?preset=")
+        out = out.replace("Unilever fleet", f"{tenant.label} fleet")
+        if not tenant.seatbelt_sensor:
+            # no seat belt sensors in this fleet: every Seatbelt column is left out (review_modal.py)
+            flag = "const HAS_SEATBELT = true;"
+            if flag not in out:
+                raise RuntimeError(f"{name}: no HAS_SEATBELT flag to switch off for {tenant.label}")
+            out = out.replace(flag, "const HAS_SEATBELT = false;")
+        leftover = re.findall(r"""[`'"]/api/(?!%s/)""" % re.escape(tenant.api[len("/api/"):]), out)
+        if leftover:
+            raise RuntimeError(f"{name}: {len(leftover)} URL(s) still point at /api/ for {tenant.label}")
+        _PAGE_CACHE[key] = out
+    return _PAGE_CACHE[key]
+
 PORTAL_HTML = """
 <!DOCTYPE html>
 <html lang="en">
@@ -1507,8 +1798,12 @@ PORTAL_HTML = """
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vehicle Operations & Compliance Portal</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Leaflet: the violation map drawer -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 """ + theme.FAVICON_SHIELD + theme.THEME_HEAD + """  <style>
     /* Viewport-fit layout: header row + main; main = KPI row, filter row, table panel taking the rest */
     .app-shell { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
@@ -1542,10 +1837,64 @@ PORTAL_HTML = """
       .panel, .stack { grid-template-rows: none; }
       .scroll-area { max-height: 70vh; }
     }
-""" + review_modal.STYLES + """  </style>
+
+    /* Violation map drawer: slides in from the right and leaves the inspection table usable beside it */
+    #map-drawer.open { transform: none; }
+    #map-drawer-map { position: relative; z-index: 0; min-height: 14rem; background: var(--rail); }
+    .loc-link { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%; padding: 0.2rem 0.5rem;
+                border-radius: 0.5rem; border: 1px solid transparent; color: var(--ink); font-weight: 500; transition: all 150ms ease; }
+    .loc-link:hover, .loc-link.on { border-color: var(--accent); background: var(--card); color: var(--accent-deep); }
+    .loc-link i { color: var(--accent-deep); font-size: 0.6875rem; }
+    .verdict-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.6rem 0.75rem;
+                   border-radius: 0.75rem; border: 1px solid var(--edge2); background: var(--card); color: var(--ink2);
+                   font-size: 0.875rem; font-weight: 700; transition: all 150ms ease; }
+    .verdict-btn:disabled { opacity: 0.6; cursor: wait; }
+    .verdict-btn.genuine:hover, .verdict-btn.genuine.on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok-deep); }
+    .verdict-btn.false:hover, .verdict-btn.false.on { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+    .verdict-btn.on { box-shadow: inset 0 0 0 1px currentColor; }
+""" + review_modal.STYLES + date_picker.STYLES + """  </style>
 </head>
 <body class="text-ink">
 """ + review_modal.MARKUP + """
+
+  <!-- VIOLATION MAP DRAWER (opened from a Violation Location cell in the inspection table) -->
+  <aside id="map-drawer" aria-hidden="true" class="fixed inset-y-0 right-0 z-50 w-full sm:w-[30rem] bg-card border-l border-edge shadow-2xl transform translate-x-full transition-transform duration-300 ease-in-out grid grid-rows-[auto_minmax(0,1fr)_auto]">
+    <div class="p-4 border-b border-edge flex items-center justify-between gap-3 bg-rail">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 shrink-0 rounded-lg bg-rail border border-accent/40 flex items-center justify-center text-accent-deep">
+          <i class="fa-solid fa-map-location-dot text-sm"></i>
+        </div>
+        <div class="min-w-0">
+          <h2 class="text-sm font-bold text-ink">Violation Location</h2>
+          <p id="map-drawer-sub" class="text-[0.6875rem] text-ink2 truncate"></p>
+        </div>
+      </div>
+      <button onclick="closeMapDrawer()" title="Close (Esc)" class="w-8 h-8 shrink-0 rounded-lg text-ink2 hover:text-ink hover:bg-head transition flex items-center justify-center">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="relative min-h-0 grid">
+      <div id="map-drawer-map"></div>
+      <div id="map-drawer-nomap" class="hidden absolute inset-0 flex-col items-center justify-center gap-2 text-center text-ink2 text-sm p-6 bg-rail">
+        <i class="fa-solid fa-location-crosshairs text-2xl text-ink3"></i>
+        <span id="map-drawer-nomap-text">No GPS position was recorded with this violation.</span>
+      </div>
+    </div>
+    <div class="border-t border-edge overflow-auto max-h-[55vh]">
+      <dl id="map-drawer-facts" class="px-4 py-3 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm"></dl>
+      <div class="px-4 pb-4 pt-1">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-ink2">Review</span>
+          <span id="map-drawer-verdict"></span>
+        </div>
+        <div class="flex gap-2">
+          <button id="map-drawer-genuine" onclick="setDrawerVerdict('GENUINE')" class="verdict-btn genuine"><i class="fa-solid fa-circle-check"></i>Genuine</button>
+          <button id="map-drawer-false" onclick="setDrawerVerdict('FALSE')" class="verdict-btn false"><i class="fa-solid fa-circle-xmark"></i>False</button>
+        </div>
+        <p class="text-[0.6875rem] text-ink3 mt-2">Click the verdict it already has to put it back to pending.</p>
+      </div>
+    </div>
+  </aside>
 
   <!-- COLLAPSIBLE LEFT DRAWER (CONFIGURATIONS) -->
   <div id="config-backdrop" onclick="toggleConfigDrawer(false)" class="fixed inset-0 bg-slate/40 backdrop-blur-sm z-50 transition-opacity duration-300 opacity-0 pointer-events-none"></div>
@@ -1658,11 +2007,15 @@ PORTAL_HTML = """
           </button>
           <button onclick="exportFleetToExcel()" title="Formatted Excel workbook of every violation in this report" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
             <i class="fa-solid fa-file-excel text-accent-deep"></i>
-            <span>Excel</span>
+            <span>Export</span>
           </button>
           <button onclick="loadReport()" title="Rebuild this report with the latest data" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
             <i id="btn-refresh-icon" class="fa-solid fa-rotate text-accent-deep"></i>
             <span>Refresh</span>
+          </button>
+          <button onclick="portalSignOut()" title="Sign out" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
+            <i class="fa-solid fa-right-from-bracket text-accent-deep"></i>
+            <span>Sign out</span>
           </button>
         </div>
       </div>
@@ -1741,6 +2094,7 @@ PORTAL_HTML = """
                 <button data-preset="15D" onclick="loadReport('15D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">15D</button>
                 <button data-preset="30D" onclick="loadReport('30D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">30D</button>
               </div>
+              <div id="range-picker" class="shrink-0"></div>
               <select id="status-filter" onchange="changeFilter()" class="bg-card border border-edge rounded-xl px-3 py-2.5 text-sm text-ink focus:outline-none focus:border-accent">
                 <option value="ALL" selected>All Violation Types</option>
               </select>
@@ -1805,7 +2159,7 @@ PORTAL_HTML = """
               <button id="btn-timeline-excel" onclick="exportTelemetryToExcel()" class="hidden px-3 py-1.5 rounded-xl text-sm font-bold bg-rail border border-edge text-ink2 hover:text-ink hover:border-accent transition items-center gap-1.5"
                 data-tip="Formatted Excel workbook of this telemetry stream, in the order shown">
                 <i class="fa-solid fa-file-excel text-[0.625rem]"></i>
-                <span>Excel</span>
+                <span>Export</span>
               </button>
               <button onclick="fetchTelemetryStream(true)" title="Reload the telemetry stream from Wialon" class="px-3 py-1.5 rounded-xl text-sm font-bold bg-rail border border-edge text-ink2 hover:text-ink hover:border-accent transition flex items-center gap-1">
                 <i id="btn-inspect-refresh-icon" class="fa-solid fa-arrows-rotate text-[0.625rem]"></i>
@@ -1823,10 +2177,11 @@ PORTAL_HTML = """
                     <th class="w-[14%] px-3 py-3.5 text-center">Violation Type</th>
                     <th class="w-[8%] px-2 py-3.5 text-center">Speed</th>
                     <th class="w-[8%] px-2 py-3.5 text-center">Ignition</th>
+                    <th class="sb-col w-[9%] px-2 py-3.5 text-center" data-tip="Seat belt state at the violation">Seatbelt</th>
                     <th class="w-[9%] px-2 py-3.5 text-center">Driving Hours</th>
-                    <th class="w-[19%] px-3 py-3.5 text-center">Violation Location</th>
-                    <th class="w-[18%] px-3 py-3.5 text-center">Details</th>
-                    <th class="w-[13%] px-2 py-3.5 text-center" data-tip="Set in the Review workbench, from the Review button in the header">Review</th>
+                    <th class="w-[15%] px-3 py-3.5 text-center">Violation Location</th>
+                    <th class="w-[13%] px-3 py-3.5 text-center">Details</th>
+                    <th class="w-[13%] px-2 py-3.5 text-center" data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">Review</th>
                   </tr>
                 </thead>
                 <tbody id="drilldown-violations-body" class="divide-y divide-edge"></tbody>
@@ -1837,12 +2192,13 @@ PORTAL_HTML = """
               <table class="w-full text-left text-sm table-fixed">
                 <thead class="bg-head text-ink uppercase font-bold border-b border-edge2 tracking-wider sticky top-0 z-10">
                   <tr>
-                    <th class="w-[18%] px-3 py-3.5 text-center">Message Time (PKT)</th>
-                    <th class="w-[24%] px-2 py-3.5 text-center">Telemetry (Speed / Ign)</th>
-                    <th class="w-[14%] px-2 py-3.5 text-center" data-tip="The timer that decides Fatigue Driving. On a driving row it is how long the vehicle has driven without a 00:05 reset stop - this is what trips the 02:30 day / 02:00 night limit. On a stopped row it is how long the current stop has lasted, which is what has to reach 00:05 to clear the drive timer.">Drive / Stop Timer</th>
-                    <th class="w-[14%] px-2 py-3.5 text-center">State</th>
-                    <th class="w-[16%] px-3 py-3.5 text-center">Location</th>
-                    <th class="w-[14%] px-2 py-3.5 text-center">Status</th>
+                    <th class="w-[16%] px-3 py-3.5 text-center">Message Time (PKT)</th>
+                    <th class="w-[20%] px-2 py-3.5 text-center">Telemetry (Speed / Ign)</th>
+                    <th class="sb-col w-[11%] px-2 py-3.5 text-center" data-tip="Seat belt state in this message">Seatbelt</th>
+                    <th class="w-[13%] px-2 py-3.5 text-center" data-tip="The timer that decides Fatigue Driving. On a driving row it is how long the vehicle has driven without a 00:05 reset stop - this is what trips the 02:30 day / 02:00 night limit. On a stopped row it is how long the current stop has lasted, which is what has to reach 00:05 to clear the drive timer.">Drive / Stop Timer</th>
+                    <th class="w-[13%] px-2 py-3.5 text-center">State</th>
+                    <th class="w-[14%] px-3 py-3.5 text-center">Location</th>
+                    <th class="w-[13%] px-2 py-3.5 text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody id="timeline-table-body" class="divide-y divide-edge font-mono"></tbody>
@@ -1883,7 +2239,8 @@ PORTAL_HTML = """
 
     let VIOLATION_TYPES = [];
     // Each type's hue says what kind of violation it is: reds and amber for speed, plum for fatigue,
-    // steel blue for night, and teal / brown / charcoal for the three seat-belt rules
+    // steel blue for night, and teal / brown / charcoal for the three seat-belt rules. SOS has no
+    // seat-belt rules, so its door, vault and panic alarms reuse teal and brown, with rust for panic.
     const TYPE_META = {
       FATIGUE_DRIVING:        { icon: 'fa-hourglass-half', cls: 'bg-plum-soft text-plum border-plum/30',            on: 'bg-plum text-ice border-plum',               ic: 'text-plum' },
       NIGHT_DRIVING:          { icon: 'fa-moon',           cls: 'bg-info-soft text-info border-info/30',            on: 'bg-info text-ice border-info',               ic: 'text-info' },
@@ -1892,10 +2249,16 @@ PORTAL_HTML = """
       SEAT_BELT_IGNITION_OFF: { icon: 'fa-user-shield',    cls: 'bg-slate-soft text-slate border-slate/30',         on: 'bg-slate text-ice border-slate',             ic: 'text-slate' },
       SEAT_BELT_DISCONNECTED: { icon: 'fa-user-slash',     cls: 'bg-teal-soft text-teal border-teal/30',            on: 'bg-teal text-ice-lt border-teal',            ic: 'text-teal' },
       DELAY_DRIVER_SEAT_BELT: { icon: 'fa-user-clock',     cls: 'bg-coffee-soft text-coffee border-coffee/30',      on: 'bg-coffee text-ice-lt border-coffee',        ic: 'text-coffee' },
-      OVERSPEED:              { icon: 'fa-gauge-high',     cls: 'bg-danger-soft text-danger border-danger/35',      on: 'bg-danger text-ice border-danger',           ic: 'text-danger' }
+      OVERSPEED:              { icon: 'fa-gauge-high',     cls: 'bg-danger-soft text-danger border-danger/35',      on: 'bg-danger text-ice border-danger',           ic: 'text-danger' },
+      DRIVER_DOOR:            { icon: 'fa-door-open',      cls: 'bg-teal-soft text-teal border-teal/30',            on: 'bg-teal text-ice-lt border-teal',            ic: 'text-teal' },
+      VAULT_DOOR:             { icon: 'fa-vault',          cls: 'bg-coffee-soft text-coffee border-coffee/30',      on: 'bg-coffee text-ice-lt border-coffee',        ic: 'text-coffee' },
+      PANIC:                  { icon: 'fa-bell',           cls: 'bg-brand-soft text-brand border-brand/30',         on: 'bg-brand text-ice border-brand',             ic: 'text-brand' }
     };
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const PRESET_LABELS = { '1D': 'Yesterday', '7D': 'Last 7 days', '15D': 'Last 15 days', '30D': 'Last 30 days' };
+    // currentPreset is a shortcut ('7D') or a custom range of archived days ('2026-10-12~2026-10-18')
+    const periodLabel = key => PRESET_LABELS[key] || RangePicker.label(key);
+    let rangePicker = null;
     const LOADER_ROW = (cols, text) => `<tr><td colspan="${cols}" class="p-0 text-center"><div class="glow-loader-wrapper"><div class="glow-loader-container"></div></div>${text ? `<p class="text-sm text-ink2 pb-6">${esc(text)}</p>` : ''}</td></tr>`;
 
     function esc(s) {
@@ -2052,13 +2415,14 @@ PORTAL_HTML = """
         const active = btn.dataset.preset === currentPreset;
         btn.className = `px-3.5 py-1.5 rounded-lg text-sm font-bold transition ${active ? 'bg-brand text-ice shadow-sm border border-brand' : 'text-ink2 hover:text-ink'}`;
       });
+      if (rangePicker) rangePicker.set(RangePicker.parse(currentPreset));
     }
 
     function showBuilding(step) {
       const statusEl = document.getElementById('kpi-scan-status');
       const detailEl = document.getElementById('kpi-scan-detail');
       const titleEl = document.getElementById('kpi-scan-title');
-      if (titleEl) titleEl.innerText = `Loading ${PRESET_LABELS[currentPreset] || 'report'}`;
+      if (titleEl) titleEl.innerText = `Loading ${periodLabel(currentPreset) || 'report'}`;
       if (statusEl) { statusEl.innerText = 'Working...'; statusEl.dataset.tip = ''; }
       if (detailEl) detailEl.innerText = step || '';
       const tbody = document.getElementById('vehicles-table-body');
@@ -2434,6 +2798,7 @@ PORTAL_HTML = """
     }
 
     function slideBackToPrimary() {
+      closeMapDrawer();
       isDetailView = false;
       selectedVehicleId = null;
       selectedVehicleName = null;
@@ -2461,10 +2826,10 @@ PORTAL_HTML = """
                  : v.verdict === 'FALSE'   ? ['False', 'bg-danger-soft text-danger border-danger']
                  : ['Pending', 'bg-rail text-ink3 border-edge2'];
       return `<span class="inline-flex px-2 py-0.5 rounded-full text-[0.6875rem] font-bold border ${meta[1]}"
-        data-tip="Set in the Review workbench, from the Review button in the header">${meta[0]}</span>`;
+        data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">${meta[0]}</span>`;
     }
 
-""" + review_modal.SCRIPT + """
+""" + review_modal.SCRIPT + date_picker.SCRIPT + """
     // ---------------------------------------------------------------- review workbench
     // The modal itself lives in review_modal.py, shared with the dashboard. This is the portal's
     // adapter: its violations come from the report already in the browser, so opening is instant.
@@ -2499,8 +2864,12 @@ PORTAL_HTML = """
         : allReportViolations(),
       period: () => currentReport
         ? { label: currentReport.label, from: currentReport.from, to: currentReport.to } : {},
-      // the verdict is already on the shared record, so the rest of the page only needs redrawing
-      onVerdict: () => { renderVehicleViolations(); updatePendingBadge(); },
+      // the verdict is already on the shared record, so the rest of the page only needs redrawing. VERDICTS
+      // is kept in step too, since a period loaded later takes its verdicts from it.
+      onVerdict: (key, verdict) => {
+        if (VERDICTS) { if (verdict) VERDICTS[key] = verdict; else delete VERDICTS[key]; }
+        renderVehicleViolations(); updatePendingBadge(); renderMapDrawer();
+      },
     };
 
     function openReviewModal() {
@@ -2519,7 +2888,7 @@ PORTAL_HTML = """
       showReportWindow();
       if (!vBody) return;
       if (violations.length === 0) {
-        vBody.innerHTML = `<tr><td colspan="8" class="px-6 py-12 text-center text-ink2">
+        vBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 9 : 8}" class="px-6 py-12 text-center text-ink2">
             <i class="fa-solid fa-circle-check text-ok text-2xl mb-2 block"></i>
             <strong class="text-ink text-sm">${detailType ? `No ${esc(typeLabel(detailType))} violations` : 'No Violations Recorded'}</strong>
             <p class="text-xs text-ink2 mt-1">${detailType ? 'Click the highlighted card again to show every type.' : 'This vehicle has no violations of the monitored types in this period.'}</p>
@@ -2542,9 +2911,13 @@ PORTAL_HTML = """
             <td class="px-3 py-3 text-center">${typeBadge(v.type, 1)}</td>
             <td class="px-2 py-3 text-center">${speedCell(v)}</td>
             <td class="px-2 py-3 text-center">${ignitionCell(v)}</td>
+            ${HAS_SEATBELT ? `<td class="px-2 py-3 text-center">${seatbeltChip((v.telemetry || {}).seatbelt)}</td>` : ''}
             <td class="px-2 py-3 text-center font-mono font-bold text-ink" data-tip="${v.period === 'Night' ? 'Night limit, 22:00-06:00 PKT' : (v.period === 'Day' ? 'Day limit, 06:00-22:00 PKT' : '')}">${mins ? driveHours(mins) + periodTag(v.period) : '-'}</td>
-            <td class="px-3 py-3 text-ink font-medium text-sm truncate text-center" data-tip="${esc(v.location)} (${v.lat}, ${v.lon})">
-              <i class="fa-solid fa-location-dot text-accent-deep mr-1 text-[0.625rem]"></i>${esc(v.location)}
+            <td class="px-2 py-3 text-sm text-center" onclick="event.stopPropagation()">
+              <button type="button" onclick="openViolationMap(${i})" class="loc-link ${mapDrawerViolation === v ? 'on' : ''}"
+                data-tip="${coordsOf(v) ? `Show on the map and review: ${esc(v.location)} (${v.lat}, ${v.lon})` : 'No GPS position recorded. Click to review.'}">
+                <i class="fa-solid ${coordsOf(v) ? 'fa-map-location-dot' : 'fa-location-crosshairs'}"></i><span class="truncate">${esc(v.location || 'Unknown')}</span>
+              </button>
             </td>
             <td class="px-3 py-3 text-ink2 text-xs truncate" data-tip="${esc(v.details)}">${warn}${esc(detailsText(v))}</td>
             <td class="px-2 py-3 text-center">${verdictChip(v)}</td>
@@ -2560,6 +2933,114 @@ PORTAL_HTML = """
       renderVehicleViolations();     // move the selected-row marker
       setDetailSubView('timeline');
     }
+
+    // ---------------------------------------------------------------- violation map drawer
+    // A Violation Location cell opens a side drawer with the spot on a map and the Genuine / False
+    // buttons, so a violation can be judged where it happened without leaving the inspection table.
+    let mapDrawerViolation = null;
+    let violationMap = null, violationMarker = null;
+
+    // [lat, lon], or null when the violation carries no usable position (missing, or Wialon's 0,0)
+    function coordsOf(v) {
+      const lat = parseFloat(v.lat), lon = parseFloat(v.lon);
+      return Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? [lat, lon] : null;
+    }
+
+    function openViolationMap(index) {
+      const v = detailViolations[index];
+      if (!v) return;
+      mapDrawerViolation = v;
+      renderVehicleViolations();     // mark the open row's location cell
+      renderMapDrawer();
+      const drawer = document.getElementById('map-drawer');
+      drawer.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+
+      const at = coordsOf(v);
+      const leaflet = typeof L !== 'undefined';
+      const noMap = document.getElementById('map-drawer-nomap');
+      noMap.classList.toggle('hidden', !!(at && leaflet));
+      noMap.classList.toggle('flex', !(at && leaflet));
+      document.getElementById('map-drawer-nomap-text').innerText = !at
+        ? 'No GPS position was recorded with this violation.'
+        : 'The map could not be loaded. Use the Google Maps link below.';
+      if (!at || !leaflet) return;
+
+      if (!violationMap) {
+        violationMap = L.map('map-drawer-map');
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(violationMap);
+      }
+      violationMap.setView(at, 16);
+      const icon = L.divIcon({ className: 'vmap-pin', html: '<i class="fa-solid fa-location-dot"></i>', iconSize: [28, 30], iconAnchor: [14, 30] });
+      if (violationMarker) violationMarker.setLatLng(at);
+      else violationMarker = L.marker(at, { icon }).addTo(violationMap);
+      // the drawer was off screen when the map measured itself; measure again once it has slid in
+      setTimeout(() => { violationMap.invalidateSize(); violationMap.setView(at, 16); }, 320);
+    }
+
+    function closeMapDrawer() {
+      const drawer = document.getElementById('map-drawer');
+      if (!drawer || !mapDrawerViolation) return;
+      drawer.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+      mapDrawerViolation = null;
+      if (isDetailView) renderVehicleViolations();
+    }
+
+    function renderMapDrawer() {
+      const v = mapDrawerViolation;
+      if (!v) return;
+      const at = coordsOf(v);
+      document.getElementById('map-drawer-sub').innerText = `${v.vehicle} · ${v.time} PKT`;
+      const fact = (label, value) => `<dt class="text-ink2 font-semibold">${label}</dt><dd class="text-ink min-w-0">${value}</dd>`;
+      const gmaps = at ? `https://www.google.com/maps/search/?api=1&query=${at[0]},${at[1]}` : null;
+      document.getElementById('map-drawer-facts').innerHTML = [
+        fact('Type', typeBadge(v.type, 1)),
+        fact('Time (PKT)', `<span class="font-mono">${esc(v.time)}</span>`),
+        fact('Driver', esc(v.driver || 'Unassigned')),
+        fact('Speed', speedCell(v)),
+        v.continuous_drive_minutes ? fact('Driving hours', `<span class="font-mono font-bold">${driveHours(v.continuous_drive_minutes)}</span>${periodTag(v.period)}`) : '',
+        fact('Location', esc(v.location || v.address || 'Unknown')),
+        fact('Coordinates', at
+          ? `<span class="font-mono">${at[0].toFixed(5)}, ${at[1].toFixed(5)}</span>
+             <a href="${gmaps}" target="_blank" rel="noopener" class="ml-2 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[0.625rem]"></i></a>`
+          : '<span class="text-ink3">Not recorded</span>'),
+        v.details ? fact('Details', `<span class="text-ink2 text-xs">${esc(detailsText(v))}</span>`) : '',
+      ].join('');
+      document.getElementById('map-drawer-verdict').innerHTML = verdictChip(v);
+      document.getElementById('map-drawer-genuine').classList.toggle('on', v.verdict === 'GENUINE');
+      document.getElementById('map-drawer-false').classList.toggle('on', v.verdict === 'FALSE');
+    }
+
+    // Clicking the verdict the violation already has clears it back to pending, as in the workbench
+    async function setDrawerVerdict(verdict) {
+      const v = mapDrawerViolation;
+      if (!v) return;
+      const key = reviewKey(v);
+      const next = v.verdict === verdict ? null : verdict;
+      const buttons = ['map-drawer-genuine', 'map-drawer-false'].map(id => document.getElementById(id));
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        const res = await fetch('/api/review', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vehicle_id: Number(v.vehicle_id), type: v.type, time_unix: Number(v.time_unix), verdict: next })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Could not save the review');
+        // Wialon's double-fired alerts share one review, so every copy takes the verdict
+        allReportViolations().filter(x => reviewKey(x) === key).forEach(x => { x.verdict = next; });
+        v.verdict = next;
+        Review.host.onVerdict(key, next);
+      } catch (e) {
+        showToast('Review not saved', e.message, 'critical');
+      } finally {
+        buttons.forEach(b => { b.disabled = false; });
+      }
+    }
+
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMapDrawer(); });
 
     function setDetailSubView(view) {
       const btnVio = document.getElementById('btn-sub-violations');
@@ -2579,8 +3060,8 @@ PORTAL_HTML = """
       } else {
         secVio.classList.add('hidden');
         secTime.classList.remove('hidden');
-        // opened from the tab rather than a row: show the newest violation's span
-        if (!selectedViolation && detailViolations.length) selectedViolation = detailViolations[0];
+        // opened from the tab rather than a row: show the newest violation's span (the list reads oldest first)
+        if (!selectedViolation && detailViolations.length) selectedViolation = detailViolations[detailViolations.length - 1];
         setTimelineLabels();
         if (timelineLoadedFor !== timelineKey()) fetchTelemetryStream();
       }
@@ -2630,7 +3111,7 @@ PORTAL_HTML = """
 
       if (refIcon) refIcon.classList.add('fa-spin');
       setTimelineLabels();
-      if (tBody) tBody.innerHTML = LOADER_ROW(6, `Reading ${span} of telemetry from Wialon...`);
+      if (tBody) tBody.innerHTML = LOADER_ROW(HAS_SEATBELT ? 7 : 6, `Reading ${span} of telemetry from Wialon...`);
       try {
         let url = `/api/vehicle-report?vehicleId=${encodeURIComponent(selectedVehicleId)}&vehicleName=${encodeURIComponent(selectedVehicleName)}&bypass_cache=${forceRefresh ? 1 : 0}`;
         if (w) url += `&from=${w.from}&to=${w.to}`;
@@ -2643,7 +3124,7 @@ PORTAL_HTML = """
         renderTimeline();
       } catch (e) {
         timelineRows = [];
-        if (tBody) tBody.innerHTML = `<tr><td colspan="6" class="px-5 py-8 text-center text-danger">${esc(e.message)}</td></tr>`;
+        if (tBody) tBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 7 : 6}" class="px-5 py-8 text-center text-danger">${esc(e.message)}</td></tr>`;
       } finally {
         if (refIcon) refIcon.classList.remove('fa-spin');
       }
@@ -2696,7 +3177,7 @@ PORTAL_HTML = """
       }
       if (!tBody) return;
       if (!timelineRows.length) {
-        tBody.innerHTML = `<tr><td colspan="6" class="px-5 py-8 text-center text-ink2 font-sans">No telemetry messages in ${esc(span)}.</td></tr>`;
+        tBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 7 : 6}" class="px-5 py-8 text-center text-ink2 font-sans">No telemetry messages in ${esc(span)}.</td></tr>`;
         return;
       }
 
@@ -2735,6 +3216,7 @@ PORTAL_HTML = """
                 <span class="px-1.5 py-0.5 rounded font-bold ${ign === 'ON' ? 'bg-ok-soft text-ok-deep border border-ok/40' : 'bg-rail text-ink3 border border-edge'}">${ign === 'ON' ? 'IGN ON' : 'IGN OFF'}</span>
               </div>
             </td>
+            ${HAS_SEATBELT ? `<td class="px-2 py-1.5 text-center">${seatbeltChip(row.seatbelt)}</td>` : ''}
             <td class="px-2 py-1.5 text-center font-mono font-bold text-ink"
               data-tip="${driving ? 'Driven this long without a 00:05 reset stop' : 'This stop has lasted this long; 00:05 clears the drive timer'}">${esc(row.dwell_rest)}</td>
             <td class="px-2 py-1.5 text-center text-xs font-semibold text-ink2">${esc(row.state)}</td>
@@ -2816,10 +3298,15 @@ PORTAL_HTML = """
 
     window.addEventListener('DOMContentLoaded', () => {
       setupTooltips();
+      if (!HAS_SEATBELT) document.querySelectorAll('.sb-col').forEach(el => el.remove());
       Review.bind();
       const params = new URLSearchParams(window.location.search);
       const askedPreset = (params.get('preset') || '').toUpperCase();
-      currentPreset = PRESET_LABELS[askedPreset] ? askedPreset : '1D';
+      currentPreset = periodLabel(askedPreset) ? askedPreset : '1D';
+      rangePicker = RangePicker.create(document.getElementById('range-picker'), {
+        tone: 'light',
+        onChange: range => loadReport(RangePicker.keyOf(range)),
+      });
       // a link in from the dashboard; held until showReport() has the period it refers to
       if (params.get('review')) {
         pendingDeepLink = { plate: params.get('review'), focus: params.get('focus') || null };
@@ -2846,14 +3333,270 @@ PORTAL_HTML = """
 
 @app.route("/")
 def index():
-    return render_template_string(PORTAL_HTML)
+    # /unilever is the default interface; / is a convenience redirect to it.
+    query = request.query_string.decode("utf-8")
+    return redirect("/unilever" + (f"?{query}" if query else ""), code=302)
+
+
+@app.route("/unilever")
+@app.route("/sos")
+def portal_page():
+    # The Wialon fatigue/compliance portal: /unilever with /dashboard and /api/*, /sos with /sos/dashboard
+    # and /api/sos/*. auth.py lets each account open only its own.
+    p = current_portal()
+    return render_template_string(tenant_page("portal", PORTAL_HTML, p.tenant))
+
+
+@app.route("/dashboard")
+@app.route("/sos/dashboard")
+def dashboard():
+    p = current_portal()
+    return Response(tenant_page("dashboard", dashboard_page.DASHBOARD_HTML, p.tenant), mimetype="text/html")
+
+
+# --------------------------------------------------------------------------- FleetView (/tcs)
+
+@app.route("/tcs")
+def tcs():
+    return Response(fleetview_page.FLEETVIEW_HTML, mimetype="text/html")
+
+
+@app.route("/api/tcs/devices")
+def api_tcs_devices():
+    """Latest stored FleetView snapshot (rows + meta). Reads the warm cache / store only - never calls
+    FleetView on a page hit - and never exposes the user_api_hash."""
+    return jsonify(fleetview_archive.get_rows())
+
+
+# Columns for the FleetView Stream table and its Excel export, in one place.
+TCS_COLUMNS = [
+    ("Vehicle",            22, "left",   False, None),
+    ("Date / Time",        22, "left",   False, None),
+    ("Ignition",           12, "center", False, None),
+    ("Speed",              14, "left",   False, None),
+    ("Odometer",           16, "right",  False, None),
+    ("Latitude",           13, "right",  False, "0.000000"),
+    ("Longitude",          13, "right",  False, "0.000000"),
+    ("Location",           40, "left",   True,  None),
+    ("Status",             10, "center", False, None),
+]
+
+
+def _tcs_export_row(r):
+    odo = r.get("odometer")
+    odo_txt = "-" if odo in (None, "-", "") else f"{odo} {r.get('odometer_unit', '')}".strip()
+    spd = r.get("speed_status", "-")
+    if spd == "Moving":
+        spd = f"Moving ({r.get('speed')} {r.get('speed_unit', '')})".strip()
+    lat = r.get("lat")
+    lng = r.get("lng")
+    return [
+        r.get("name", "-"),
+        r.get("time", "-"),
+        str(r.get("ignition", "-")),
+        spd,
+        odo_txt,
+        float(lat) if isinstance(lat, (int, float)) else (lat if lat not in (None, "") else "-"),
+        float(lng) if isinstance(lng, (int, float)) else (lng if lng not in (None, "") else "-"),
+        r.get("location", "-"),
+        r.get("online", "-"),
+    ]
+
+
+@app.route("/api/tcs/export-xlsx", methods=["GET"])
+def api_tcs_export_xlsx():
+    from openpyxl import Workbook
+    snap = fleetview_archive.get_rows()
+    rows = [_tcs_export_row(r) for r in snap.get("rows", [])]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "FleetView Stream"
+    write_styled_sheet(ws, TCS_COLUMNS, rows)
+    stamp = (snap.get("day") or datetime.now().strftime("%Y-%m-%d"))
+    return xlsx_response(wb, f"fleetview_stream_{stamp}.xlsx")
+
+
+def _tcs_report(device_id, name, days):
+    days = max(1, min(int(days or 30), 90))
+    return fleetview_history.get_report(device_id, name=name, days=days)
+
+
+@app.route("/api/tcs/history")
+def api_tcs_history():
+    """Report for one vehicle: every raw packet over the shortcut window plus window totals. Fetched
+    server-side from get_history_messages and cached briefly."""
+    device_id = request.args.get("device_id", "").strip()
+    if not device_id:
+        return jsonify({"error": "device_id required"}), 400
+    try:
+        return jsonify(_tcs_report(device_id, request.args.get("name"), request.args.get("days", 30)))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+# History report columns for the Excel export.
+TCS_REPORT_DAY_COLUMNS = [
+    ("Date / Time",   22, "left",   False, None),
+    ("Ignition",      11, "center", False, None),
+    ("Speed",         18, "left",   False, None),
+    ("Odometer",      15, "right",  False, "#,##0.00"),
+    ("Latitude",      13, "right",  False, "0.000000"),
+    ("Longitude",     13, "right",  False, "0.000000"),
+    ("Location",      44, "left",   True,  None),
+]
+
+
+def _tcs_report_row(d):
+    spd = d.get("speed")
+    status = d.get("speed_status")
+    if not status:
+        try:
+            status = "Moving" if (spd is not None and float(spd) > 2.0) else "Parked"
+        except (TypeError, ValueError):
+            status = "Parked"
+
+    if status == "Moving":
+        spd_txt = f"Moving ({spd} {d.get('speed_unit','kph')})".strip()
+    else:
+        spd_txt = "Parked"
+
+    odo = d.get("odometer")
+    odo_val = odo if isinstance(odo, (int, float)) else (odo if odo not in (None, "") else "-")
+    lat, lng = d.get("lat"), d.get("lng")
+    return [
+        d.get("time", "-"),
+        d.get("ignition", "-"),
+        spd_txt,
+        odo_val,
+        float(lat) if isinstance(lat, (int, float)) else (lat if lat not in (None, "") else "-"),
+        float(lng) if isinstance(lng, (int, float)) else (lng if lng not in (None, "") else "-"),
+        d.get("location", "-"),
+    ]
+
+
+@app.route("/api/tcs/history/export-xlsx")
+def api_tcs_history_export():
+    from openpyxl import Workbook
+    device_id = request.args.get("device_id", "").strip()
+    if not device_id:
+        return jsonify({"error": "device_id required"}), 400
+    try:
+        rep = _tcs_report(device_id, request.args.get("name"), request.args.get("days", 30))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+    from openpyxl.styles import Font
+    w = rep["window"]
+    t = rep.get("totals") or {}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = f"{str(rep['name'])[:24]} {w['days']}d"
+
+    # summary block above the table: window totals computed from the packets
+    summary = [
+        ("Vehicle", rep["name"]),
+        ("Period", f"{w['from']} to {w['to']} PKT ({w['days']}d shortcut)"),
+        ("Packets", rep.get("total_points", len(rep["rows"]))),
+        ("Distance", t.get("distance_sum") or "-"),
+        ("Top speed", t.get("top_speed") or "-"),
+    ]
+    for r, (label, value) in enumerate(summary, start=1):
+        ws.cell(row=r, column=1, value=label).font = Font(name="Arial", size=10, bold=True)
+        ws.cell(row=r, column=2, value=value).font = Font(name="Arial", size=10)
+    write_styled_sheet(ws, TCS_REPORT_DAY_COLUMNS, [_tcs_report_row(d) for d in rep["rows"]],
+                       start_row=len(summary) + 2)
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", str(rep["name"]))
+    return xlsx_response(wb, f"tcs_report_{safe}_{w['days']}d.xlsx")
+
+
+# --------------------------------------------------------------------------- TCS daily summary (/tcs/summary)
+
+@app.route("/tcs/summary")
+def tcs_summary():
+    return Response(fleetview_summary_page.SUMMARY_HTML, mimetype="text/html")
+
+
+def _tcs_summary_rows(day):
+    """Stored summary for one day, with each vehicle's vendor / type / city taken from
+    FleetView's own vehicle details (latest snapshot). None when the day is not stored."""
+    snap = fleetview_store.get_summary(day)
+    if snap is None:
+        return None
+    fv = {str(d.get("id")): d for d in fleetview_archive.get_rows().get("rows", [])}
+    out = []
+    for r in snap["rows"]:
+        d = fv.get(str(r.get("id"))) or {}
+        out.append({**r, **{k: d.get(k, "") for k in ("vendor", "vehicle_type", "city")}})
+    out.sort(key=lambda r: str(r["name"]).lower())
+    return {"day": snap["day"], "built_at": snap["built_at"], "rows": out}
+
+
+@app.route("/api/tcs/summary/days")
+def api_tcs_summary_days():
+    """Stored summary days (oldest first) - the only days the page's calendar can pick - plus today
+    (PKT, never pickable: it is built after midnight) and the job's state."""
+    st = fleetview_archive.status()
+    return jsonify({"days": fleetview_store.summary_days(),
+                    "today": datetime.now(fleetview_archive.PKT).strftime("%Y-%m-%d"),
+                    "building": st.get("summary_building"), "error": st.get("summary_error")})
+
+
+@app.route("/api/tcs/summary")
+def api_tcs_summary():
+    day = request.args.get("day", "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return jsonify({"error": "day=YYYY-MM-DD required"}), 400
+    data = _tcs_summary_rows(day)
+    if data is None:
+        return jsonify({"error": f"No summary stored for {day}"}), 404
+    return jsonify(data)
+
+
+def _hhmm(minutes):
+    m = int(minutes or 0)
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+# Columns of the daily summary table and its Excel export, matching the TCS Daily Dashboard sheet.
+TCS_SUMMARY_COLUMNS = [
+    ("Vendor",          14, "left",   False, None),
+    ("Vehicle Reg",     14, "left",   False, None),
+    ("Vehicle Type",    24, "left",   False, None),
+    ("City",            12, "left",   False, None),
+    ("Trip ODO Start",  15, "right",  False, "#,##0.00"),
+    ("Trip ODO End",    15, "right",  False, "#,##0.00"),
+    ("KMs Travelled",   13, "right",  False, "#,##0.0"),
+    ("Vehicle Status",  18, "center", False, None),
+    ("Max Speed",       11, "right",  False, None),
+    ("Travelling Time", 14, "center", False, None),
+    ("Excess Idle",     12, "center", False, None),
+]
+
+
+@app.route("/api/tcs/summary/export-xlsx")
+def api_tcs_summary_export():
+    from openpyxl import Workbook
+    day = request.args.get("day", "").strip()
+    data = _tcs_summary_rows(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
+    if data is None:
+        return jsonify({"error": f"No summary stored for {day or '(no day)'}"}), 404
+    rows = [[r["vendor"] or "-", r["name"], r["vehicle_type"] or "-", r["city"] or "-",
+             r["odo_start"] if r["odo_start"] is not None else "-",
+             r["odo_end"] if r["odo_end"] is not None else "-",
+             r["km"] or 0, r["status"], r["max_speed"] or 0,
+             _hhmm(r["travel_min"]), _hhmm(r["idle_min"])] for r in data["rows"]]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = f"TCS {day}"
+    write_styled_sheet(ws, TCS_SUMMARY_COLUMNS, rows)
+    return xlsx_response(wb, f"tcs_daily_summary_{day}.xlsx")
 
 
 # The archive starts with the process, not with the first page load. Under waitress there may be no
 # request for hours, and the whole point is that the shortcuts and the alert queue are already warm
-# by the time someone opens the portal: prewarm() fills REPORTS._built, warm_payloads() fills
-# PAYLOAD_CACHE, and the alert worker drains whatever the archive queued. Both calls spawn one daemon
-# thread and are idempotent, so the before_request hook above is now only a fallback.
+# by the time someone opens the portal: each portal's prewarm() fills its reports._built,
+# warm_payloads() fills its payloads, and the alert worker drains whatever the archive queued. Every
+# call spawns one daemon thread and is idempotent, so the before_request hook above is only a fallback.
 #
 # Keep this a single process. _day_lock is a threading lock and drain() has no cross-process claim, so
 # two processes would race on archiving a day and could send an alert twice; both caches are in memory
@@ -2862,8 +3605,7 @@ def index():
 # Werkzeug's reloader imports this module in the parent as well; only the serving child runs the job.
 _RELOADER_PARENT = __name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
 if not _RELOADER_PARENT:
-    REPORTS.start_scheduler()
-    ALERTS.start_worker(fatigue_violations_by_key)
+    start_background_jobs()
 
 
 if __name__ == "__main__":
