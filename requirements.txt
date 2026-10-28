@@ -12,3 +12,7 @@ supabase>=2.29,<3.0
 # archive job and the in-memory payload cache need: see the note at the foot
 # of app.py. Not used by the `python app.py` development server.
 waitress>=3.0,<4.0
+
+# Portal sign-in (auth.py): JWT session cookie and password hashing
+PyJWT>=2.8,<3.0
+passlib>=1.7,<2.0

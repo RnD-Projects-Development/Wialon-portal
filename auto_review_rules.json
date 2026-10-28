@@ -1,0 +1,22 @@
+{
+  "unilever": [
+    {
+      "name": "fatigue-calculated-on-server",
+      "type": "FATIGUE_DRIVING",
+      "verdict": "GENUINE",
+      "why": "Fatigue Driving is calculated on our own server from the vehicle's telemetry and the configured limits, not raised by a Wialon notification."
+    },
+    {
+      "name": "night-driving-genuine",
+      "type": "NIGHT_DRIVING",
+      "verdict": "GENUINE",
+      "why": "Night Driving is genuine by default, as decided by the portal's owner."
+    },
+    {
+      "name": "overspeed-motorway-genuine",
+      "type": "OVERSPEED_MOTORWAY",
+      "verdict": "GENUINE",
+      "why": "Overspeed-Motorway is genuine by default, as decided by the portal's owner."
+    }
+  ]
+}

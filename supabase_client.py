@@ -66,6 +66,26 @@ class HybridDBClient:
                     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            # FleetView (/tcs) snapshot store: one row per PKT day, read by the FleetView Stream page.
+            # Written by fleetview_store; kept here so the table exists on a fresh database.
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS fleetview_snapshots (
+                    day TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    rows TEXT,
+                    device_count INTEGER DEFAULT 0,
+                    fetched_at TEXT,
+                    built_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            # Cached reverse-geocoding for the FleetView Location column (fleetview_geocode).
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS fleetview_geocode (
+                    coord_key TEXT PRIMARY KEY,
+                    address TEXT,
+                    resolved_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
             conn.commit()
 
     def _init_supabase(self):

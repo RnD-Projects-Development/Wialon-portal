@@ -164,16 +164,17 @@ class SessionPool:
     fresh, and one that has sat idle too long is replaced.
     """
 
-    def __init__(self, base_url, token=None):
+    def __init__(self, base_url, token=None, token_env="WIALON_TOKEN"):
         self.base_url = base_url
-        self._token = token       # None: read WIALON_TOKEN from .env at each login, so a replaced
-        self.logins = 0           # token takes effect without restarting the portal
+        self._token = token       # None: read token_env from .env at each login, so a replaced
+        self.token_env = token_env  # token takes effect without restarting the portal
+        self.logins = 0
         self._free = []
         self._lock = threading.Lock()
 
     @property
     def token(self):
-        return self._token or load_env()["WIALON_TOKEN"]
+        return self._token or load_env()[self.token_env]
 
     @contextlib.contextmanager
     def use(self):

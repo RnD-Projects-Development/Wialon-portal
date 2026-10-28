@@ -17,6 +17,10 @@ The host adapter:
     period()                -> {label, from, to} for the subtitle
     onVerdict(key, verdict) -> the host updates its own copy of the records
     onOpen() / onClose()    -> optional hooks (the dashboard refetches its numbers on close)
+
+Clicking a row opens that violation's telemetry history beside the list, in the same window: the list
+narrows to the left and the history fills the right. The history is /api/vehicle-report over the span
+the alert was raised on, the same read as the portal's Inspect view.
 """
 
 STYLES = """
@@ -25,16 +29,21 @@ STYLES = """
     #review-modal:not(.hidden) { display: flex; }
     .review-head, .rvrow {
       display: grid;
-      grid-template-columns: 10.5rem 12.5rem 7.5rem 11rem 8rem minmax(6rem, 1fr) 9.5rem;
+      grid-template-columns: 10.5rem 12.5rem 7.5rem 7.5rem 11rem 8rem minmax(6rem, 1fr) 9.5rem;
       gap: 0.75rem; align-items: center;
     }
+    /* a fleet without seat belt sensors (.no-sb, see HAS_SEATBELT) has no Seatbelt column */
+    .no-sb .review-head, .no-sb .rvrow { grid-template-columns: 10.5rem 12.5rem 7.5rem 11rem 8rem minmax(6rem, 1fr) 9.5rem; }
+    .no-sb .sb { display: none; }
     /* Narrower windows drop the widest columns rather than letting the grid overflow */
     @media (max-width: 1400px) {
-      .review-head, .rvrow { grid-template-columns: 10.5rem 12.5rem 7.5rem minmax(7rem, 1fr) 8rem 9.5rem; }
+      .review-head, .rvrow { grid-template-columns: 10.5rem 12.5rem 7.5rem 7.5rem minmax(7rem, 1fr) 8rem 9.5rem; }
+      .no-sb .review-head, .no-sb .rvrow { grid-template-columns: 10.5rem 12.5rem 7.5rem minmax(7rem, 1fr) 8rem 9.5rem; }
       .review-head .loc, .rvrow .loc { display: none; }
     }
     @media (max-width: 1100px) {
-      .review-head, .rvrow { grid-template-columns: 10.5rem 11rem minmax(6rem, 1fr) 9.5rem; }
+      .review-head, .rvrow { grid-template-columns: 10.5rem 11rem minmax(6rem, 1fr) 7.5rem 9.5rem; }
+      .no-sb .review-head, .no-sb .rvrow { grid-template-columns: 10.5rem 11rem minmax(6rem, 1fr) 9.5rem; }
       .review-head .drv, .rvrow .drv, .review-head .reg, .rvrow .reg { display: none; }
     }
     /* The head and each row carry their own side padding (the scroll box has none), so a highlighted
@@ -54,6 +63,61 @@ STYLES = """
     .rvrow-focus .cell:first-child { color: var(--brand-deep); font-weight: 700; }
     .rvrow .cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     :root { --rvrow-h: 2.9rem; }
+
+    /* Split view: a clicked row's telemetry history opens beside the list, inside this same window */
+    .review-body { display: flex; flex: 1 1 auto; min-height: 0; }
+    .review-list { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column;
+                   transition: flex-basis 250ms ease; }
+    .review-tel { flex: 0 0 0%; min-width: 0; overflow: hidden; display: flex; flex-direction: column;
+                  border-left: 0 solid var(--edge); background: var(--card); opacity: 0;
+                  transition: flex-basis 250ms ease, opacity 200ms ease; }
+    .review-body.split .review-list { flex-basis: 45%; }
+    .review-body.split .review-tel { flex-basis: 55%; opacity: 1; border-left-width: 1px; }
+    /* the narrowed list keeps time, type, vehicle and the verdict buttons */
+    .review-body.split .review-head, .review-body.split .rvrow { grid-template-columns: 9.5rem 10.5rem minmax(5.5rem, 1fr) 8.5rem; }
+    .review-body.split .drv, .review-body.split .reg, .review-body.split .loc, .review-body.split .sb { display: none; }
+    .rvrow { cursor: pointer; }
+    .rvrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    /* the row whose history is open: stronger than hover, and it stays while the list scrolls */
+    .rvrow-selected, .rvrow-selected:hover { background: var(--accent-soft);
+      box-shadow: inset 0 1px 0 rgba(151, 46, 46, 0.18), inset 0 -1px 0 rgba(151, 46, 46, 0.18); }
+    .rvrow-selected::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 0.25rem; background: var(--accent); }
+    .rvrow-selected .cell:first-child { color: var(--accent-deep); font-weight: 700; }
+    .tel-table { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
+    .tel-table th { position: sticky; top: 0; z-index: 1; background: var(--rail); color: var(--ink); font-size: 0.625rem;
+                    text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; padding: 0.55rem 0.5rem; text-align: center; }
+    .tel-table td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--edge); text-align: center; white-space: nowrap; }
+    .tel-table td.tel-loc { white-space: normal; text-align: left; min-width: 10rem; color: var(--ink2); }
+    .tel-table tr.tel-mark td { background: var(--accent-soft); border-top-color: rgba(151, 46, 46, 0.3); }
+    .tel-table tr.tel-mark td:first-child { box-shadow: inset 0.25rem 0 0 var(--accent); color: var(--accent-deep); font-weight: 700; }
+    .tel-table tbody tr { cursor: pointer; }
+    .tel-table tbody tr:hover td { background: var(--hover, var(--rail)); }
+    .tel-table tr.tel-map-on td, .tel-table tr.tel-map-on:hover td { background: var(--brand-soft);
+      box-shadow: inset 0 1px 0 var(--brand), inset 0 -1px 0 var(--brand); }
+    .tel-loc-btn { display: inline-flex; align-items: flex-start; gap: 0.35rem; text-align: left; color: inherit; }
+    .tel-loc-btn i { color: var(--accent-deep); font-size: 0.625rem; margin-top: 0.2rem; }
+    .tel-loc-btn:hover { color: var(--accent-deep); text-decoration: underline; }
+
+    /* Map drawer: slides over the right of the telemetry history, so the readings stay clickable beside it */
+    .review-tel { position: relative; }
+    .review-map { position: absolute; top: 0; right: 0; bottom: 0; width: min(62%, 32rem); z-index: 5;
+                  display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--edge2);
+                  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.16); transform: translateX(100%); visibility: hidden;
+                  transition: transform 250ms ease, visibility 0s linear 250ms; }
+    .review-map.open { transform: none; visibility: visible; transition: transform 250ms ease; }
+    .review-map-canvas { position: relative; z-index: 0; flex: 1 1 auto; min-height: 12rem; background: var(--rail); }
+    /* the violation's pin, shared with the portal's inspection map drawer */
+    .vmap-pin { color: var(--brand); font-size: 1.9rem; line-height: 1; text-align: center;
+                filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
+    @media (max-width: 900px) { .review-map { width: 100%; } }
+    /* too narrow to sit side by side: the history takes the whole area, and its close button returns */
+    @media (max-width: 900px) {
+      .review-body.split .review-list { display: none; }
+      .review-body.split .review-tel { flex-basis: 100%; border-left-width: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .review-list, .review-tel, .review-map { transition: none; }
+    }
 """
 
 MARKUP = """
@@ -100,18 +164,63 @@ MARKUP = """
         </select>
       </div>
 
-      <div class="review-head text-[0.6875rem] uppercase tracking-wider font-bold text-ink bg-head flex-shrink-0">
-        <span>Time (PKT)</span><span>Violation</span><span>Vehicle</span><span class="drv">Driver</span><span class="reg">Region</span><span class="loc">Location</span><span class="text-center">Review</span>
-      </div>
+      <div id="review-body" class="review-body">
+        <div class="review-list">
+          <div class="review-head text-[0.6875rem] uppercase tracking-wider font-bold text-ink bg-head flex-shrink-0">
+            <span>Time (PKT)</span><span>Violation</span><span>Vehicle</span><span class="sb">Seatbelt</span><span class="drv">Driver</span><span class="reg">Region</span><span class="loc">Location</span><span class="text-center">Review</span>
+          </div>
 
-      <!-- only the rows in view exist in the DOM, so a 30-day period stays smooth -->
-      <div id="review-scroll" class="flex-1 min-h-0 overflow-auto">
-        <div id="review-spacer" style="position: relative;"><div id="review-rows" style="position: absolute; left: 0; right: 0;"></div></div>
-        <div id="review-empty" class="hidden py-14 text-center text-ink2">
-          <i class="fa-solid fa-circle-check text-ok text-2xl mb-2 block"></i>
-          <strong class="text-ink text-sm">Nothing matches these filters</strong>
-          <p class="text-xs text-ink3 mt-1">Clear the search, or switch the verdict filter to All.</p>
+          <!-- only the rows in view exist in the DOM, so a 30-day period stays smooth -->
+          <div id="review-scroll" class="flex-1 min-h-0 overflow-auto">
+            <div id="review-spacer" style="position: relative;"><div id="review-rows" style="position: absolute; left: 0; right: 0;"></div></div>
+            <div id="review-empty" class="hidden py-14 text-center text-ink2">
+              <i class="fa-solid fa-circle-check text-ok text-2xl mb-2 block"></i>
+              <strong class="text-ink text-sm">Nothing matches these filters</strong>
+              <p class="text-xs text-ink3 mt-1">Clear the search, or switch the verdict filter to All.</p>
+            </div>
+          </div>
         </div>
+
+        <!-- the selected violation's telemetry history; zero-width until a row is clicked -->
+        <aside id="review-tel" class="review-tel" aria-label="Telemetry history" aria-hidden="true">
+          <div class="px-4 py-2.5 bg-head flex items-center justify-between gap-3 flex-shrink-0">
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold text-ink leading-tight">Telemetry History</h3>
+              <p id="review-tel-sub" class="text-[0.6875rem] text-ink2 font-mono truncate">-</p>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <button onclick="Review.openMap(Review.telMarkIndex)" title="Show this history's track on a map, at the alert's reading" class="h-8 px-2.5 rounded-lg bg-card hover:bg-rail text-ink2 hover:text-ink border border-edge flex items-center gap-1.5 text-xs font-bold transition">
+                <i class="fa-solid fa-map-location-dot text-accent-deep"></i>Map
+              </button>
+              <button onclick="Review.closeTelemetry()" title="Close telemetry (Esc)" class="w-8 h-8 rounded-lg bg-card hover:bg-rail text-ink2 hover:text-ink border border-edge flex items-center justify-center transition">
+                <i class="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+          </div>
+          <div id="review-tel-summary" class="px-4 py-2 border-b border-edge flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink2 flex-shrink-0"></div>
+          <div id="review-tel-body" class="flex-1 min-h-0 overflow-auto"></div>
+
+          <!-- a reading's position on the map, over the track of the whole history; opened from a Location cell -->
+          <div id="review-map" class="review-map" aria-hidden="true">
+            <div class="px-3 py-2 bg-head flex items-center justify-between gap-2 flex-shrink-0">
+              <div class="min-w-0">
+                <h4 class="text-xs font-bold text-ink leading-tight">Reading on the map</h4>
+                <p id="review-map-sub" class="text-[0.6875rem] text-ink2 font-mono truncate">-</p>
+              </div>
+              <button onclick="Review.closeMap()" title="Close map (Esc)" class="w-7 h-7 rounded-lg bg-card hover:bg-rail text-ink2 hover:text-ink border border-edge flex items-center justify-center transition flex-shrink-0">
+                <i class="fa-solid fa-xmark text-xs"></i>
+              </button>
+            </div>
+            <div class="relative flex-1 min-h-0 flex flex-col">
+              <div id="review-map-canvas" class="review-map-canvas"></div>
+              <div id="review-map-nomap" class="hidden absolute inset-0 flex-col items-center justify-center gap-2 text-center text-ink2 text-xs p-6 bg-rail">
+                <i class="fa-solid fa-location-crosshairs text-2xl text-ink3"></i>
+                <span id="review-map-nomap-text">No GPS position in this reading.</span>
+              </div>
+            </div>
+            <dl id="review-map-facts" class="px-3 py-2.5 border-t border-edge grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-xs flex-shrink-0"></dl>
+          </div>
+        </aside>
       </div>
 
       <div class="px-5 py-2.5 bg-rail flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-ink2 flex-shrink-0">
@@ -128,12 +237,29 @@ SCRIPT = """
   // so it is never offered as a filter. Those violations still appear under "All regions".
   const UNASSIGNED_REGION = 'Unassigned';
 
+  // Whether this fleet's vehicles carry a seat belt sensor (tenants.Tenant.seatbelt_sensor). Pages for a
+  // fleet without one are served with this false, and every Seatbelt column is left out.
+  const HAS_SEATBELT = true;
+  // A seat belt reading as a chip: "Connected" | "Disconnected" | "No sensor", or none (no reading)
+  function seatbeltChip(state) {
+    const cls = state === 'Connected' ? 'bg-ok-soft text-ok-deep border-ok/40'
+      : state === 'Disconnected' ? 'bg-danger-soft text-danger border-danger/40'
+      : 'bg-rail text-ink3 border-edge';
+    const text = state || '-';
+    const tip = state === 'Connected' ? 'Seat belt connected' : state === 'Disconnected' ? 'Seat belt disconnected'
+      : state === 'No sensor' ? 'This vehicle has no seat belt sensor in Wialon' : 'No seat belt reading at this time';
+    return `<span class="inline-block px-1.5 py-0.5 rounded border font-mono text-[0.6875rem] font-bold whitespace-nowrap ${cls}" data-tip="${tip}">${text}</span>`;
+  }
+
   const Review = {
     host: null,
     open: false,
     all: [],          // the violations this opening is working on
     rows: [],         // the filtered subset currently listed
     focusKey: null,   // a violation arrived at from a chart, highlighted in the list
+    selectedKey: null,  // the violation whose telemetry history is open beside the list
+    telSeq: 0,          // bumped per request, so a slow answer for an earlier row is dropped
+    telCache: {},       // key -> loaded history, so going back to a row is instant
 
     key(v) { return `${v.vehicle_id}|${v.type}|${v.time_unix}`; },
 
@@ -160,7 +286,7 @@ SCRIPT = """
       }
       if (!rows) return;
 
-      this.all = rows.slice().sort((a, b) => b.time_unix - a.time_unix);
+      this.all = rows.slice().sort((a, b) => a.time_unix - b.time_unix);
       this.focusKey = ctx.focusKey || null;
       this.open = true;
       this.el('review-modal').classList.remove('hidden');
@@ -171,6 +297,8 @@ SCRIPT = """
       // arriving from a chart shows every verdict, or an already-judged violation would be missing
       this.el('review-verdict').value = ctx.focusKey || ctx.plate ? 'ALL' : 'PENDING';
       this.el('review-scroll').scrollTop = 0;
+      this.closeTelemetry({ quiet: true });
+      this.telCache = {};
       this.render();
       this.scrollToFocus();
       if (!ctx.plate) this.el('review-search').focus();
@@ -181,6 +309,7 @@ SCRIPT = """
       if (!this.open) return;
       this.open = false;
       this.focusKey = null;
+      this.closeTelemetry({ quiet: true });
       this.el('review-modal').classList.add('hidden');
       this.el('review-backdrop').classList.add('opacity-0', 'pointer-events-none');
       if (this.host && this.host.onClose) this.host.onClose();
@@ -232,7 +361,7 @@ SCRIPT = """
       const h = this.host, key = this.key(v);
       const button = (verdict, label, onCls) => {
         const on = v.verdict === verdict;
-        return `<button onclick="Review.setVerdict('${key}', '${verdict}')" data-tip="${on ? 'Click again to clear' : 'Mark as ' + label}"
+        return `<button onclick="event.stopPropagation(); Review.setVerdict('${key}', '${verdict}')" onkeydown="event.stopPropagation()" data-tip="${on ? 'Click again to clear' : 'Mark as ' + label}"
           class="px-2 py-1 rounded-md text-[0.6875rem] font-bold border transition ${on ? onCls : 'bg-rail text-ink3 border-edge hover:text-ink hover:border-accent'}">${label}</button>`;
       };
       return `<div class="flex items-center justify-center gap-1">
@@ -245,7 +374,11 @@ SCRIPT = """
     render(opts) {
       if (!this.open) return;
       const h = this.host;
-      if (!(opts && opts.keepRows)) this.rows = this.filtered();
+      if (!(opts && opts.keepRows)) {
+        this.rows = this.filtered();
+        // a filter that hides the open violation closes its history rather than leave it mismatched
+        if (this.selectedKey && !this.rows.some(v => this.key(v) === this.selectedKey)) this.closeTelemetry({ quiet: true });
+      }
       const scroll = this.el('review-scroll'), spacer = this.el('review-spacer');
       const rowsEl = this.el('review-rows'), emptyEl = this.el('review-empty');
       const rowH = this.rowHeight();
@@ -266,11 +399,15 @@ SCRIPT = """
       rowsEl.style.transform = `translateY(${first * rowH}px)`;
       rowsEl.innerHTML = slice.map(v => {
         const named = v.vehicle_region && v.vehicle_region !== UNASSIGNED_REGION;
+        const key = this.key(v), selected = key === this.selectedKey;
         return `
-        <div class="rvrow${this.focusKey && this.key(v) === this.focusKey ? ' rvrow-focus' : ''}">
+        <div class="rvrow${this.focusKey && key === this.focusKey ? ' rvrow-focus' : ''}${selected ? ' rvrow-selected' : ''}"
+          role="button" tabindex="0" aria-pressed="${selected}"
+          onclick="Review.select('${key}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); Review.select('${key}'); }">
           <span class="cell font-mono text-ink">${h.esc(v.time)}</span>
           <span class="cell">${h.typeBadge(v.type)}</span>
           <span class="cell font-mono font-bold text-ink">${h.esc(v.vehicle)}</span>
+          <span class="cell sb">${seatbeltChip((v.telemetry || {}).seatbelt)}</span>
           <span class="cell drv text-ink2">${h.esc(v.driver || 'Unassigned')}</span>
           <span class="cell reg ${named ? 'text-ink2' : 'text-ink3'}"
             ${named ? '' : 'data-tip="No region set in Wialon for this vehicle"'}
@@ -304,10 +441,238 @@ SCRIPT = """
       }
     },
 
+    // ------------------------------------------------------------ telemetry history (split view)
+    TEL_PAD_SEC: 300,   // read this much either side of the alert, as the portal's Inspect view does
+
+    // The span the alert was raised on: Fatigue Driving's whole drive run, else the trigger instant
+    telWindow(v) {
+      const run = (v.type === 'FATIGUE_DRIVING' && v.continuous_drive_minutes) ? Math.round(v.continuous_drive_minutes * 60) : 0;
+      const t = Math.round(v.time_unix);
+      return { from: t - run - this.TEL_PAD_SEC, to: t + this.TEL_PAD_SEC };
+    },
+
+    select(key) {
+      const v = this.all.find(x => this.key(x) === key);
+      if (!v) return;
+      if (key === this.selectedKey) return;
+      this.selectedKey = key;
+      // an open map follows to the new violation once its history has loaded
+      this.mapFollow = this.mapIndex != null;
+      this.closeMap();
+      this.telRows = [];
+      const body = this.el('review-body');
+      const opening = !body.classList.contains('split');
+      body.classList.add('split');
+      this.el('review-tel').setAttribute('aria-hidden', 'false');
+      this.render({ keepRows: true });
+      // rows are a fixed height, so once the width has settled only the visible slice needs redrawing
+      if (opening) setTimeout(() => this.render({ keepRows: true }), 270);
+      this.renderTelHeader(v);
+      this.loadTelemetry(v);
+    },
+
+    closeTelemetry(opts) {
+      this.selectedKey = null;
+      this.telSeq++;                          // anything still in flight is no longer wanted
+      this.mapFollow = false;
+      this.closeMap();
+      const body = this.el('review-body');
+      if (!body || !body.classList.contains('split')) return;
+      body.classList.remove('split');
+      this.el('review-tel').setAttribute('aria-hidden', 'true');
+      if (!(opts && opts.quiet)) {
+        this.render({ keepRows: true });
+        setTimeout(() => this.render({ keepRows: true }), 270);
+      }
+    },
+
+    renderTelHeader(v) {
+      const h = this.host;
+      this.el('review-tel-sub').textContent = `${v.vehicle} · ${h.typeLabel(v.type)} · ${v.time} PKT`;
+      const named = v.vehicle_region && v.vehicle_region !== UNASSIGNED_REGION;
+      const item = (label, value) => `<span><span class="text-ink3">${label}</span> <span class="font-semibold text-ink">${value}</span></span>`;
+      this.el('review-tel-summary').innerHTML = [
+        `<span class="font-mono font-bold text-ink">${h.esc(v.vehicle)}</span>`,
+        h.typeBadge(v.type),
+        item('Time', `<span class="font-mono">${h.esc(v.time)}</span>`),
+        item('Region', h.esc(named ? v.vehicle_region : '—')),
+        item('Driver', h.esc(v.driver || 'Unassigned')),
+      ].join('');
+    },
+
+    telState(icon, title, text, retry) {
+      this.el('review-tel-body').innerHTML = `
+        <div class="py-14 px-6 text-center text-ink2">
+          <i class="fa-solid ${icon} text-2xl mb-2 block"></i>
+          <strong class="text-ink text-sm">${title}</strong>
+          ${text ? `<p class="text-xs text-ink3 mt-1">${text}</p>` : ''}
+          ${retry ? `<button onclick="Review.retryTelemetry()" class="mt-3 px-3 py-1.5 rounded-lg text-xs font-bold bg-brand text-ice-lt hover:bg-brand-deep transition">Try again</button>` : ''}
+        </div>`;
+    },
+
+    retryTelemetry() {
+      const v = this.all.find(x => this.key(x) === this.selectedKey);
+      if (v) { delete this.telCache[this.selectedKey]; this.loadTelemetry(v); }
+    },
+
+    async loadTelemetry(v) {
+      const h = this.host, key = this.key(v), seq = ++this.telSeq;
+      const cached = this.telCache[key];
+      if (cached) { this.renderTelemetry(v, cached); return; }
+      this.telState('fa-spinner fa-spin text-ink3', 'Loading telemetry history', `Reading ${h.esc(v.vehicle)} from Wialon around ${h.esc(v.time)}`);
+      const w = this.telWindow(v);
+      try {
+        const url = `/api/vehicle-report?vehicleId=${encodeURIComponent(v.vehicle_id)}&vehicleName=${encodeURIComponent(v.vehicle)}&from=${w.from}&to=${w.to}`;
+        const res = await fetch(url);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.detail || `The server answered ${res.status}`);
+        // oldest first, so the history reads forwards into the alert and out the other side
+        const rows = (data.timeline || []).slice().sort((a, b) => a.time_unix - b.time_unix);
+        this.telCache[key] = rows;
+        if (seq === this.telSeq) this.renderTelemetry(v, rows);
+      } catch (e) {
+        if (seq === this.telSeq) this.telState('fa-triangle-exclamation text-danger', 'Could not load telemetry', h.esc(e.message), true);
+      }
+    },
+
+    renderTelemetry(v, rows) {
+      const h = this.host, box = this.el('review-tel-body');
+      if (!rows.length) {
+        const w = this.telWindow(v);
+        this.telState('fa-satellite-dish text-ink3', 'No telemetry for this time',
+          `${h.esc(v.vehicle)} sent no messages between ${this.clock(w.from)} and ${this.clock(w.to)} PKT.`);
+        return;
+      }
+      // the message the alert was raised at: the reading nearest its time
+      const mark = rows.reduce((best, r) => Math.abs(r.time_unix - v.time_unix) < Math.abs(best.time_unix - v.time_unix) ? r : best, rows[0]);
+      this.telRows = rows;
+      this.telMarkIndex = rows.indexOf(mark);
+      box.innerHTML = `
+        <table class="tel-table">
+          <thead><tr><th>Time (PKT)</th><th>Speed</th><th>Ignition</th>${HAS_SEATBELT ? '<th>Seatbelt</th>' : ''}
+            <th data-tip="Drive time without a reset stop, or how long the current stop has lasted">Drive / Stop</th>
+            <th>State</th><th>Location</th></tr></thead>
+          <tbody>${rows.map((r, i) => {
+            const isMark = r === mark, spd = r.speed || 0, on = r.ignition === 'ON';
+            return `<tr data-i="${i}" onclick="Review.openMap(${i})" class="${isMark ? 'tel-mark' : ''}" ${isMark ? `data-tip="The reading this ${h.esc(h.typeLabel(v.type))} was raised at. Click a reading to see it on the map."` : ''}>
+              <td class="font-mono text-ink">${h.esc(r.time)}</td>
+              <td><span class="px-1.5 py-0.5 rounded font-mono font-bold ${spd > 0 ? 'bg-warn-soft text-warn-deep border border-warn/40' : 'bg-rail text-ink3 border border-edge'}">${spd} km/h</span></td>
+              <td><span class="px-1.5 py-0.5 rounded font-mono font-bold ${on ? 'bg-ok-soft text-ok-deep border border-ok/40' : 'bg-rail text-ink3 border border-edge'}">${on ? 'IGN ON' : 'IGN OFF'}</span></td>
+              ${HAS_SEATBELT ? `<td>${seatbeltChip(r.seatbelt)}</td>` : ''}
+              <td class="font-mono font-bold text-ink">${h.esc(r.dwell_rest || '-')}</td>
+              <td class="text-ink2 font-semibold">${h.esc(r.state || '-')}</td>
+              <td class="tel-loc" data-tip="${this.coords(r) ? `${r.lat}, ${r.lon} · click to show on the map` : 'No GPS position in this reading'}">
+                <button type="button" class="tel-loc-btn"><i class="fa-solid ${this.coords(r) ? 'fa-map-location-dot' : 'fa-location-crosshairs'}"></i><span>${h.esc(r.location || '-')}</span></button>
+              </td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>`;
+      // bring the alert's own reading into view, with some history above it
+      const markEl = box.querySelector('tr.tel-mark');
+      if (markEl) box.scrollTop = Math.max(0, markEl.offsetTop - box.clientHeight / 3);
+      if (this.mapFollow) { this.mapFollow = false; this.openMap(this.telMarkIndex); }
+    },
+
+    // ------------------------------------------------------------ map drawer (over the telemetry history)
+    telRows: [],        // the open history's readings, oldest first
+    telMarkIndex: null, // which of them the alert was raised at
+    mapIndex: null,     // the reading the map drawer shows; null while it is closed
+    mapFollow: false,
+    map: null, mapLayers: null,
+
+    // [lat, lon], or null when a reading has no usable position (missing, or Wialon's 0,0)
+    coords(r) {
+      const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+      return Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? [lat, lon] : null;
+    },
+
+    // The reading's spot, with the whole history drawn as a track and the alert's reading pinned
+    openMap(index) {
+      const r = this.telRows[index];
+      if (!r) return;
+      const h = this.host;
+      this.mapIndex = index;
+      const drawer = this.el('review-map');
+      drawer.classList.add('open');
+      drawer.setAttribute('aria-hidden', 'false');
+      this.el('review-tel-body').querySelectorAll('tr[data-i]').forEach(tr => tr.classList.toggle('tel-map-on', Number(tr.dataset.i) === index));
+      this.renderMapFacts(r);
+
+      const at = this.coords(r), leaflet = typeof L !== 'undefined';
+      const noMap = this.el('review-map-nomap');
+      noMap.classList.toggle('hidden', !!(at && leaflet));
+      noMap.classList.toggle('flex', !(at && leaflet));
+      this.el('review-map-nomap-text').textContent = !at ? 'No GPS position in this reading.'
+        : 'The map could not be loaded. Use the Google Maps link below.';
+      if (!at || !leaflet) return;
+
+      if (!this.map) {
+        this.map = L.map(this.el('review-map-canvas'));
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(this.map);
+        this.mapLayers = L.layerGroup().addTo(this.map);
+      }
+      this.mapLayers.clearLayers();
+      const track = this.telRows.map(x => this.coords(x)).filter(Boolean);
+      if (track.length > 1) L.polyline(track, { color: '#972E2E', weight: 3, opacity: 0.55 }).addTo(this.mapLayers);
+      const markAt = this.coords(this.telRows[this.telMarkIndex] || {});
+      if (markAt) {
+        L.marker(markAt, { icon: L.divIcon({ className: 'vmap-pin', html: '<i class="fa-solid fa-location-dot"></i>', iconSize: [28, 30], iconAnchor: [14, 30] }) })
+          .bindTooltip('Alert reading').addTo(this.mapLayers);
+      }
+      if (index !== this.telMarkIndex) {
+        L.circleMarker(at, { radius: 7, color: '#FFFFFF', weight: 2, fillColor: '#1F6F8B', fillOpacity: 1 })
+          .bindTooltip(h.esc(r.time)).addTo(this.mapLayers);
+      }
+      const zoom = this.map.getZoom() || 16;
+      this.map.setView(at, Math.max(zoom, 15));
+      // the drawer was off screen when the map measured itself; measure again once it has slid in
+      setTimeout(() => { if (this.map && this.mapIndex === index) { this.map.invalidateSize(); this.map.panTo(at); } }, 270);
+    },
+
+    renderMapFacts(r) {
+      const h = this.host, at = this.coords(r);
+      const isMark = this.mapIndex === this.telMarkIndex;
+      this.el('review-map-sub').textContent = `${r.time} PKT${isMark ? ' · alert reading' : ''}`;
+      const fact = (label, value) => `<dt class="text-ink3 font-semibold">${label}</dt><dd class="text-ink min-w-0">${value}</dd>`;
+      this.el('review-map-facts').innerHTML = [
+        fact('Speed', `<span class="font-mono font-bold">${r.speed || 0} km/h</span> · ${r.ignition === 'ON' ? 'IGN ON' : 'IGN OFF'}`),
+        fact('State', h.esc(r.state || '-')),
+        fact('Location', h.esc(r.location || '-')),
+        fact('Coordinates', at
+          ? `<span class="font-mono">${at[0].toFixed(5)}, ${at[1].toFixed(5)}</span>
+             <a href="https://www.google.com/maps/search/?api=1&query=${at[0]},${at[1]}" target="_blank" rel="noopener"
+                class="ml-1.5 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[0.5625rem]"></i></a>`
+          : '<span class="text-ink3">Not recorded</span>'),
+      ].join('');
+    },
+
+    closeMap() {
+      if (this.mapIndex == null) return;
+      this.mapIndex = null;
+      const drawer = this.el('review-map');
+      drawer.classList.remove('open');
+      drawer.setAttribute('aria-hidden', 'true');
+      this.el('review-tel-body').querySelectorAll('tr.tel-map-on').forEach(tr => tr.classList.remove('tel-map-on'));
+    },
+
+    // epoch second -> HH:MM in PKT, matching the times the backend formats
+    clock(epoch) {
+      const d = new Date((epoch + 5 * 3600) * 1000);
+      return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+    },
+
     bind() {
+      if (!HAS_SEATBELT) this.el('review-body').classList.add('no-sb');
       const scroll = this.el('review-scroll');
       if (scroll) scroll.addEventListener('scroll', () => this.render({ keepRows: true }), { passive: true });
-      window.addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.close(); });
+      // Esc closes the map first, then the telemetry history, then the window
+      window.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !this.open) return;
+        if (this.mapIndex != null) this.closeMap();
+        else if (this.selectedKey) this.closeTelemetry(); else this.close();
+      });
     }
   };
 """

@@ -43,6 +43,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
+import auto_review
 import fatigue_engine
 import fleet_violations as fv
 import regions
@@ -56,7 +57,7 @@ DAY_SEC = 24 * 3600
 TELEMETRY_LOOKBACK_SEC = 120   # window read around a violation to recover its telemetry reading
 TELEMETRY_LOOKAHEAD_SEC = 60    # ...and past it: telling a false stop needs the driving reading after it
 TELEMETRY_BATCH = 40
-CACHE_VERSION = 7   # Driver Seat Belt Disconnected read as a violation type
+CACHE_VERSION = 8   # seat belt state in each violation's telemetry
 ARCHIVE_DAYS = 30             # whole days the archive keeps complete: the longest shortcut
 PRUNE_KEEP_DAYS = ARCHIVE_DAYS + 5   # days kept in Supabase. Past the window catch_up() rebuilds, or it
                                      # would download a pruned day again on every run; the five days of
@@ -116,20 +117,34 @@ def trips_template(min_duration_sec):
 
 class ReportService:
     def __init__(self, cache_dir, driver_lookup=None, group_name="Unilever", store=None, locate=None,
-                 notify=None):
+                 notify=None, tenant=None):
+        """tenant (tenants.Tenant) is the Wialon account this service reads and archives; without one it
+        is the Unilever account, as it always was."""
         env = load_env()
         self.base_url = env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu")
-        self.token = env["WIALON_TOKEN"]
+        self.tenant_key = tenant.key if tenant else "unilever"   # whose automatic review rules apply
+        self.token_env = tenant.token_env if tenant else "WIALON_TOKEN"
+        self.token = env[self.token_env]
         self.cache_dir = cache_dir
         self.driver_lookup = driver_lookup or (lambda: {})
-        self.group_name = group_name
+        self.group_name = tenant.group_name if tenant else group_name
+        self.resource_name = tenant.resource_name if tenant else None
+        self.evt_name_to_type = tenant.evt_name_to_type if tenant else fv.EVT_NAME_TO_TYPE
+        self.type_labels = tenant.type_labels if tenant else fv.TYPE_LABELS
+        self.telemetry_filter = tenant.telemetry_filter if tenant else fv.TELEMETRY_FILTER
+        self.ignition_param = tenant.ignition_param if tenant else "io_239"
+        self.odometer_param = tenant.odometer_param if tenant else "io_16"
+        self.config_path = tenant.config_path if tenant else None
+        self.seatbelt_sensor = tenant.seatbelt_sensor if tenant else "Seat Belt"
+        self.seatbelt_param = tenant.seatbelt_param if tenant else "io_1"
+        self._belts, self._belts_at = None, 0.0
         self.store = store                              # violation_store.ViolationStore, or None
         self.locate = locate or (lambda violations: violations)   # adds a display location to each
         self.notify = notify or (lambda violations: None)         # queues alert emails for a stored day
         # Driver names and display locations are attached while a day is built and cannot be added later.
         # A service built without them may still read the archive, but must not write to it.
         self.can_archive = driver_lookup is not None and locate is not None
-        self.sessions = SessionPool(self.base_url)
+        self.sessions = SessionPool(self.base_url, token_env=self.token_env)
         self.jobs = {}
         self.reports = {}
         self._lock = threading.Lock()
@@ -142,6 +157,7 @@ class ReportService:
         self._caught_up_at = 0.0      # when the last catch-up run ended
         self.generation = 0          # bumped whenever a stored day changes; keys the report cache
         self._built = {}             # (first day, last day) -> (generation, violations, meta)
+        self._archived_cache = None  # (read at, generation, archived day names): see archived_days()
         self.archive = {"running": False, "day": None, "done": 0, "total": 0, "reason": None,
                         "last_run": None, "last_error": None}
         self._reviews = {}            # {review key: verdict}; reviews change only through this portal
@@ -165,7 +181,12 @@ class ReportService:
     def _fleet(self, s):
         units = {u["id"]: u["nm"] for u in s.search("avl_unit", 1)}
         group = next((g for g in s.search("avl_unit_group", 1) if g["nm"] == self.group_name), None)
-        resource = s.search("avl_resource", 1)[0]
+        resources = s.search("avl_resource", 1)
+        # a token can see other accounts' resources too (SOS's sees tpl_unilever): use our own by name
+        resource = (next((r for r in resources if r["nm"] == self.resource_name), None) if self.resource_name
+                    else resources[0])
+        if resource is None:
+            raise RuntimeError(f"Wialon resource {self.resource_name} is not visible to this token")
         return units, group, resource
 
     def _shortlist_ok(self, s, unit_ids, reset_stop_sec):
@@ -225,8 +246,9 @@ class ReportService:
             for uid, r in zip(chunk, s.call("core/batch", {"params": calls, "flags": 0})):
                 if not isinstance(r, dict) or "messages" not in r:
                     raise RuntimeError(f"event history failed for unit {uid}: {r}")
-                out += [fv.event_violation(units, uid, m, k, drivers) for k, m in enumerate(r["messages"])
-                        if (m.get("p") or {}).get("evt_name") in fv.EVT_NAME_TO_TYPE]
+                out += [fv.event_violation(units, uid, m, k, drivers, self.evt_name_to_type, self.type_labels)
+                        for k, m in enumerate(r["messages"])
+                        if (m.get("p") or {}).get("evt_name") in self.evt_name_to_type]
         s.call("messages/unload", {})
         return out
 
@@ -238,7 +260,7 @@ class ReportService:
         def work(my_chunks):
             with self._session() as s:
                 for chunk in my_chunks:
-                    calls = [c for uid in chunk for c in fv.telemetry_call(uid, time_from, time_to)]
+                    calls = [c for uid in chunk for c in fv.telemetry_call(uid, time_from, time_to, self.telemetry_filter)]
                     res = s.call("core/batch", {"params": calls, "flags": 0})
                     for k, uid in enumerate(chunk):
                         loaded, msgs = res[3 * k], res[3 * k + 1]
@@ -249,7 +271,7 @@ class ReportService:
                             continue
                         if not isinstance(msgs, list) or len(msgs) != loaded["count"]:
                             raise RuntimeError(f"unit {uid}: expected {loaded['count']} messages")
-                        rows[uid] = sorted((fv.message_row(m) for m in msgs), key=lambda r: r[0])
+                        rows[uid] = sorted((self._row(m) for m in msgs), key=lambda r: r[0])
 
         workers = min(fv.WORKERS, max(1, len(chunks)))
         with ThreadPoolExecutor(workers) as ex:
@@ -270,44 +292,71 @@ class ReportService:
                 for chunk in my_chunks:
                     calls = [c for v in chunk
                              for c in fv.telemetry_call(v["vehicle_id"], v["time_unix"] - TELEMETRY_LOOKBACK_SEC,
-                                                        v["time_unix"] + TELEMETRY_LOOKAHEAD_SEC)]
+                                                        v["time_unix"] + TELEMETRY_LOOKAHEAD_SEC, self.telemetry_filter)]
                     res = s.call("core/batch", {"params": calls, "flags": 0})
                     for k, v in enumerate(chunk):
                         loaded, msgs = res[3 * k], res[3 * k + 1]
                         if not isinstance(loaded, dict) or not loaded.get("count") or not isinstance(msgs, list):
                             continue
-                        rows = sorted((fv.message_row(m) for m in msgs), key=lambda r: r[0])
-                        v["telemetry"] = fv.telemetry_at(rows, v["time_unix"])
+                        rows = sorted((self._row(m) for m in msgs), key=lambda r: r[0])
+                        v["telemetry"] = fv.telemetry_at(rows, v["time_unix"], self._belt(v["vehicle_id"]))
 
         workers = min(fv.WORKERS, max(1, len(chunks)))
         with ThreadPoolExecutor(workers) as ex:
             for f in [ex.submit(work, chunks[i::workers]) for i in range(workers)]:
                 f.result()
 
+    def _row(self, m):
+        return fv.message_row(m, self.ignition_param, self.odometer_param, self.seatbelt_param)
+
+    def seatbelts(self):
+        """{unit id: inverted} for the units with a seatbelt sensor, re-read hourly; None for a tenant
+        that reads no seatbelt. A failed read keeps the last answer (or {}: every unit "No sensor")."""
+        if not self.seatbelt_sensor:
+            return None
+        if self._belts is None or time.time() - self._belts_at >= 3600:
+            try:
+                with self._session() as s:
+                    units = s.search("avl_unit", 0x1 | 0x1000)
+                self._belts = fv.seatbelt_sensors(units, self.seatbelt_sensor, self.seatbelt_param)
+                self._belts_at = time.time()
+            except Exception as e:
+                print(f"[Reports] could not read seatbelt sensors: {e}")
+                self._belts_at = time.time() - 3600 + 60      # try again in a minute
+        return self._belts if self._belts is not None else {}
+
+    def _belt(self, uid):
+        return fv.seatbelt_reader(self.seatbelts(), uid)
+
+    def config(self):
+        """This tenant's saved fatigue limits."""
+        return fatigue_engine.get_compliance_config(self.config_path)
+
     def _fatigue(self, unit_ids, units, drivers, window_from, window_to):
         """Fatigue Driving violations with a mark inside the window (history loaded from before it)."""
         if not unit_ids:
             return [], 0
+        cfg = self.config()
         rows_by_unit = self._telemetry(unit_ids, window_from - LEAD_IN_SEC, window_to)
         violations, messages = [], 0
         for uid, rows in rows_by_unit.items():
             messages += len(rows)
             stream = [{"t": t, "pos": {"s": s, "y": y if y is not None else 0.0, "x": x if x is not None else 0.0},
-                       "p": {"io_239": ign}} for (t, s, ign, y, x, _odo) in rows]
+                       "p": {"io_239": ign}} for (t, s, ign, y, x, _odo, _belt) in rows]
             result = fatigue_engine.analyze_telemetry_stream(
-                stream, vehicle_name=units.get(uid, str(uid)), driver_name=drivers.get(uid, "Unassigned"))
+                stream, vehicle_name=units.get(uid, str(uid)), driver_name=drivers.get(uid, "Unassigned"), cfg=cfg)
             for v in result["violations"]:
                 if v.get("violation_type") != "CONTINUOUS_DRIVE_EXCEEDED":
                     continue
                 record = fv.fatigue_violation(uid, v)
                 if window_from <= record["time_unix"] < window_to:
-                    record["telemetry"] = fv.telemetry_at(rows, record["time_unix"])
+                    record["telemetry"] = fv.telemetry_at(rows, record["time_unix"], self._belt(uid))
                     violations.append(record)
         return violations, messages
 
     def build_window(self, time_from, time_to, progress=None):
         """Every violation with a time inside [time_from, time_to)."""
-        cfg = fatigue_engine.get_compliance_config()
+        cfg = self.config()
         limit_sec = min(fatigue_engine.parse_time_str_to_minutes(cfg["max_continuous_drive_day"]),
                         fatigue_engine.parse_time_str_to_minutes(cfg["max_continuous_drive_night"])) * 60
         reset_stop_sec = fatigue_engine.parse_time_str_to_minutes(cfg["min_reset_stop"]) * 60
@@ -492,6 +541,22 @@ class ReportService:
             # the stored ones could be read, and clearing it here would hide that they are missing
             self.reviews_version += 1
 
+    def note_auto_reviews(self, decided):
+        """Keep the in-memory verdicts in step with rule verdicts just saved ({key: (verdict, rule)}).
+        Only keys with no verdict in memory take one, matching the table, which kept every stored verdict.
+        Before the stored verdicts have been read, memory is left alone: that read brings these in, and
+        guessing here could hide a person's verdict the read would have found."""
+        with self._reviews_lock:
+            if not self._reviews_loaded:
+                return
+            added = 0
+            for key, (verdict, _rule) in decided.items():
+                if key not in self._reviews:
+                    self._reviews[key] = verdict
+                    added += 1
+            if added:
+                self.reviews_version += 1
+
     def vehicle_regions(self):
         """{unit id: {"region", "raw", "source"}} from each vehicle's Wialon record, re-read hourly."""
         if self._regions and time.time() - self._regions_at < REGIONS_TTL_SEC:
@@ -580,10 +645,9 @@ class ReportService:
             print(f"[Reports] fleet size lookup failed: {e}")
         return getattr(self, "fleet_size", 0)
 
-    @staticmethod
-    def current_limits():
+    def current_limits(self):
         """What a stored day was calculated with: the limits, and the calculation's version."""
-        cfg = fatigue_engine.get_compliance_config()
+        cfg = self.config()
         return {**{k: cfg[k] for k in LIMIT_KEYS}, "engine": fatigue_engine.ENGINE_VERSION}
 
     def store_ready(self):
@@ -629,6 +693,14 @@ class ReportService:
             self.generation += 1
             self._built.clear()
         print(f"[Archive] {name}: {len(violations)} violations stored ({round(time.time() - started)} s)")
+        # Like the alerts below, never allowed to fail the archive: an unmarked violation just stays
+        # pending for a person, and the next rebuild or apply_auto_reviews.py marks it.
+        try:
+            covered = auto_review.apply(self, violations)
+            if covered:
+                print(f"[Archive] {name}: {covered} violations covered by automatic review rules")
+        except Exception as e:
+            print(f"[Archive] {name}: automatic review rules not applied: {e}")
         # Alerts are queued only once the day is safely stored, and never allowed to fail the archive:
         # a mail server that is down must cost us an email, not a day of violations.
         try:
@@ -656,6 +728,20 @@ class ReportService:
         """The whole days the archive keeps complete, newest first: the last ARCHIVE_DAYS up to yesterday."""
         today = day_start(int(time.time()))
         return [today - i * DAY_SEC for i in range(1, ARCHIVE_DAYS + 1)]
+
+    def archived_days(self):
+        """The window's days the archive holds complete, 'YYYY-MM-DD' oldest first: what a custom period
+        may be made of. Kept for half a minute, since every custom request checks its days against it."""
+        hit = self._archived_cache
+        if hit and time.time() - hit[0] < 30 and hit[1] == self.generation:
+            return hit[2]
+        if not self.store_ready():
+            return []
+        days = self.archive_days()
+        rows = self.store.days(day_name(days[-1]), day_name(days[0]))
+        done = sorted(d for d, r in rows.items() if r.get("status") == "done")
+        self._archived_cache = (time.time(), self.generation, done)
+        return done
 
     def days_to_calculate(self):
         days = self.archive_days()

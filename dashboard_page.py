@@ -7,6 +7,7 @@ them up on the server (dashboard_data.py); the page only draws them.
 The look comes from theme.py, shared with the portal, so the two pages cannot drift apart.
 """
 
+import date_picker
 import review_modal
 import theme
 
@@ -17,9 +18,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Violations Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Leaflet: the map drawer in the review workbench's telemetry history (review_modal.py) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 """  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
     /* The violations page's grid: header row + main; main = one row of headline cards, and the charts
        taking the rest of the window, with the same gaps, padding and 120rem container */
@@ -79,6 +84,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .list-box { flex: 1; min-height: 0; overflow: auto; margin: 0 -0.35rem; }
     .list-box.hidden, .chart-box.hidden { display: none; }
     .vrow { display: grid; grid-template-columns: 11.5rem 7.5rem minmax(0, 1fr) 5.5rem; gap: 0.6rem;
+    .vrow.with-sb { grid-template-columns: 11.5rem 7.5rem minmax(0, 1fr) 6.5rem 5.5rem; }
             align-items: center; padding: 0.42rem 0.6rem; border-radius: 0.5rem; cursor: pointer;
             font-size: 0.78rem; }
     .vrow + .vrow { border-top: 1px solid var(--edge); }
@@ -92,7 +98,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .vchip.false   { background: var(--danger-soft); color: var(--danger);      border-color: var(--danger); }
     .vchip.pending { background: var(--rail);        color: var(--ink2);        border-color: var(--edge2); }
     .list-note { padding: 0.5rem 0.6rem; font-size: 0.72rem; color: var(--ink3); }
-""" + review_modal.STYLES + r"""
+""" + review_modal.STYLES + date_picker.STYLES + r"""
     .empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--ink3); font-size: 0.875rem; }
     .loading .chart-box canvas { opacity: 0.25; transition: opacity 0.2s; }
     .stale { color: var(--accent-deep) !important; }
@@ -145,11 +151,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <button data-preset="15D" onclick="load('15D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">15D</button>
           <button data-preset="30D" onclick="load('30D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">30D</button>
         </div>
+        <div id="range-picker" class="shrink-0"></div>
         <button onclick="downloadExcel()" title="The same dashboard as an Excel workbook, with the data behind it" class="btn-ghost px-3.5 py-2 rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-          <i class="fa-solid fa-file-excel"></i><span>Excel</span>
+          <i class="fa-solid fa-file-excel"></i><span>Export</span>
         </button>
         <button onclick="backToViolations()" class="btn-main px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 shadow-sm">
           <i class="fa-solid fa-table-list"></i><span>Violations</span>
+        </button>
+        <button onclick="portalSignOut()" title="Sign out" class="btn-ghost px-3.5 py-2 rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
+          <i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span>
         </button>
       </div>
     </div>
@@ -280,10 +290,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     NIGHT_DRIVING: tok('info'),
     SEAT_BELT_DISCONNECTED: tok('teal'),
     DELAY_DRIVER_SEAT_BELT: tok('coffee'),
-    SEAT_BELT_IGNITION_OFF: tok('slate')
+    SEAT_BELT_IGNITION_OFF: tok('slate'),
+    DRIVER_DOOR: tok('teal'),
+    VAULT_DOOR: tok('coffee'),
+    PANIC: tok('brand')
   };
   const VERDICT_COLORS = { genuine: tok('ok'), false: tok('danger'), pending: tok('edge2') };
-  let preset = '7D';
+  let preset = '7D';                 // a shortcut, or a custom range of archived days ('2026-10-12~2026-10-18')
+  let rangePicker = null;
+  const isPeriod = key => PRESETS.includes(key) || !!RangePicker.parse(key);
   let charts = {};
   // Each period is fetched once and kept here; the browser also keeps it across pages, and the server
   // answers "unchanged" to its version check until the archive or a review changes it.
@@ -314,6 +329,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const on = b.dataset.preset === preset;
       b.className = `preset px-3.5 py-1.5 rounded-lg text-sm font-bold transition ${on ? 'on' : ''}`;
     });
+    if (rangePicker) rangePicker.set(RangePicker.parse(preset));
   }
 
   // ------------------------------------------------------------------ cards
@@ -479,7 +495,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     NIGHT_DRIVING: 'Night Driving',
     DELAY_DRIVER_SEAT_BELT: 'Delay Driver SB',
     SEAT_BELT_DISCONNECTED: 'SB Disconnected',
-    SEAT_BELT_IGNITION_OFF: 'SB On - Ign Off'
+    SEAT_BELT_IGNITION_OFF: 'SB On - Ign Off',
+    DRIVER_DOOR: 'Driver Door',
+    VAULT_DOOR: 'Vault Door',
+    PANIC: 'Panic'
   };
   const REGION_HINT = "Grouped by the vehicle's depot region in Wialon: where it works, not where the violation happened";
   // UNASSIGNED_REGION comes from review_modal.py: it is not a region, just the fallback for a vehicle
@@ -721,17 +740,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     box.innerHTML =
       (data.truncated ? `<div class="list-note">Showing the newest ${num(data.shown)} of ${num(data.total)} — open the portal for the full list</div>` : '')
       + rows.map(v => `
-        <div class="vrow" data-plate="${esc(v.vehicle || '')}" data-key="${esc(v.vehicle_id + '|' + row.key + '|' + v.time_unix)}"
+        <div class="vrow${HAS_SEATBELT ? ' with-sb' : ''}" data-plate="${esc(v.vehicle || '')}" data-key="${esc(v.vehicle_id + '|' + row.key + '|' + v.time_unix)}"
              data-vid="${v.vehicle_id}" onclick="openReview(this.dataset.plate, this.dataset.vid, this.dataset.key)" title="${esc(v.location || '')}">
           <span class="t">${esc(v.time || '')}</span>
           <span class="v">${esc(v.vehicle || '')}</span>
           <span class="d">${esc(v.driver || 'Unassigned')}${v.location ? ' · ' + esc(v.location) : ''}</span>
+          ${HAS_SEATBELT ? `<span>${seatbeltChip(v.seatbelt)}</span>` : ''}
           ${chip(v.verdict)}
         </div>`).join('');
     box.scrollTop = 0;
   }
 
-""" + review_modal.SCRIPT + r"""
+""" + review_modal.SCRIPT + date_picker.SCRIPT + r"""
   // Clicking anything on this page opens the review workbench over the dashboard. The violations
   // come from the server, since this page only holds counts; the numbers behind it are refetched
   // once the workbench closes, so they agree with whatever was just decided.
@@ -775,7 +795,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   // ------------------------------------------------------------------ loading
   async function load(next) {
-    preset = PRESETS.includes(next) ? next : preset;
+    preset = isPeriod(next) ? next : preset;
     setPresetButtons();
     history.replaceState(null, '', `/dashboard?preset=${preset}`);
     const wanted = preset, request = ++dashRequest;
@@ -852,7 +872,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     chartDefaults();
     Review.bind();
     const asked = (new URLSearchParams(window.location.search).get('preset') || '').toUpperCase();
-    load(PRESETS.includes(asked) ? asked : '7D');
+    rangePicker = RangePicker.create(document.getElementById('range-picker'), {
+      tone: 'dark',
+      align: 'right',
+      onChange: range => load(RangePicker.keyOf(range)),
+    });
+    load(isPeriod(asked) ? asked : '7D');
   });
 
   window.addEventListener('keydown', e => {

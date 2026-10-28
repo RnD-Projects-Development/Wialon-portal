@@ -110,20 +110,23 @@ def format_seconds_to_hm(seconds):
     return f"{h:02d}:{m:02d}"
 
 
-def get_compliance_config():
-    if os.path.exists(CONFIG_PATH):
+def get_compliance_config(path=None):
+    """The saved limits. path is a tenant's own config file (tenants.Tenant.config_path); the default is
+    Unilever's compliance_config.json."""
+    path = path or CONFIG_PATH
+    if os.path.exists(path):
         try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 return {**DEFAULT_CONFIG, **json.load(f)}
         except Exception:
             pass
     return DEFAULT_CONFIG.copy()
 
-def save_compliance_config(cfg):
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+def save_compliance_config(cfg, path=None):
+    with open(path or CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
 
-def analyze_telemetry_stream(messages, vehicle_name="Unknown", driver_name="Unassigned"):
+def analyze_telemetry_stream(messages, vehicle_name="Unknown", driver_name="Unassigned", cfg=None):
     """
     Fatigue Driving (continuous driving) rule, with every limit taken from the compliance configuration:
 
@@ -137,8 +140,10 @@ def analyze_telemetry_stream(messages, vehicle_name="Unknown", driver_name="Unas
     - A tracker that sends nothing for at least the reset stop is treated as stopped for that time.
     - Stops the vehicle drove through (tracker ignition dropouts, see false_stop_indices) are ignored: their
       time counts as driving, and they appear in the timeline marked IGNORED.
+
+    cfg is the limits to apply (a tenant's own); omitted, Unilever's saved limits are used.
     """
-    cfg = get_compliance_config()
+    cfg = cfg or get_compliance_config()
     max_continuous_day_sec = parse_time_str_to_minutes(cfg.get("max_continuous_drive_day", "02:30")) * 60
     max_continuous_night_sec = parse_time_str_to_minutes(cfg.get("max_continuous_drive_night", "02:00")) * 60
     min_break_day_sec = parse_time_str_to_minutes(cfg.get("min_break_day", "00:15")) * 60
