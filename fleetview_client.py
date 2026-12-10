@@ -100,14 +100,20 @@ def get_hash(force=False):
         # when forcing a refresh, a configured env hash cannot be re-minted, so fall back to signin
         if force and not h:
             h = _signin()
+        # with only FLEETVIEW_HASH set there is nothing to sign in with; keep that hash so the caller
+        # reports FleetView's own answer instead of a misleading "not configured"
+        h = h or env or None
         _CURRENT["hash"] = h
         _CURRENT["fetched_at"] = int(time.time())
         return h
 
 
 def _auth_failed(data):
-    """GPSWOX answers an invalid hash with status 0 / a 'credentials' message."""
+    """GPSWOX answers an invalid hash with status 0 / a 'credentials' message. A 403 'Don't have
+    permission' (e.g. a device removed from the account) is also status 0 but is not a login problem."""
     if not isinstance(data, dict):
+        return False
+    if str(data.get("statusCode")) == "403":
         return False
     if data.get("status") in (0, "0"):
         return True
@@ -125,6 +131,11 @@ def get_devices():
         data = _http(f"{_base_url()}/get_devices?{qs}")
         if _auth_failed(data) and attempt == 1:
             continue  # hash stale (password change); force a fresh signin and retry once
+        if _auth_failed(data):
+            raise RuntimeError(f"FleetView get_devices auth failed: {data.get('message') or data}")
+        if not isinstance(data, (list, dict)):
+            # an HTML error page or empty body; raise so a good snapshot is never replaced by nothing
+            raise RuntimeError("FleetView get_devices returned no JSON")
         return _extract_devices(data)
     return []
 
@@ -170,7 +181,8 @@ def get_history_messages(device_id, from_date, from_time, to_date, to_time):
         block = data.get("messages") if isinstance(data, dict) else None
         if not isinstance(block, dict):
             # a missing page would silently drop packets, so fail the whole report instead
-            raise RuntimeError(f"FleetView get_history_messages failed on page {page}")
+            why = data.get("message") if isinstance(data, dict) else None
+            raise RuntimeError(f"FleetView get_history_messages failed on page {page}" + (f": {why}" if why else ""))
         if page == 1:
             sensors = data.get("sensors") or []
             last_page = int(block.get("last_page") or 1)
@@ -271,10 +283,43 @@ def flatten_device(d):
         "lat": d.get("lat"),
         "lng": d.get("lng"),
         "location": d.get("address") or "-",
-        # vehicle details as filled in on FleetView, for the daily summary (blank on this account so far)
-        "vendor": _first(dd, "object_owner", "corporate_name", "owner_name", "customer_name"),
-        "vehicle_type": _first(dd, "type") or " ".join(x for x in (_first(dd, "make"), _first(dd, "model")) if x),
-        "city": _first(dd, "city", "province"),
+        # vehicle details: TCS's own list first (tcs_vehicle_master.json), else what FleetView holds
+        **vehicle_details(d.get("name") or dd.get("name"), dd),
+    }
+
+
+MASTER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tcs_vehicle_master.json")
+_MASTER = None
+
+
+def _norm_reg(reg):
+    return "".join(ch for ch in str(reg or "").upper() if ch.isalnum())
+
+
+def _master():
+    """Reg -> {vendor, vehicle_type, city}, from TCS's Daily Dashboard Excel. These never change, so the
+    file is read once per process; keys are normalised so 'KZ-2854', 'kz 2854' and 'KZ2854' all match."""
+    global _MASTER
+    if _MASTER is None:
+        try:
+            with open(MASTER_PATH, encoding="utf-8") as f:
+                _MASTER = {_norm_reg(k): v for k, v in json.load(f).items()}
+        except (OSError, ValueError) as e:
+            print(f"[FleetView] vehicle master not loaded: {e}")
+            _MASTER = {}
+    return _MASTER
+
+
+def vehicle_details(name, dd=None):
+    """Vendor / vehicle type / city for one vehicle: the master list's values, falling back field by
+    field to FleetView's own device_data (blank on this account so far)."""
+    dd = dd or {}
+    m = _master().get(_norm_reg(name)) or {}
+    return {
+        "vendor": m.get("vendor") or _first(dd, "object_owner", "corporate_name", "owner_name", "customer_name"),
+        "vehicle_type": m.get("vehicle_type") or _first(dd, "type")
+                        or " ".join(x for x in (_first(dd, "make"), _first(dd, "model")) if x),
+        "city": m.get("city") or _first(dd, "city", "province"),
     }
 
 

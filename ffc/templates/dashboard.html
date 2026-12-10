@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block body_class %}sheet-page{% endblock %}
+{% block content %}
+{% if not dates %}<div class="text-center mb-3"><span class="badge text-bg-warning">No data yet – connect the API or upload an audit log</span></div>{% endif %}
+<div class="d-flex justify-content-center mb-4">
+  <form class="filter-bar d-flex flex-wrap align-items-center justify-content-center gap-2" method="get" id="rangeForm">
+    <input type="hidden" name="group" value="{{ group }}">
+    <label class="small text-muted mb-0">From</label>
+    <input type="date" class="form-control form-control-sm" name="from" value="{{ d_from }}" style="width:150px">
+    <label class="small text-muted mb-0">To</label>
+    <input type="date" class="form-control form-control-sm" name="to" value="{{ d_to }}" style="width:150px">
+    <button class="btn btn-sm btn-brand" type="submit"><i class="bi bi-funnel"></i> Apply</button>
+    {% if dates %}
+    <span class="divider d-none d-md-block"></span>
+    <a class="btn btn-sm btn-soft" href="{{ url_for('dashboard', date=dates[0], group=group) }}">Latest day</a>
+    <a class="btn btn-sm btn-soft" href="{{ url_for('dashboard', from=dates[-1] if dates|length < 7 else dates[6], to=dates[0], group=group) }}">Last 7 days</a>
+    {% endif %}
+    <span class="divider d-none d-md-block"></span>
+    <a class="btn btn-sm btn-ink" href="{{ url_for('export_daily_report', from=d_from, to=d_to, group=group) }}" title="Download this group's report in the existing Excel layout"><i class="bi bi-file-earmark-excel"></i> Excel report</a>
+    <a class="btn btn-sm btn-soft" target="_blank" href="{{ url_for('email_preview', from=d_from, to=d_to, group=group) }}" title="Preview the e-mail for this group and period"><i class="bi bi-envelope-open"></i> Preview email</a>
+    {% if is_admin %}<button type="button" class="btn btn-sm btn-soft" data-bs-toggle="modal" data-bs-target="#sendModal"><i class="bi bi-send"></i> Send</button>
+    <button type="button" class="btn btn-sm btn-soft" data-bs-toggle="modal" data-bs-target="#statsModal" title="Backfill distance / max speed / night km"><i class="bi bi-upload"></i> Daily stats</button>{% endif %}
+  </form>
+</div>
+
+{# ------------------------------------------------------------ KPI tiles #}
+{% macro trend(key) %}{% set t = trends.get(key) %}{% if t %}<div class="kpi-trend"><span class="trend-pill {{ t.tone }}"><i class="bi {{ 'bi-arrow-up-short' if t.dir == 'up' else 'bi-arrow-down-short' if t.dir == 'down' else 'bi-dash' }}"></i>{{ t.text }}</span> <span class="trend-vs">{{ trend_label }}</span></div>{% endif %}{% endmacro %}
+{% macro tile(key, label, icon, extra='') %}<div class="col-6 col-md-3 col-xl"><div class="kpi {{ extra }}">
+  <div class="kpi-head"><div class="label">{{ label }}</div><span class="kpi-icon"><i class="bi {{ icon }}"></i></span></div>
+  {{ caller() }}{{ trend(key) }}</div></div>{% endmacro %}
+<div class="row g-3 mb-4 kpi-row">
+  {% call tile('total_vehicles', 'Total vehicles', 'bi-truck-front', 'dark') %}<div class="value">{{ summary.total_vehicles }}</div><div class="sub">{{ summary.active_vehicles }} with activity</div>{% endcall %}
+  {% call tile('total_distance', 'Total distance', 'bi-signpost-2') %}<div class="value">{{ "{:,}".format(summary.total_distance) }} <small class="fs-6 text-muted">km</small></div><div class="sub">{{ summary.violations_per_100km }} violations / 100 km</div>{% endcall %}
+  {% call tile('max_speed', 'Max speed', 'bi-speedometer2') %}<div class="value">{{ summary.max_speed }} <small class="fs-6 text-muted">km/h</small></div><div class="sub">highest recorded</div>{% endcall %}
+  {% call tile('total_violations', 'Total violations', 'bi-exclamation-octagon') %}<div class="value text-brand-red">{{ summary.total_violations }}</div><div class="sub">all categories</div>{% endcall %}
+  {% call tile('sv_city', 'Overspeed City', 'bi-buildings', 'kpi-os') %}<div class="value">{{ summary.sv_city }}</div><div class="sub">limit {{ speed_limits.sv_city }} km/h</div>{% endcall %}
+  {% call tile('sv_highway', 'Overspeed Highway', 'bi-sign-merge-right', 'kpi-os') %}<div class="value">{{ summary.sv_highway }}</div><div class="sub">limit {{ speed_limits.sv_highway }} km/h</div>{% endcall %}
+  {% call tile('sv_motorway', 'Overspeed Motorway', 'bi-sign-turn-right', 'kpi-os') %}<div class="value">{{ summary.sv_motorway }}</div><div class="sub">limit {{ speed_limits.sv_motorway }} km/h</div>{% endcall %}
+  {% call tile('harsh', 'Harsh driving', 'bi-activity') %}<div class="value">{{ summary.harsh_braking + summary.harsh_accel }}</div><div class="sub">Braking {{ summary.harsh_braking }} · Accel {{ summary.harsh_accel }}</div>{% endcall %}
+  {% call tile('tamper_fatigue', 'Tampering / fatigue', 'bi-shield-exclamation') %}<div class="value">{{ summary.tampering }} <span class="text-muted">/</span> {{ summary.fatigue }}</div><div class="sub">tracker · driver</div>{% endcall %}
+  {% call tile('night_km', 'Night driving', 'bi-moon-stars') %}<div class="value">{{ summary.night_km }} <small class="fs-6 text-muted">km</small></div><div class="sub">{{ summary.night_pct }}% of distance</div>{% endcall %}
+</div>
+
+{# ------------------------------------------------------ Vehicle table #}
+<div class="card table-card table-flow">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span>Vehicle-wise summary <span class="text-muted fw-normal text-lowercase">({{ rows|length }} vehicles)</span></span>
+    <div class="d-flex gap-2 align-items-center">
+      <input id="tblSearch" class="form-control form-control-sm" placeholder="Search reg / name / dept…" style="width:220px">
+      <div class="form-check form-switch small mb-0"><input class="form-check-input" type="checkbox" id="onlyViolators"><label class="form-check-label" for="onlyViolators">Violators only</label></div>
+    </div>
+  </div>
+  <div class="table-flow-wrap">
+    <table class="table table-sm table-hover mb-0 sheet-table" id="vehTable">
+      <thead><tr><th class="sortable" data-k="0">Vehicle Regis&shy;tration No</th><th class="sortable" data-k="1">Employee Name</th><th class="sortable" data-k="2">Designation</th><th class="sortable" data-k="3">Department</th><th class="sortable" data-k="4">Base Location</th><th class="sortable" data-k="5">Make</th><th class="sortable" data-k="6">Model</th><th class="sortable" data-k="7">P.No.</th><th class="sortable num" data-k="8" data-num>Dis&shy;tance Cov&shy;ered (KM)</th><th class="sortable num" data-k="9" data-num>Max Speed (Kmph)</th><th class="sortable num" data-k="10" data-num>SV City ({{ speed_limits.sv_city }})</th><th class="sortable num" data-k="11" data-num>SV High&shy;way ({{ speed_limits.sv_highway }})</th><th class="sortable num" data-k="12" data-num>SV Motor&shy;way ({{ speed_limits.sv_motorway }})</th><th class="sortable num" data-k="13" data-num>Total SV Viola&shy;tions</th><th class="sortable num" data-k="14" data-num>Harsh Braking</th><th class="sortable num" data-k="15" data-num>Harsh Accel&shy;eration</th><th class="sortable num" data-k="16" data-num>Tracker Tamper&shy;ing</th><th class="sortable num" data-k="17" data-num>Driver Fat&shy;igue</th><th class="sortable num" data-k="18" data-num>Night Time (KM)</th><th class="sortable num" data-k="19" data-num>Night KM %</th><th class="sortable num" data-k="20" data-num>Total Viola&shy;tions</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      {% set total_sv = r.sv_city + r.sv_highway + r.sv_motorway %}
+      <tr data-viol="{{ r.total_violations }}">
+        <td class="text-nowrap"><a href="{{ url_for('events_page', from=d_from, to=d_to, reg_no=r.reg_no, group=group) }}" class="fw-semibold text-decoration-none">{{ r.reg_no }}</a>
+          {% if r.unregistered %}<span class="badge text-bg-warning ms-1" title="Not in vehicle master – add it on the Vehicles page">new</span>{% endif %}</td>
+        <td>{{ r.employee_name }}</td><td>{{ r.designation }}</td><td>{{ r.department }}</td><td>{{ r.base_location }}</td>
+        <td>{{ r.make }}</td><td>{{ r.model }}</td><td>{{ r.p_no or 'Not Available' }}</td>
+        <td class="num">{{ r.distance_km|round|int }}</td>
+        <td class="num {% if r.max_speed >= 120 %}cell-hot{% elif r.max_speed >= 100 %}cell-warm{% endif %}">{{ r.max_speed }}</td>
+        <td class="num">{{ r.sv_city }}</td><td class="num">{{ r.sv_highway }}</td><td class="num">{{ r.sv_motorway }}</td>
+        <td class="num fw-semibold">{{ total_sv }}</td>
+        <td class="num">{{ r.harsh_braking }}</td><td class="num">{{ r.harsh_accel }}</td>
+        <td class="num {% if r.tampering %}cell-hot{% endif %}">{{ r.tampering }}</td><td class="num">{{ r.fatigue }}</td>
+        <td class="num">{{ r.night_km|round|int }}</td><td class="num">{{ r.night_pct|round|int }}%</td>
+        <td class="num {% if r.total_violations >= 10 %}cell-hot{% elif r.total_violations >= 5 %}cell-warm{% endif %}">{{ r.total_violations }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot class="fw-semibold"><tr>
+        <td colspan="8">Grand total</td>
+        <td class="num">{{ "{:,}".format(summary.total_distance) }}</td><td class="num">{{ summary.max_speed }}</td>
+        <td class="num">{{ summary.sv_city }}</td><td class="num">{{ summary.sv_highway }}</td><td class="num">{{ summary.sv_motorway }}</td>
+        <td class="num">{{ summary.total_sv }}</td>
+        <td class="num">{{ summary.harsh_braking }}</td><td class="num">{{ summary.harsh_accel }}</td><td class="num">{{ summary.tampering }}</td><td class="num">{{ summary.fatigue }}</td>
+        <td class="num">{{ summary.night_km }}</td><td class="num">{{ summary.night_pct|round|int }}%</td><td class="num">{{ summary.total_violations }}</td>
+      </tr></tfoot>
+    </table>
+  </div>
+  <div class="card-footer small text-muted">SV = speed violation. Thresholds: {{ speed_legend }}. Total violations = SV + harsh braking + harsh acceleration + tampering + fatigue.</div>
+</div>
+
+{# ------------------------------------------------------------ Send modal #}
+<div class="modal fade" id="sendModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('email_send') }}">
+    <input type="hidden" name="from" value="{{ d_from }}"><input type="hidden" name="to" value="{{ d_to }}">
+    <div class="modal-header"><h6 class="modal-title">Send report e-mail · {% if d_from == d_to %}{{ d_from|fmt_date }}{% else %}{{ d_from|fmt_date }} – {{ d_to|fmt_date }}{% endif %}</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      {% for g in ('management', 'staff') %}
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="group" value="{{ g }}" id="sg_{{ g }}" {% if group in (g, 'all') %}checked{% endif %}>
+        <label class="form-check-label" for="sg_{{ g }}">{{ fleet_groups[g].label }}</label></div>
+      {% endfor %}
+      <div class="small text-muted mt-1">Each ticked group goes out as its own e-mail, with its Excel file.</div>
+      <label class="form-label small mt-3 mb-1">Send to (comma-separated)</label>
+      <input class="form-control form-control-sm" name="extra" placeholder="name@ffc.com.pk, …">
+      <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="regular" value="1" id="sendRegular">
+        <label class="form-check-label small" for="sendRegular">Also send to the regular recipients, with their To and CC (they already get it every night)</label></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-brand" type="submit"><i class="bi bi-send"></i> Send now</button></div>
+  </form>
+</div></div></div>
+
+{# ----------------------------------------------------- Daily stats modal #}
+<div class="modal fade" id="statsModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('stats_upload') }}" enctype="multipart/form-data">
+    <div class="modal-header"><h6 class="modal-title">Upload daily stats (distance / max speed / night km)</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted">Normally pushed by the tracking platform via <code>POST /api/daily-stats</code>. Use this for backfill. CSV columns: <code>reg_no, date, distance_km, max_speed, night_km</code>.</p>
+      <input type="file" name="file" class="form-control" accept=".csv,.xlsx" required>
+    </div>
+    <div class="modal-footer"><button class="btn btn-brand" type="submit">Upload</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/dashboard.js') }}"></script>
+{% endblock %}

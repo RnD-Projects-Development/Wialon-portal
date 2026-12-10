@@ -1,0 +1,381 @@
+{
+  "info": {
+    "name": "AGTL – Tractor Telematics (Wialon + Portal API)",
+    "_postman_id": "8a3c2f1e-agtl-4b6d-9e21-agtl00000001",
+    "description": "Every API the AGTL interface uses.\n\n1. Wialon Remote API – the calls agtl/wialon_archive.py makes to pull tractor data (token login, unit search, message history).\n2. Portal sign-in – gets the portal_session cookie that every /agtl call needs.\n3. AGTL app API – the JSON endpoints the AGTL dashboard pages call (live, history, alerts, tractors, ingest).\n4. AGTL exports – CSV/Excel downloads.\n\nSet the collection variables first: wialon_token, portal_url, username, password. Secrets are left empty on purpose: fill them in your Postman environment, never commit them.\n\nOrder: run 'Wialon › token/login' first (it saves sid and is reused by the other Wialon calls). For the portal, run 'Portal sign-in › Login' first; Postman keeps the cookie for the later requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "wialon_url", "value": "https://hst-api.wialon.eu", "description": "Wialon API host the archive job uses (WIALON_BASE_URL)." },
+    { "key": "wialon_token", "value": "", "description": "AGTL_WIALON_TOKEN from .env. Keep it out of shared exports." },
+    { "key": "sid", "value": "", "description": "Set automatically by token/login." },
+    { "key": "unit_id", "value": "", "description": "Set automatically by core/search_items (first unit)." },
+    { "key": "time_from", "value": "", "description": "Unix seconds. Auto-set to now − 24 h if empty." },
+    { "key": "time_to", "value": "", "description": "Unix seconds. Auto-set to now if empty." },
+    { "key": "portal_url", "value": "http://localhost:5002", "description": "Portal base URL (the dev server may use 5000 or 5002)." },
+    { "key": "username", "value": "tpl_agtl", "description": "Portal login." },
+    { "key": "password", "value": "", "description": "Portal password. Fill in locally only." },
+    { "key": "tractor_id", "value": "CSL041226004", "description": "A tractor id (CSL041226004 or CSM191126003)." },
+    { "key": "alert_id", "value": "1", "description": "An alert id from /agtl/api/alerts, for the ack call." },
+    { "key": "ingest_api_key", "value": "", "description": "INGEST_API_KEY, only if it is set on the server." }
+  ],
+  "item": [
+    {
+      "name": "1. Wialon Remote API (data source)",
+      "description": "The calls agtl/wialon_archive.py makes. Every call is POST {{wialon_url}}/wialon/ajax.html with form fields svc, params (JSON) and sid.",
+      "item": [
+        {
+          "name": "token/login – open session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('logged in (eid returned)', () => pm.expect(d.eid, JSON.stringify(d)).to.be.a('string'));",
+                  "if (d.eid) pm.collectionVariables.set('sid', d.eid);",
+                  "if (d.user) console.log('user:', d.user.nm);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "token/login" },
+                { "key": "params", "value": "{\"token\":\"{{wialon_token}}\"}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Logs in with the AGTL token. Saves eid as {{sid}}. The archive job does this once and reuses the session."
+          }
+        },
+        {
+          "name": "core/search_items – units + sensors",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('items returned', () => pm.expect(d.items, JSON.stringify(d)).to.be.an('array'));",
+                  "(d.items || []).forEach(u => console.log(u.id, u.nm, Object.values(u.sens || {}).map(s => `${s.n} [${s.t}] -> ${s.p}`)));",
+                  "if (d.items && d.items.length) pm.collectionVariables.set('unit_id', d.items[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/search_items" },
+                { "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":4097,\"from\":0,\"to\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Lists the tractors with their sensor definitions (flags 4097 = base 1 + sensors 4096). The archive maps each sensor by type: engine operation→ignition, voltage→battery, rpm→rpm, digital 'oil'→oil input. Saves the first unit id as {{unit_id}}."
+          }
+        },
+        {
+          "name": "core/search_items – units + last message",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/search_items" },
+                { "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":1025,\"from\":0,\"to\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Optional check: each unit's latest message (flags 1025 = base 1 + last message 1024). Shows current position (lmsg.pos), speed and raw io_ params."
+          }
+        },
+        {
+          "name": "messages/load_interval – telemetry history",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "if (!pm.collectionVariables.get('time_to')) pm.collectionVariables.set('time_to', String(now));",
+                  "if (!pm.collectionVariables.get('time_from')) pm.collectionVariables.set('time_from', String(now - 24 * 3600));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('messages returned', () => pm.expect(d.messages, JSON.stringify(d)).to.be.an('array'));",
+                  "console.log('messages:', d.count, 'first:', JSON.stringify((d.messages || [])[0]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "messages/load_interval" },
+                { "key": "params", "value": "{\"itemId\":{{unit_id}},\"timeFrom\":{{time_from}},\"timeTo\":{{time_to}},\"flags\":0,\"flagsMask\":0,\"loadCount\":4294967295}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "The main data call. Returns every message of {{unit_id}} between time_from and time_to (default: last 24 h). Each message has t (time), pos.y/pos.x (lat/lng), pos.s (GPS speed) and p (raw sensor params, e.g. io_16 = odometer in metres). The archive back-fills 7 days with this, then pulls only new messages every 60 s."
+          }
+        },
+        {
+          "name": "messages/unload – free loaded messages",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "messages/unload" },
+                { "key": "params", "value": "{}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Called after every load_interval to release the session's message buffer."
+          }
+        },
+        {
+          "name": "core/logout – close session",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/logout" },
+                { "key": "params", "value": "{}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Ends the session. The archive only logs out after an error (otherwise it keeps one session alive)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Portal sign-in",
+      "description": "Every /agtl request needs the portal_session cookie. Postman's cookie jar keeps it after Login, as long as portal_url stays the same host.",
+      "item": [
+        {
+          "name": "Login (tpl_agtl)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('signed in', () => pm.response.to.have.status(200));",
+                  "pm.test('session cookie set', () => pm.expect(pm.cookies.has('portal_session')).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}" },
+            "url": { "raw": "{{portal_url}}/api/login", "host": ["{{portal_url}}"], "path": ["api", "login"] },
+            "description": "identifier = username or email. On success the server sets the HttpOnly portal_session cookie (JWT, 24 h) and returns the redirect target (/agtl/ for tpl_agtl). Rate-limited per IP and per username."
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/logout", "host": ["{{portal_url}}"], "path": ["api", "logout"] },
+            "description": "Clears the session cookie."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. AGTL app API (dashboard data)",
+      "description": "JSON endpoints the AGTL pages call. All need the portal_session cookie (run Login first). Time range on history/alerts: either from & to (ISO, UTC) or hours (default 24).",
+      "item": [
+        {
+          "name": "GET /api/live – fleet snapshot",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/api/live?site=&model=&status=&q=",
+              "host": ["{{portal_url}}"],
+              "path": ["agtl", "api", "live"],
+              "query": [
+                { "key": "site", "value": "", "description": "Filter by site/farm." },
+                { "key": "model", "value": "", "description": "Filter by model." },
+                { "key": "status", "value": "", "description": "running | stopped | alert | offline" },
+                { "key": "q", "value": "", "description": "Search text (tractor id, operator, site)." }
+              ]
+            },
+            "description": "Live Fleet page: summary KPIs (healthy/warning/critical/offline, health %, engine hours today, RPM/fuel bands), every tractor's latest reading, recent alerts and filter options."
+          }
+        },
+        {
+          "name": "GET /api/tractors – tractor list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/agtl/api/tractors", "host": ["{{portal_url}}"], "path": ["agtl", "api", "tractors"] },
+            "description": "All tractors (id, model, site, operator). Fills the tractor dropdowns."
+          }
+        },
+        {
+          "name": "GET /api/history – one tractor's trends",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/api/history?tractor_id={{tractor_id}}&hours=24&bucket=0",
+              "host": ["{{portal_url}}"],
+              "path": ["agtl", "api", "history"],
+              "query": [
+                { "key": "tractor_id", "value": "{{tractor_id}}", "description": "Required." },
+                { "key": "hours", "value": "24", "description": "Look-back window. Ignored when from is given." },
+                { "key": "from", "value": "", "description": "ISO UTC start, e.g. 2026-12-08T00:00:00", "disabled": true },
+                { "key": "to", "value": "", "description": "ISO UTC end.", "disabled": true },
+                { "key": "bucket", "value": "0", "description": "Aggregation bucket in seconds; 0 = automatic." }
+              ]
+            },
+            "description": "Historical Analytics page: time series (RPM, battery, speed…), engine sessions, utilisation (engine hours, distance) and the tractor's alerts in the range."
+          }
+        },
+        {
+          "name": "GET /api/alerts – alert log",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/api/alerts?hours=168",
+              "host": ["{{portal_url}}"],
+              "path": ["agtl", "api", "alerts"],
+              "query": [
+                { "key": "hours", "value": "168", "description": "Look-back window (168 = 7 days)." },
+                { "key": "tractor_id", "value": "{{tractor_id}}", "disabled": true },
+                { "key": "type", "value": "speed", "description": "speed | oil_pressure | battery | rpm | temperature | coolant_level | fuel", "disabled": true },
+                { "key": "severity", "value": "critical", "description": "warning | critical", "disabled": true },
+                { "key": "open", "value": "1", "description": "1 = only alerts still open.", "disabled": true }
+              ]
+            },
+            "description": "Alert Log page: alerts (max 2000) with totals, by_type, by_day (the 'Alerts per day' chart) and top tractors. Alerts are raised by the portal's own rules (agtl/alerts.py), not by Wialon."
+          }
+        },
+        {
+          "name": "POST /api/alerts/{id}/ack – acknowledge",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/api/alerts/{{alert_id}}/ack",
+              "host": ["{{portal_url}}"],
+              "path": ["agtl", "api", "alerts", "{{alert_id}}", "ack"]
+            },
+            "description": "Marks one alert as acknowledged. Changes data: use a real alert id."
+          }
+        },
+        {
+          "name": "POST /api/ingest – push readings (gateway)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-API-Key", "value": "{{ingest_api_key}}", "description": "Only checked when INGEST_API_KEY is set." }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tractor_id\": \"TEST-001\",\n  \"ts\": \"2026-12-10T08:00:00\",\n  \"ignition\": 1,\n  \"rpm\": 1500,\n  \"battery\": 13.8,\n  \"speed\": 12,\n  \"lat\": 31.52,\n  \"lng\": 74.35,\n  \"odo\": 1234.5,\n  \"oil_di\": 1\n}"
+            },
+            "url": { "raw": "{{portal_url}}/agtl/api/ingest", "host": ["{{portal_url}}"], "path": ["agtl", "api", "ingest"] },
+            "description": "Direct push of readings (one object or a list). Not used by the Wialon archive (that writes straight to the store), but available for a gateway. Writes data and can open alerts: test with a dummy tractor_id like TEST-001."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. AGTL exports (downloads)",
+      "description": "File downloads behind the Export menus. Same cookie and filters as the API calls. Use 'Send and Download' in Postman.",
+      "item": [
+        {
+          "name": "Live – CSV",
+          "request": { "method": "GET", "header": [], "url": { "raw": "{{portal_url}}/agtl/export/live.csv", "host": ["{{portal_url}}"], "path": ["agtl", "export", "live.csv"] } }
+        },
+        {
+          "name": "Live – Excel",
+          "request": { "method": "GET", "header": [], "url": { "raw": "{{portal_url}}/agtl/export/live.xlsx", "host": ["{{portal_url}}"], "path": ["agtl", "export", "live.xlsx"] } }
+        },
+        {
+          "name": "History – CSV (raw samples)",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/export/history.csv?tractor_id={{tractor_id}}&hours=24",
+              "host": ["{{portal_url}}"], "path": ["agtl", "export", "history.csv"],
+              "query": [{ "key": "tractor_id", "value": "{{tractor_id}}" }, { "key": "hours", "value": "24" }]
+            }
+          }
+        },
+        {
+          "name": "History – Excel",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/export/history.xlsx?tractor_id={{tractor_id}}&hours=24",
+              "host": ["{{portal_url}}"], "path": ["agtl", "export", "history.xlsx"],
+              "query": [{ "key": "tractor_id", "value": "{{tractor_id}}" }, { "key": "hours", "value": "24" }]
+            }
+          }
+        },
+        {
+          "name": "Alerts – CSV",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/export/alerts.csv?hours=168",
+              "host": ["{{portal_url}}"], "path": ["agtl", "export", "alerts.csv"],
+              "query": [{ "key": "hours", "value": "168" }]
+            }
+          }
+        },
+        {
+          "name": "Alerts – Excel",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/agtl/export/alerts.xlsx?hours=168",
+              "host": ["{{portal_url}}"], "path": ["agtl", "export", "alerts.xlsx"],
+              "query": [{ "key": "hours", "value": "168" }]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

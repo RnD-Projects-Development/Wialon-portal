@@ -1,0 +1,71 @@
+wialon_api_explorer_combined - merged 2026-12-02
+=================================================
+Base: a copy of Downloads\wialon_api_explorer (the original, with the 2 Dec Unilever changes), made with
+robocopy, skipping __pycache__, .venv/venv, .pytest_cache, *.log and *.pyc. wialon_output copied as is.
+TCS side: Downloads\wialon_api_explorer_tcs (the TCS Trip Report copy, running from 26 Nov).
+Neither source folder was changed.
+
+Taken from the ORIGINAL unchanged (every file not listed below), including today's Unilever work:
+  delay_seatbelt.py, seatbelt_off_stop.py, test_delay_seatbelt.py, test_seatbelt_off_stop.py (seat belt rules)
+  reports.py (seat belt trip shortlist), fleet_violations.py, auto_review_rules.json (Genuine by default)
+  audit_portal.py, dashboard_page.py, test_auto_review.py, test_genuine_api.py, export_month.py, docs/postman/*
+  wialon_output\ (the original's data)
+
+Merged hunk by hunk (original + TCS hunks):
+  app.py
+    TCS hunks taken:  import tcs_trips; tcs_trips.start_background_jobs() in start_background_jobs();
+                      Daily Summary date range (_DAY_RE, _tcs_summary_window, _tcs_summary_range,
+                      /api/tcs/summary and its Excel export accept from=&to=, day= still works);
+                      the /tcs/trips mount (DispatcherMiddleware) and its 503 fallback route.
+    Original kept:    the 90D preset (PERIOD_PRESETS, error texts, 90D button, label) and the reviews
+                      window of 95 days. The TCS copy predates these; they are the original's newer code.
+    Conflicts:        none (no hunk touched the same lines on both sides).
+
+Taken from the TCS copy (all hunks are TCS changes; the original had no changes in these):
+  fleetview_page.py           Trip Report + Trip Settings tabs, "Snapshot taken" note hidden, one-line navbar
+  fleetview_summary.py        PACKET_HOOKS / DAY_HOOKS (the nightly summary feeds the trip report)
+  fleetview_summary_page.py   range calendar, Days Reporting column, range export, note hidden
+
+Added from the TCS copy:
+  tcs_trips\                         the whole package (code, templates, static, schema.sql, tcs_geofences.gexp)
+  wialon_output\tcs\tcs_trips.db     (+ -wal/-shm) the synced trips, so the report has data at once
+  _compare\                          the FleetView zone-events vs Trip Report comparison (26 Nov)
+
+Line endings: the merged files are written with CRLF, like the rest of the folder.
+
+Checks run in this folder:
+  py_compile on app.py, fleetview_page.py, fleetview_summary.py, fleetview_summary_page.py, tcs_trips\*.py: OK
+  python -m unittest discover -p "test_*.py": 105 tests OK (pytest is not installed)
+  app.py loaded with its background jobs disabled, Flask test client: /login 200; /tcs, /tcs/summary,
+  /tcs/trips/, /tcs/trips/settings 302 to /login; /api/tcs/summary 401 without sign-in; 90D preset present.
+
+Added later on 2 Dec (Trip Report: Supabase archive and UI fixes)
+  tcs_trips\archive.py              copies everything the report shows to Supabase (public.tcs_trip_* tables)
+                                    after each engine run and each change on its pages; a fresh server loads
+                                    the report from Supabase at start-up, and the engine waits until the 30 days
+                                    of GPS positions are fetched again. GPS positions stay in the local file.
+  supabase_tcs_trips_schema.sql     run once in Supabase SQL Editor (safe to run twice; RLS on, service_role).
+                                    Until it is run, the archive is off and the report works locally as before.
+  tcs_trips\feed.py, webapp.py      hooks for the above; /api/days for the range calendar
+  tcs_trips\templates\index.html    emojis replaced with Font Awesome icons; From/To replaced by the range
+                                    calendar; 7d/14d/30d/All no longer clamped; date controls hidden on the
+                                    Fleet board and Uploads (they show live data, not a date range)
+  tcs_trips\templates\settings.html theme button icons
+  Checks: push/restore round trip through TEMP tables (rolled back) gives identical rows; 105 unit tests OK;
+  routes OK. Deploy zip rebuilt: 123 entries (adds archive.py and the SQL file).
+
+Added later on 2 Dec (Trip Report: network map, faster home-base switch, 7d default, faster loading)
+  tcs_trips\templates\index.html  Network view drawn on an OpenStreetMap map (own Leaflet map, follows filters);
+                                  "All" shortcut removed, report opens on the last 7 days (old saved "All" views
+                                  open as 30d); Reset / Clear all go back to 7 days; operator board render
+                                  2 s -> 0.3 s; save-view button icon; note when a home-base switch is pending
+  tcs_trips\fence_engine.py       every run builds round trips for BOTH home bases (home pump and designated
+                                  office) in the same pass; the other set is kept in rt_alt / trip_rt_alt;
+                                  apply_anchor() swaps them (about 1 s) instead of a full rebuild (4-35 min)
+  tcs_trips\feed.py               switch_anchor(); a switch during a running rebuild is applied right after it;
+                                  cache warm after each rebuild / switch / start-up
+  tcs_trips\webapp.py             /api/settings/anchor swaps instead of rebuilding; /api/data cache keyed by home
+                                  base and pre-built for both; last-position query 5-12 s -> 40 ms; round trips
+                                  with 0 completed legs hidden from the page, counts and Excel (kept in the DB)
+  tcs_trips\archive.py            also copies rt_alt / trip_rt_alt (skipped until the SQL file is re-run)
+  supabase_tcs_trips_schema.sql   two more tables (tcs_trip_rt_alt, tcs_trip_trip_rt_alt): re-run the whole file once

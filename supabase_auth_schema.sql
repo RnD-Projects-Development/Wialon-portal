@@ -17,7 +17,7 @@ create table if not exists accounts (
   created_at           timestamptz not null default now(),
   last_logged_in       timestamptz,
   check (username ~ '^[A-Za-z0-9_.]{3,30}$'),
-  check (client in ('unilever', 'sos', 'tcs'))
+  check (client in ('unilever', 'sos', 'tcs', 'ffc', 'agtl'))
 );
 
 alter table accounts enable row level security;
@@ -25,3 +25,11 @@ alter table accounts enable row level security;
 -- Newer Supabase projects no longer grant table access by default. Give it to the service role only
 -- (the backend's key); anon and authenticated get nothing.
 grant select, insert, update, delete on table accounts to service_role;
+
+-- Added 2026-11-14 for FFC Fleet Safety (client 'ffc'). On a table made before that, run once:
+--   alter table accounts drop constraint if exists accounts_client_check;
+--   alter table accounts add constraint accounts_client_check check (client in ('unilever', 'sos', 'tcs', 'ffc'));
+-- Added 2026-12-09 for AGTL Tractor Telemetry (client 'agtl'). On a table made before that, run once:
+--   alter table accounts drop constraint if exists accounts_client_check;
+--   alter table accounts add constraint accounts_client_check check (client in ('unilever', 'sos', 'tcs', 'ffc', 'agtl'));
+-- (migrate_ffc_sqlite.py runs it for you.)

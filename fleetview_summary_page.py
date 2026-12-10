@@ -5,9 +5,9 @@ The second tab of the TCS interface: one finished day's per-vehicle summary in t
 Daily Dashboard Excel (vendor, plate, type, city, start/end odometer, km, status, max speed,
 travelling time, excess idle), with headline tiles, a per-city breakdown and an Excel export.
 
-The day is picked on the portal's calendar (date_picker, single-day mode), where only stored days
+A day or a range of days is picked on the portal's calendar (date_picker), where only stored days
 (/api/tcs/summary/days) can be clicked; the nightly job builds each finished day, so opening the page never calls FleetView. Search, filters and sorting run in the browser over the
-one day's payload. Vendor / type / city are FleetView's own vehicle details.
+one day's payload. Vendor / type / city come from tcs_vehicle_master.json.
 """
 
 import date_picker
@@ -23,7 +23,6 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 """  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
 """ + SHARED_CSS + NAV_CSS + date_picker.STYLES + r"""
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; }
@@ -31,42 +30,28 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
     .tile.clickable { cursor: pointer; }
     .tile.clickable:hover { border-color: var(--accent); }
     .tile.selected { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
-    .tile .lbl { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink3); }
-    .tile .val { font-size: 1.55rem; font-weight: 800; color: var(--ink); line-height: 1.2; margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
-    .tile .hint { font-size: 0.72rem; color: var(--ink2); margin-top: 0.1rem; }
+    .tile .lbl { font-size: 10.9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink3); }
+    .tile .val { font-size: 24.8px; font-weight: 800; color: var(--ink); line-height: 1.2; margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
+    .tile .hint { font-size: 11.5px; color: var(--ink2); margin-top: 0.1rem; }
     .pill-rep   { background: var(--ok-soft); color: var(--ok-deep); }
     .pill-miss  { background: var(--danger-soft); color: var(--danger-deep); }
-    table.city { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-    table.city th { text-align: left; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink3); padding: 0.35rem 0.6rem; }
-    table.city td { padding: 0.4rem 0.6rem; border-top: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
-    table.city tr { cursor: pointer; }
-    table.city tbody tr:hover td { background: var(--brand-soft); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    .note { font-size: 0.72rem; color: var(--ink3); }
+    .note { font-size: 11.5px; color: var(--ink3); }
     .empty { padding: 3rem 1rem; text-align: center; color: var(--ink2); }
   </style>
 </head>
 <body>
   <div class="app-shell">
-    <header class="topbar">
-      <div class="flex items-center justify-between gap-4 px-7 py-3" style="max-width:120rem;margin:0 auto;">
-        <div class="flex items-center gap-3">
-          <div class="logo w-10 h-10 rounded-xl flex items-center justify-center shadow">
-            <i class="fa-solid fa-table-list text-white text-lg"></i>
-          </div>
-          <div>
-            <h1 class="text-ice-lt font-extrabold text-lg leading-tight">TCS Daily Summary</h1>
-            <p class="muted text-xs" id="sub">Per-vehicle figures for one day</p>
-          </div>
+    <!-- TOP NAVBAR: FFC's (theme.py .ffc-nav) -->
+    <header class="ffc-nav">
+      <div class="ffc-nav-inner">
+        <div class="ffc-nav-left">
           """ + nav("summary") + r"""
         </div>
-        <div class="flex items-center gap-2">
-          <button id="export" class="btn-main px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2" disabled>
-            <i class="fa-solid fa-file-excel"></i> Export to Excel
-          </button>
-          <button onclick="portalSignOut()" class="btn-ghost px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2" title="Sign out">
-            <i class="fa-solid fa-right-from-bracket"></i> Sign out
-          </button>
+        <div class="ffc-nav-right">
+          <span class="ffc-nav-note" id="sub" hidden>Per-vehicle figures for one day</span>
+          <button id="export" class="ffc-btn" disabled><i class="fa-solid fa-file-excel"></i><span>Export to Excel</span></button>
+          <button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
         </div>
       </div>
     </header>
@@ -89,32 +74,28 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
     </main>
   </div>
 
-  <div class="toast" id="toast"><i class="fa-solid fa-circle-check"></i> <span id="toastMsg"></span></div>
 
 <script>
 """ + date_picker.SCRIPT + r"""
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtN = (n, d=0) => Number(n || 0).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
   const hhmm = m => { m = Math.round(m || 0); return String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); };
-  const STATUS_PILL = {'Reporting':'pill-rep','Unit Missed':'pill-miss'};
-  const STATUS_ORDER = ['Reporting','Unit Missed'];
+  const STATUS_PILL = {'Reporting':'pill-rep','Not Reporting':'pill-miss'};
+  const STATUS_ORDER = ['Reporting','Not Reporting'];
 
-  let DATA = null, ROWS = [], DAY = null;
+  let DATA = null, ROWS = [], DAY = null, RANGE = null;   // RANGE = {from, to}
   let sortKey = 'name', sortDir = 1;
 
+  // Messages use FFC's notifications (theme.py notify)
   function showToast(msg, isErr) {
-    const t = document.getElementById('toast');
-    document.getElementById('toastMsg').textContent = msg;
-    t.classList.toggle('toast-err', !!isErr);
-    t.querySelector('i').className = isErr ? 'fa-solid fa-circle-xmark' : 'fa-solid fa-circle-check';
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), isErr ? 5000 : 3500);
+    window.notify(isErr ? 'error' : 'success', msg);
   }
   function fmtDay(d) {
     const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return d;
     const dt = new Date(+m[1], +m[2]-1, +m[3]);
     return dt.toLocaleDateString(undefined, {weekday:'short', day:'numeric', month:'short', year:'numeric'});
   }
+  const fmtRange = (f, t) => f === t ? fmtDay(f) : `${fmtDay(f)} to ${fmtDay(t)}`;
   function fillSelect(id, label, values) {
     const el = document.getElementById(id), cur = el.value;
     el.innerHTML = `<option value="">${label}: all</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
@@ -144,27 +125,10 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
     return `<div class="tiles mb-3">
       ${t('Vehicles', fmtN(rows.length), 'on FleetView')}
       ${t('Reporting', fmtN(rep.length), pct(rep.length), 'Reporting')}
-      ${t('Unit Missed', fmtN(by('Unit Missed')), pct(by('Unit Missed')), 'Unit Missed')}
+      ${t('Not Reporting', fmtN(by('Not Reporting')), pct(by('Not Reporting')), 'Not Reporting')}
       ${t('Total KMs', fmtN(km), rep.length ? `avg ${fmtN(km / rep.length, 1)} km per reporting vehicle` : '')}
       ${t('Top speed', top && top.max_speed ? `${top.max_speed} <span class="text-sm text-ink2">kph</span>` : '-', top && top.max_speed ? esc(top.name) : '')}
     </div>`;
-  }
-
-  function cityTable(rows) {
-    const g = {};
-    rows.forEach(r => {
-      const c = r.city || '(no city)';
-      g[c] = g[c] || {n:0, rep:0, miss:0, km:0, travel:0};
-      g[c].n++; g[c].km += r.km || 0; g[c].travel += r.travel_min || 0;
-      if (r.status === 'Reporting') g[c].rep++; else if (r.status === 'Unit Missed') g[c].miss++;
-    });
-    const list = Object.entries(g).sort((a, b) => b[1].n - a[1].n);
-    if (list.length < 2) return '';
-    return `<div class="surface rounded-2xl p-3 mb-3 overflow-auto">
-      <div class="text-xs font-extrabold text-ink2 uppercase tracking-wide mb-1 px-2">By city</div>
-      <table class="city"><thead><tr><th>City</th><th class="num">Vehicles</th><th class="num">Reporting</th><th class="num">Unit Missed</th><th class="num">KMs</th><th class="num">Avg KMs / reporting</th><th class="num">Travelling</th></tr></thead>
-      <tbody>${list.map(([c, v]) => `<tr data-city="${esc(c === '(no city)' ? '' : c)}"><td class="font-bold">${esc(c)}</td><td class="num">${v.n}</td><td class="num">${v.rep}</td><td class="num">${v.miss}</td>
-        <td class="num">${fmtN(v.km)}</td><td class="num">${v.rep ? fmtN(v.km / v.rep, 1) : '-'}</td><td class="num">${hhmm(v.travel)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   const COLS = [
@@ -176,7 +140,9 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
   function render() {
     if (!DATA) return;
     const rows = filtered();
-    const numeric = ['odo_start','odo_end','km','max_speed','travel_min','idle_min','packets'];
+    const numeric = ['odo_start','odo_end','km','max_speed','travel_min','idle_min','packets','days_reporting'];
+    const multi = DATA.days && DATA.days.length > 1;
+    const cols = multi ? [...COLS.slice(0, 8), ['days_reporting','Days Reporting','num'], ...COLS.slice(8)] : COLS;
     rows.sort((a, b) => {
       let x = a[sortKey], y = b[sortKey];
       if (numeric.includes(sortKey)) { x = Number(x) || 0; y = Number(y) || 0; }
@@ -192,36 +158,39 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
         <td class="mono num">${odo(r.odo_start)}</td>
         <td class="mono num">${odo(r.odo_end)}</td>
         <td class="mono num font-bold">${fmtN(r.km, 1)}</td>
-        <td><span class="pill ${STATUS_PILL[r.status] || 'pill-off'}" ${r.error ? `title="History call failed: ${esc(r.error)}"` : ''}>${esc(r.status)}${r.error ? ' <i class="fa-solid fa-triangle-exclamation"></i>' : ''}</span></td>
+        <td><span class="pill ${STATUS_PILL[r.status] || 'pill-off'}" title="${r.error ? `History call failed: ${esc(r.error)}` : (DATA.days && DATA.days.length > 1 ? `Reported on ${r.days_reporting || 0} of ${DATA.days.length} days` : '')}">${esc(r.status)}${r.error ? ' <i class="fa-solid fa-triangle-exclamation"></i>' : ''}</span></td>
+        ${multi ? `<td class="mono num">${r.days_reporting || 0} / ${DATA.days.length}</td>` : ''}
         <td class="mono num">${r.max_speed || 0}</td>
         <td class="mono num">${hhmm(r.travel_min)}</td>
         <td class="mono num">${hhmm(r.idle_min)}</td>
         <td class="mono num" title="${r.first_packet ? `first ${r.first_packet}, last ${r.last_packet}` : ''}">${r.packets || 0}</td>
-      </tr>`).join('') : `<tr><td colspan="${COLS.length}" class="empty">No vehicles match.</td></tr>`;
+      </tr>`).join('') : `<tr><td colspan="${cols.length}" class="empty">No vehicles match.</td></tr>`;
 
-    document.getElementById('body').innerHTML = tiles(rows) + cityTable(rows) + `
-      <div class="surface rounded-2xl overflow-auto" style="max-height:calc(100dvh - 12rem)">
-        <table class="stream"><thead><tr>${COLS.map(([k, l, c]) => `<th data-k="${k}" class="${c || ''}">${l}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
+    document.getElementById('body').innerHTML = tiles(rows) + `
+      <div class="ffc-card ffc-fit">
+        <table class="stream ffc-table"><thead><tr>${cols.map(([k, l, c]) => `<th data-k="${k}" class="${c || ''}">${l}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
         <tbody>${body}</tbody></table>
       </div>
-      <p class="note mt-2 px-1">KMs = last minus first odometer reading of the day. Travelling time and excess idle (ignition on, not moving, beyond 10 min) are estimated from the gaps between packets, so they are approximate for units that report sparsely.</p>`;
+      <p class="note mt-2 px-1">${DATA.days && DATA.days.length > 1 ? `Totals over ${DATA.days.length} days: KMs, travelling time, excess idle and packets are the sum of each day's figures; max speed is the highest; ODO start is the first day's and ODO end the last day's. A vehicle is Reporting if it reported on any of the days. ` : ''}KMs = last minus first odometer reading of the day. Travelling time and excess idle (ignition on, not moving, beyond 10 min) are estimated from the gaps between packets, so they are approximate for units that report sparsely.</p>`;
     document.getElementById('count').textContent = `${rows.length} of ${ROWS.length} vehicles`;
   }
 
-  async function loadDay(day) {
-    DAY = day;
-    picker.set({from: day, to: day});
+  async function loadDay(day) { return loadRange(day, day); }
+
+  async function loadRange(from, to) {
+    DAY = to; RANGE = {from, to};
+    picker.set({from, to});
     document.getElementById('export').disabled = true;
-    document.getElementById('body').innerHTML = `<div class="surface rounded-2xl empty"><div class="spin mx-auto mb-3"></div>Loading ${esc(fmtDay(day))}...</div>`;
+    document.getElementById('body').innerHTML = `<div class="surface rounded-2xl empty"><div class="spin mx-auto mb-3"></div>Loading ${esc(fmtRange(from, to))}...</div>`;
     try {
-      const res = await fetch(`/api/tcs/summary?day=${encodeURIComponent(day)}`);
+      const res = await fetch(`/api/tcs/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Server returned ${res.status}`);
       DATA = data; ROWS = data.rows || [];
       const uniq = k => [...new Set(ROWS.map(r => r[k]).filter(Boolean))].sort();
       fillSelect('f-city', 'City', uniq('city'));
       fillSelect('f-status', 'Status', STATUS_ORDER.filter(s => ROWS.some(r => r.status === s)));
-      document.getElementById('sub').textContent = `${fmtDay(day)} (00:00 to 23:59 PKT)`;
+      document.getElementById('sub').textContent = `${fmtRange(data.from || from, data.to || to)} (00:00 to 23:59 PKT)`;
       document.getElementById('export').disabled = false;
       render();
     } catch (e) {
@@ -241,13 +210,15 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
       if (data.building) setTimeout(loadDays, 8000);
       return;
     }
-    loadDay(days.includes(DAY) ? DAY : days[days.length - 1]);
+    if (RANGE && days.includes(RANGE.from) && days.includes(RANGE.to)) loadRange(RANGE.from, RANGE.to);
+    else loadDay(days[days.length - 1]);
   }
 
   const picker = RangePicker.create(document.getElementById('dayPicker'), {
-    tone: 'light', single: true, daysUrl: '/api/tcs/summary/days', placeholder: 'Pick a day',
-    tip: 'Days with a calculated summary', emptyText: 'No day has been calculated yet. Each day is built just after midnight.',
-    onChange: r => loadDay(r.from),
+    tone: 'light', daysUrl: '/api/tcs/summary/days', placeholder: 'Pick days',
+    tip: 'Pick one day or a range of days with a calculated summary (click the first day, then the last; click a day twice for just that day)',
+    emptyText: 'No day has been calculated yet. Each day is built just after midnight.',
+    onChange: r => loadRange(r.from, r.to),
   });
   ['q'].forEach(id => document.getElementById(id).addEventListener('input', render));
   ['f-city','f-status'].forEach(id => document.getElementById(id).addEventListener('change', render));
@@ -255,13 +226,10 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
     const th = e.target.closest('th[data-k]');
     if (th) { const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); return; }
     const tile = e.target.closest('.tile[data-status]');
-    if (tile) { const f = document.getElementById('f-status'); f.value = f.value === tile.dataset.status ? '' : tile.dataset.status; render(); return; }
-    const tr = e.target.closest('tr[data-city]');
-    if (tr) { const f = document.getElementById('f-city'); f.value = f.value === tr.dataset.city ? '' : tr.dataset.city; render(); }
+    if (tile) { const f = document.getElementById('f-status'); f.value = f.value === tile.dataset.status ? '' : tile.dataset.status; render(); }
   });
   document.getElementById('export').addEventListener('click', () => {
-    const d = DAY;
-    if (d) window.location = `/api/tcs/summary/export-xlsx?day=${encodeURIComponent(d)}`;
+    if (RANGE) window.location = `/api/tcs/summary/export-xlsx?from=${encodeURIComponent(RANGE.from)}&to=${encodeURIComponent(RANGE.to)}`;
   });
 
   loadDays();

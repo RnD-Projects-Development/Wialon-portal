@@ -13,27 +13,19 @@ network request.
 import theme
 
 # Styles shared with the daily summary page (fleetview_summary_page), so both tabs look the same.
-SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
     .app-main { width: 100%; max-width: 120rem; margin: 0 auto; padding: 1.125rem 1.75rem 1.5rem; box-sizing: border-box; }
-    .topbar { background: var(--slate); box-shadow: 0 2px 10px rgba(43, 36, 36, 0.25); }
-    .logo { background: linear-gradient(135deg, var(--brand-deep), var(--brand) 55%, var(--accent)); border: 1px solid rgba(255, 255, 255, 0.15); }
-    .muted { color: var(--ice); }
-    .surface { background: var(--card); border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(64, 55, 55, 0.07); }
-    .btn-main { color: var(--ice-lt); background: var(--brand); border: 1px solid var(--brand); box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
-    .btn-main:hover { background: var(--brand-deep); }
-    .btn-ghost { color: var(--ice); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); }
-    .btn-ghost:hover { background: rgba(255,255,255,0.16); }
-    .field { background: var(--card); border: 1px solid var(--edge2); color: var(--ink); border-radius: 0.6rem; padding: 0.5rem 0.75rem; font-size: 0.85rem; }
+    .surface { background: var(--card); border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(26, 26, 25, 0.07); }
+    .field { background: var(--card); border: 1px solid var(--edge2); color: var(--ink); border-radius: 0.6rem; padding: 0.5rem 0.75rem; font-size: 13.6px; }
     .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    table.stream { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    table.stream thead th { position: sticky; top: 0; z-index: 2; background: var(--slate); color: var(--ice-lt);
-      text-align: left; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase;
-      padding: 0.6rem 0.8rem; cursor: pointer; white-space: nowrap; }
-    table.stream thead th:hover { background: var(--slate-deep); }
-    table.stream tbody td { padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--edge); vertical-align: middle; white-space: nowrap; }
-    table.stream tbody tr:nth-child(even) td { background: var(--hover); }
-    table.stream tbody tr:hover td { background: var(--brand-soft); }
-    .pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    /* the look (header, stripes, hover) is FFC's .ffc-table in theme.py; this is only the TCS layout */
+    table.stream { width: 100%; border-collapse: collapse; font-size: 13.1px; }
+    table.stream thead th { text-align: left; padding: 0.75rem 0.8rem 0.65rem; cursor: pointer; white-space: nowrap; }
+    table.stream thead th:hover { color: #FFD6DC; }
+    table.stream tbody td { padding: 0.55rem 0.8rem; vertical-align: middle; white-space: nowrap; }
+    /* the long Location text wraps, so the table fits the window instead of widening the page */
+    table.stream tbody td.loc { white-space: normal; min-width: 14rem; overflow-wrap: anywhere; }
+    .pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
     .pill-move { background: var(--warn-soft); color: var(--warn-deep); }
     .pill-park { background: var(--slate-soft); color: var(--ink2); }
     .pill-on   { background: var(--ok-soft); color: var(--ok-deep); }
@@ -43,15 +35,17 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
     .pill-ack     { background: var(--warn-soft); color: var(--warn-deep); }
     .pill-offline { background: var(--danger-soft); color: var(--danger-deep); }
     .pill-blocked { background: var(--slate-soft); color: var(--slate-deep); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
     th.nosort { cursor: default; }
-    th.nosort:hover { background: var(--slate); }
+    /* TCS tabs: keep the whole navbar on one line on a desktop screen */
+    @media (min-width: 1100px) { .ffc-nav-inner { flex-wrap: nowrap; } }
+    th.nosort:hover { color: #FFFFFF; }
     .selbox { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--brand); vertical-align: middle; }
     /* report shortcut bar */
     .report-bar { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; }
-    .report-bar .bar-label { font-size: 0.72rem; font-weight: 700; color: var(--ink3); white-space: nowrap; margin-right: 0.15rem; }
+    .report-bar .bar-label { font-size: 11.5px; font-weight: 700; color: var(--ink3); white-space: nowrap; margin-right: 0.15rem; }
     .btn-dl { color: var(--ice-lt); background: var(--brand); border: 1px solid var(--brand); border-radius: 0.5rem;
-      padding: 0.35rem 0.65rem; font-size: 0.75rem; font-weight: 800; cursor: pointer; transition: all 0.15s ease;
+      padding: 0.35rem 0.65rem; font-size: 12px; font-weight: 800; cursor: pointer; transition: all 0.15s ease;
       display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
     .btn-dl:hover:not(:disabled) { background: var(--brand-deep); transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0,0,0,0.25); }
     .btn-dl:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
@@ -59,14 +53,7 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
     .btn-dl .spin-sm { width: 0.85rem; height: 0.85rem; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff;
       border-radius: 50%; animation: sp 0.7s linear infinite; display: none; }
     .btn-dl.loading .spin-sm { display: inline-block; }
-    .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(120%); background: var(--slate);
-      color: var(--ice-lt); padding: 0.7rem 1.25rem; border-radius: 0.75rem; font-size: 0.82rem; font-weight: 600;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.35); z-index: 100; opacity: 0; visibility: hidden; pointer-events: none;
-      transition: transform 0.3s ease, opacity 0.3s ease, visibility 0.3s; display: flex; align-items: center; gap: 0.5rem; }
-    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; visibility: visible; }  /* hidden fully otherwise: 120% alone left its top edge peeking above the bottom */
-    .toast i { color: var(--ok); }
-    .toast.toast-err i { color: var(--danger); }
-    .vehicle-tag { font-size: 0.72rem; font-weight: 700; color: var(--accent); white-space: nowrap; max-width: 14rem;
+    .vehicle-tag { font-size: 11.5px; font-weight: 700; color: var(--accent); white-space: nowrap; max-width: 14rem;
       overflow: hidden; text-overflow: ellipsis; }
     .spin { width: 2.2rem; height: 2.2rem; border: 0.25rem solid var(--edge); border-top-color: var(--brand);
       border-radius: 50%; animation: sp 0.9s linear infinite; }
@@ -74,21 +61,17 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
 """
 
 # Tab strip under the title on both TCS pages; the active tab is marked by the page.
-NAV_CSS = r"""
-    .tabs { display: flex; gap: 0.25rem; margin-left: 1.25rem; }
-    .tab { color: var(--ice); padding: 0.4rem 0.8rem; border-radius: 0.6rem; font-size: 0.78rem; font-weight: 700;
-      text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem; }
-    .tab:hover { background: rgba(255,255,255,0.1); color: var(--ice-lt); }
-    .tab.active { background: rgba(255,255,255,0.16); color: var(--ice-lt); }
-"""
+NAV_CSS = ""   # the tabs are FFC's navbar links now (theme.py .ffc-link)
 
 
 def nav(active):
     tabs = [("/tcs", "stream", "fa-satellite-dish", "Data Stream"),
-            ("/tcs/summary", "summary", "fa-table-list", "Daily Summary")]
-    return '<nav class="tabs">' + "".join(
-        f'<a href="{href}" class="tab{" active" if key == active else ""}"><i class="fa-solid {icon}"></i> {label}</a>'
-        for href, key, icon, label in tabs) + "</nav>"
+            ("/tcs/summary", "summary", "fa-table-list", "Daily Summary"),
+            ("/tcs/trips/", "trips", "fa-route", "Trip Report"),
+            ("/tcs/trips/settings", "trip-settings", "fa-gear", "Trip Settings")]
+    return theme.nav_brand("TCS") + "".join(
+        f'<a href="{href}" class="ffc-link{" active" if key == active else ""}"><i class="fa-solid {icon}"></i>{label}</a>'
+        for href, key, icon, label in tabs)
 
 FLEETVIEW_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -99,34 +82,22 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 """  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
 """ + SHARED_CSS + NAV_CSS + r"""  </style>
 </head>
 <body>
   <div class="app-shell">
-    <header class="topbar">
-      <div class="flex items-center justify-between gap-4 px-7 py-3" style="max-width:120rem;margin:0 auto;">
-        <div class="flex items-center gap-3">
-          <div class="logo w-10 h-10 rounded-xl flex items-center justify-center shadow">
-            <i class="fa-solid fa-satellite-dish text-white text-lg"></i>
-          </div>
-          <div>
-            <h1 class="text-ice-lt font-extrabold text-lg leading-tight">TCS Data Stream</h1>
-            <p class="muted text-xs" id="sub">Latest fleet snapshot</p>
-          </div>
+    <!-- TOP NAVBAR: FFC's (theme.py .ffc-nav) -->
+    <header class="ffc-nav">
+      <div class="ffc-nav-inner">
+        <div class="ffc-nav-left">
           """ + nav("stream") + r"""
         </div>
-        <div class="flex items-center gap-2">
-          <button id="refresh" class="btn-ghost px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2" title="Reload the stored snapshot">
-            <i class="fa-solid fa-rotate"></i> Refresh
-          </button>
-          <button id="export" class="btn-main px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2">
-            <i class="fa-solid fa-file-excel"></i> Export to Excel
-          </button>
-          <button onclick="portalSignOut()" class="btn-ghost px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2" title="Sign out">
-            <i class="fa-solid fa-right-from-bracket"></i> Sign out
-          </button>
+        <div class="ffc-nav-right">
+          <span class="ffc-nav-note" id="sub" hidden>Latest fleet snapshot</span>
+          <button id="refresh" class="ffc-link" title="Reload the stored snapshot"><i class="fa-solid fa-rotate"></i>Refresh</button>
+          <button id="export" class="ffc-btn"><i class="fa-solid fa-file-excel"></i><span>Export to Excel</span></button>
+          <button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
         </div>
       </div>
     </header>
@@ -141,7 +112,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
         <select id="f-online" class="field"><option value="">Status: all</option><option value="online">Online</option><option value="engine">Engine</option><option value="ack">Idle</option><option value="offline">Offline</option></select>
         <select id="f-ign" class="field"><option value="">Ignition: all</option><option value="on">On</option><option value="off">Off</option></select>
         <div class="report-bar" id="reportBar">
-          <i class="fa-solid fa-file-excel" style="color:var(--ink3);font-size:0.82rem"></i>
+          <i class="fa-solid fa-file-excel" style="color:var(--ink3);font-size:13.1px"></i>
           <span class="bar-label">Report:</span>
           <span class="vehicle-tag" id="selVehicle"></span>
           <button class="btn-dl" data-days="1" disabled><span class="spin-sm"></span>1d</button>
@@ -153,8 +124,8 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
         <span id="count" class="text-ink2 text-xs font-semibold"></span>
       </div>
 
-      <div class="surface rounded-2xl overflow-auto" style="max-height:calc(100dvh - 12rem)">
-        <table class="stream">
+      <div class="ffc-card ffc-fit">
+        <table class="stream ffc-table">
           <thead>
             <tr>
               <th class="nosort" style="width:2.5rem" title="Select a vehicle for its report"><i class="fa-solid fa-square-check text-ice-lt/70"></i></th>
@@ -177,7 +148,6 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- download toast -->
-  <div class="toast" id="dlToast"><i class="fa-solid fa-circle-check"></i> <span id="dlToastMsg"></span></div>
 
 <script>
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -265,7 +235,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
           <td>${fmtSpeed(r)}</td>
           <td class="mono">${esc(fmtOdo(r))}</td>
           <td class="mono">${r.lat ?? '-'}, ${r.lng ?? '-'}</td>
-          <td>${esc(r.location)}</td>
+          <td class="loc">${esc(r.location)}</td>
           <td><span class="pill ${statusPill(r.online)}">${esc(statusLabel(r.online))}</span></td>
         </tr>`).join('');
     }
@@ -284,7 +254,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
       const data = await res.json();
       DATA = data.rows || [];
       const sub = document.getElementById('sub');
-      if (data.fetched_at) sub.textContent = `Snapshot taken ${fmtStamp(data.fetched_at)}`;
+      if (data.fetched_at) sub.textContent = `Snapshot taken ${fmtStamp(data.fetched_at)}` + (data.error ? ` · latest refresh failed, retrying: ${data.error}` : '');
       else if (data.error) sub.textContent = `No snapshot yet: ${data.error}`;
       else sub.textContent = 'Waiting for first snapshot...';
 
@@ -307,13 +277,9 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   });
 
   // ---- direct Excel download via shortcut buttons ----
-  function showToast(msg, isErr, durationMs) {
-    const t = document.getElementById('dlToast');
-    document.getElementById('dlToastMsg').textContent = msg;
-    t.classList.toggle('toast-err', !!isErr);
-    t.querySelector('i').className = isErr ? 'fa-solid fa-circle-xmark' : 'fa-solid fa-circle-check';
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), durationMs || (isErr ? 5000 : 3500));
+  // Messages use FFC's notifications (theme.py notify)
+  function showToast(msg, isErr) {
+    window.notify(isErr ? 'error' : 'success', msg);
   }
 
   document.getElementById('reportBar').addEventListener('click', async e => {

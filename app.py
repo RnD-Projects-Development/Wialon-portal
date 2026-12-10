@@ -34,6 +34,7 @@ from supabase_client import db
 import notifier
 import fatigue_engine
 import fleet_violations
+import live_violations
 import reports
 import regions
 import review_modal
@@ -44,6 +45,7 @@ import dashboard_export
 import dashboard_page
 import violation_store
 import genuine_api
+import seatbelt_check
 import tenants
 from wialon_alerts import WialonSession
 
@@ -56,9 +58,17 @@ import fleetview_history
 import fleetview_page
 import fleetview_summary_page
 import auth
+# FFC Fleet Safety, a separate app mounted at /fleet-safety (see the foot of this file)
+import ffc
+# TCS Trip Report (the standalone fence-based trip report), a mounted app at /tcs/trips fed from FleetView
+import tcs_trips
+# AGTL Tractor Telemetry, a separate app mounted at /agtl (see the foot of this file)
+import agtl
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
 app = Flask(__name__)
-# Sign-in gates every route; an account's client decides whether it sees /unilever, /sos or /tcs. See auth.py.
+# Sign-in gates every route; an account's client decides whether it sees /unilever, /sos, /tcs or
+# /fleet-safety (FFC, a mounted app of its own that reads the same sign-in). See auth.py.
 auth.init_app(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -468,6 +478,10 @@ class Portal:
             tenant=tenant,
         )
         self.reports.after_prewarm = lambda: warm_payloads(self)
+        if tenant.live_only:
+            self.reports.live = live_violations.LiveFeed(self.reports)
+            self.reports.live.after_poll = lambda: (self.reports.reviews(retry=True),
+                                                    self.reports.vehicle_regions(refresh=True))
 
     def config(self):
         return fatigue_engine.get_compliance_config(self.tenant.config_path)
@@ -475,7 +489,10 @@ class Portal:
     def start_background_jobs(self):
         # Reports read the nightly archive, so the rolling fleet scan (monitor.start) is no longer run: it
         # re-downloaded 24 hours of telemetry for every vehicle every 5 minutes for a view the portal dropped.
-        self.reports.start_scheduler()
+        if self.reports.live:
+            self.reports.live.start()     # a live-only tenant has nothing to archive
+        else:
+            self.reports.start_scheduler()
 
 
 def _seed_config(tenant):
@@ -522,7 +539,14 @@ def start_background_jobs():
         p.start_background_jobs()
     if "unilever" in PORTALS:
         ALERTS.start_worker(fatigue_violations_by_key)
+    if TCS_TRIPS_APP is not None:
+        # before the FleetView scheduler, so its first Daily Summary run already feeds the trip report
+        tcs_trips.start_background_jobs()
     fleetview_archive.start_scheduler()
+    if FFC_APP is not None:
+        ffc.start_background_jobs(FFC_APP)
+    if AGTL_APP is not None:
+        agtl.start_background_jobs(AGTL_APP)
 
 
 @app.before_request
@@ -771,6 +795,21 @@ def inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypa
     return payload, False
 
 
+def seatbelt_view(payload, at):
+    """A copy of an inspection payload (which is cached, so never changed in place) for a Seatbelt On -
+    Ignition Off alert at `at`: rows before the last ignition-on reading dropped, ignition blips marked,
+    and the hour's result under "seatbelt_check"."""
+    result = seatbelt_check.check(payload["timeline"], at, int(time.time()))
+    ignored = set(result["blips"])
+    rows, start = seatbelt_check.trim(payload["timeline"], at)
+    rows = [dict(r, blip=True) if r.get("time_unix") in ignored else r for r in rows]
+    out = dict(payload, timeline=rows, seatbelt_check=result)
+    if start is not None:
+        out["date_range"] = dict(payload["date_range"], from_epoch=start, **{"from": fleet_violations.fmt_time(start)})
+    out["summary"] = dict(payload["summary"], total_points=len(rows))
+    return out
+
+
 @api_route("/vehicle-report")
 def api_vehicle_report():
     """
@@ -797,6 +836,12 @@ def api_vehicle_report():
     except Exception as exc:
         print(f"[Vehicle Report] Failed for {vehicle_name} ({vehicle_id}): {exc}")
         return jsonify({"error": f"Could not load telemetry for {vehicle_name} from Wialon: {exc}"}), 502
+
+    # a Seatbelt On - Ignition Off alert: start the stream at the last ignition-on reading and say what
+    # the hour after the alert shows (seatbelt_check.py)
+    at = request.args.get("at", "").strip()
+    if request.args.get("type") == seatbelt_check.TYPE and at.isdigit() and window_from is not None:
+        payload = seatbelt_view(payload, int(at))
 
     resp = jsonify(payload)
     resp.headers["X-Cache"] = "HIT" if from_cache else "MISS"
@@ -1234,6 +1279,9 @@ def api_export_telemetry_xlsx():
 
         if not p.tenant.seatbelt_sensor:
             columns, values = drop_column(columns, values, "Seatbelt")
+        if "FATIGUE_DRIVING" not in p.tenant.type_keys:
+            columns, values = drop_column(columns, values, "Drive / Stop Timer")
+            columns, values = drop_column(columns, values, "In Run")
         wb = Workbook()
         ws = wb.active
         # Excel sheet names cannot hold []:*?/\ and stop at 31 characters
@@ -1312,7 +1360,11 @@ def custom_label(first, last):
 
 def period_window(p, key):
     """(from, to, label) for a period key: a shortcut ('7D') or a custom range of archived days. Raises
-    ValueError, with a reason the page can show, for anything else."""
+    ValueError, with a reason the page can show, for anything else. A live-only tenant has one period,
+    today, whatever an old link asks for."""
+    if p.tenant.live_only:
+        now = int(time.time())
+        return reports.day_start(now), now, live_violations.LABEL
     key = str(key or "").strip().upper()
     if key in PERIOD_PRESETS:
         return preset_window(key)
@@ -1528,11 +1580,23 @@ def api_report_preset(preset):
         time_from, time_to, label = period_window(p, preset)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
+    if p.reports.live and not p.reports.live.ready():
+        return jsonify({"error": p.reports.live.problem()}), 503
     if not p.reports.window_ready(time_from, time_to):
         # days still to calculate: build it in the background and let the page follow the job
         job_id = p.reports.start(time_from, time_to, label)
         return jsonify({"job_id": job_id, "label": label, **p.reports.job(job_id)}), 202
     return send_cached(preset_payload(p, preset))
+
+
+@api_route("/live-status")
+def api_live_status():
+    """Where a live-only tenant's feed stands. The pages ask this often and fetch a report only when its
+    version changes, so a quiet fleet costs a few bytes."""
+    live = current_portal().reports.live
+    if not live:
+        return jsonify({"error": "This portal is not live"}), 404
+    return jsonify(live.status())
 
 
 @api_route("/reviews")
@@ -1745,6 +1809,8 @@ def api_vehicles_list():
 def api_config():
     p = current_portal()
     if request.method == "POST":
+        if "FATIGUE_DRIVING" not in p.tenant.type_keys:
+            return jsonify({"status": "error", "message": f"{p.tenant.label} has no fatigue limits to change"}), 400
         payload = request.json or {}
         invalid = [k for k in fatigue_engine.DEFAULT_CONFIG if k in payload and isinstance(fatigue_engine.DEFAULT_CONFIG[k], str)
                    and not fatigue_engine.is_valid_hhmm(payload[k])]
@@ -1768,11 +1834,13 @@ _PAGE_CACHE = {}
 def tenant_page(name, html, tenant):
     """html with its URLs and fleet name moved over to tenant. Raises if a Unilever /api URL survives, so
     a page can never quietly call another tenant's routes."""
-    if tenant is tenants.UNILEVER:
-        return html
     key = (name, tenant.key)
+    if tenant is tenants.UNILEVER:
+        if key not in _PAGE_CACHE:
+            _PAGE_CACHE[key] = theme.for_client(html, unilever=True)
+        return _PAGE_CACHE[key]
     if key not in _PAGE_CACHE:
-        out = html
+        out = theme.for_client(html, unilever=False)
         for quote in ("`", "'", '"'):
             out = out.replace(quote + "/api/", quote + tenant.api + "/")
             out = out.replace(quote + "/dashboard?", quote + tenant.dashboard + "?")
@@ -1784,6 +1852,16 @@ def tenant_page(name, html, tenant):
             if flag not in out:
                 raise RuntimeError(f"{name}: no HAS_SEATBELT flag to switch off for {tenant.label}")
             out = out.replace(flag, "const HAS_SEATBELT = false;")
+        if "FATIGUE_DRIVING" not in tenant.type_keys:
+            flag = "const HAS_FATIGUE = true;"
+            if flag not in out:
+                raise RuntimeError(f"{name}: no HAS_FATIGUE flag to switch off for {tenant.label}")
+            out = out.replace(flag, "const HAS_FATIGUE = false;")
+        if tenant.live_only:
+            flag = "const LIVE_ONLY = false;"
+            if flag not in out:
+                raise RuntimeError(f"{name}: no LIVE_ONLY flag to switch on for {tenant.label}")
+            out = out.replace(flag, "const LIVE_ONLY = true;")
         leftover = re.findall(r"""[`'"]/api/(?!%s/)""" % re.escape(tenant.api[len("/api/"):]), out)
         if leftover:
             raise RuntimeError(f"{name}: {len(leftover)} URL(s) still point at /api/ for {tenant.label}")
@@ -1800,43 +1878,34 @@ PORTAL_HTML = """
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <!-- Leaflet: the violation map drawer -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-""" + theme.FAVICON_SHIELD + theme.THEME_HEAD + """  <style>
-    /* Viewport-fit layout: header row + main; main = KPI row, filter row, table panel taking the rest */
-    .app-shell { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-    .app-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 1rem; padding: 1.125rem 1.75rem 1.25rem; width: 100%; max-width: 120rem; margin: 0 auto; min-height: 0; box-sizing: border-box; }
-    .panel { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden; }
-    .view { grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-    .stack { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
-    .scroll-area { min-height: 0; overflow: auto; }
+""" + theme.FAVICON_SHIELD + theme.THEME_HEAD + theme.skin() + """  <style>
+    /* Page layout, as on FFC: navbar on top, then KPI row, filter row and the table panel; the whole page
+       scrolls (no inner scrollbars) and the table headers stick just under the navbar */
+    .app-shell { min-height: 100vh; min-height: 100dvh; }
+    .app-main { display: grid; gap: 1rem; padding: 1.125rem 1.75rem 1.75rem; width: 100%; max-width: 120rem; margin: 0 auto; box-sizing: border-box; }
+    .panel { position: relative; scroll-margin-top: calc(var(--nav-h, 0px) + 1rem); }
+    .view { grid-template-rows: auto auto auto; }
 
     /* Inspection sub-tabs: the active one is a solid rust pill with white text, the idle one charcoal
        on the card. The label is one span, so the flex gap only separates icon, label and count. */
     .subtab { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.75rem; border-radius: 0.5rem;
-              font-size: 0.875rem; font-weight: 700; color: var(--ink2); border: 1px solid transparent; transition: all 150ms ease; }
+              font-size: 14px; font-weight: 700; color: var(--ink2); border: 1px solid transparent; transition: all 150ms ease; }
     .subtab:hover { color: var(--ink); background: var(--rail); }
-    .subtab.on { color: #FFFFFF; background: var(--brand); border-color: var(--brand-deep); box-shadow: 0 2px 8px rgba(143, 59, 59, 0.30); }
+    .subtab.on { color: #FFFFFF; background: var(--brand); border-color: var(--brand-deep); box-shadow: 0 2px 8px rgba(var(--brand-rgb), 0.30); }
     .subtab .scope { font-family: ui-monospace, monospace; font-weight: 600; opacity: 0.8; }
-    .subtab .count { font-family: ui-monospace, monospace; font-size: 0.75rem; font-weight: 700; line-height: 1;
+    .subtab .count { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; line-height: 1;
                      padding: 0.2rem 0.45rem; border-radius: 999px; background: var(--rail); color: var(--ink2); border: 1px solid var(--edge); }
     .subtab.on .count { background: rgba(255, 255, 255, 0.18); color: #FFFFFF; border-color: rgba(255, 255, 255, 0.30); }
 
     /* Footer strip under the inspection tables: what the stream or list is showing, as small chips */
     .window-chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.55rem; border-radius: 999px;
                    background: var(--card); border: 1px solid var(--edge); color: var(--ink2); font-family: ui-monospace, monospace;
-                   font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
-    .window-chip i { font-size: 0.625rem; color: var(--accent); }
+                   font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .window-chip i { font-size: 10px; color: var(--accent); }
 
-    /* Narrow or very short windows: fall back to normal page scrolling */
-    @media (max-width: 1023px), (max-height: 540px) {
-      .app-shell { height: auto; overflow: visible; }
-      .app-main { grid-template-rows: none; }
-      .panel, .stack { grid-template-rows: none; }
-      .scroll-area { max-height: 70vh; }
-    }
 
     /* Violation map drawer: slides in from the right and leaves the inspection table usable beside it */
     #map-drawer.open { transform: none; }
@@ -1844,10 +1913,10 @@ PORTAL_HTML = """
     .loc-link { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%; padding: 0.2rem 0.5rem;
                 border-radius: 0.5rem; border: 1px solid transparent; color: var(--ink); font-weight: 500; transition: all 150ms ease; }
     .loc-link:hover, .loc-link.on { border-color: var(--accent); background: var(--card); color: var(--accent-deep); }
-    .loc-link i { color: var(--accent-deep); font-size: 0.6875rem; }
+    .loc-link i { color: var(--accent-deep); font-size: 11px; }
     .verdict-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.6rem 0.75rem;
                    border-radius: 0.75rem; border: 1px solid var(--edge2); background: var(--card); color: var(--ink2);
-                   font-size: 0.875rem; font-weight: 700; transition: all 150ms ease; }
+                   font-size: 14px; font-weight: 700; transition: all 150ms ease; }
     .verdict-btn:disabled { opacity: 0.6; cursor: wait; }
     .verdict-btn.genuine:hover, .verdict-btn.genuine.on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok-deep); }
     .verdict-btn.false:hover, .verdict-btn.false.on { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
@@ -1866,7 +1935,7 @@ PORTAL_HTML = """
         </div>
         <div class="min-w-0">
           <h2 class="text-sm font-bold text-ink">Violation Location</h2>
-          <p id="map-drawer-sub" class="text-[0.6875rem] text-ink2 truncate"></p>
+          <p id="map-drawer-sub" class="text-[11px] text-ink2 truncate"></p>
         </div>
       </div>
       <button onclick="closeMapDrawer()" title="Close (Esc)" class="w-8 h-8 shrink-0 rounded-lg text-ink2 hover:text-ink hover:bg-head transition flex items-center justify-center">
@@ -1891,7 +1960,7 @@ PORTAL_HTML = """
           <button id="map-drawer-genuine" onclick="setDrawerVerdict('GENUINE')" class="verdict-btn genuine"><i class="fa-solid fa-circle-check"></i>Genuine</button>
           <button id="map-drawer-false" onclick="setDrawerVerdict('FALSE')" class="verdict-btn false"><i class="fa-solid fa-circle-xmark"></i>False</button>
         </div>
-        <p class="text-[0.6875rem] text-ink3 mt-2">Click the verdict it already has to put it back to pending.</p>
+        <p class="text-[11px] text-ink3 mt-2">Click the verdict it already has to put it back to pending.</p>
       </div>
     </div>
   </aside>
@@ -1907,7 +1976,7 @@ PORTAL_HTML = """
         </div>
         <div>
           <h2 class="text-sm font-bold text-ink">Compliance Standards</h2>
-          <p class="text-[0.6875rem] text-ink2">Configurable Work-Rest Rules</p>
+          <p class="text-[11px] text-ink2">Configurable Work-Rest Rules</p>
         </div>
       </div>
       <button onclick="toggleConfigDrawer(false)" class="w-8 h-8 rounded-lg bg-rail hover:bg-head text-ink2 hover:text-ink flex items-center justify-center transition border border-edge" title="Close">
@@ -1916,47 +1985,47 @@ PORTAL_HTML = """
     </div>
 
     <div class="p-5 flex-1 overflow-y-auto space-y-4 text-xs">
-      <div class="bg-rail border border-edge rounded-xl p-3.5 text-ink2 leading-relaxed text-[0.6875rem] flex items-start gap-2">
+      <div class="ft-config bg-rail border border-edge rounded-xl p-3.5 text-ink2 leading-relaxed text-[11px] flex items-start gap-2">
         <i class="fa-solid fa-circle-info text-accent-deep mt-0.5 flex-shrink-0"></i>
         <span>All durations are HH:MM. Fatigue Driving is recalculated for the whole fleet as soon as you save.</span>
       </div>
 
-      <form id="lafarge-config-form" onsubmit="saveLafargeConfig(event)" class="space-y-3.5">
-        <div class="text-[0.6875rem] uppercase tracking-wider text-accent-deep font-bold pt-1">Fatigue Driving</div>
+      <form id="lafarge-config-form" onsubmit="saveLafargeConfig(event)" class="ft-config space-y-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-accent-deep font-bold pt-1">Fatigue Driving</div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
             <span class="text-ink2 font-medium">Max Continuous Drive (Day):</span>
             <input type="text" id="cfg-max-drive-day" value="02:30" placeholder="02:30" class="w-24 bg-rail border border-edge rounded-lg px-2.5 py-1 text-center font-mono font-bold text-ink focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
           </div>
-          <span class="text-[0.6875rem] text-ink2 block leading-snug">Driving time without a reset stop that triggers the break requirement (06:00-22:00 PKT)</span>
+          <span class="text-[11px] text-ink2 block leading-snug">Driving time without a reset stop that triggers the break requirement (06:00-22:00 PKT)</span>
         </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
             <span class="text-ink2 font-medium">Max Continuous Drive (Night):</span>
             <input type="text" id="cfg-max-drive-night" value="02:00" placeholder="02:00" class="w-24 bg-rail border border-edge rounded-lg px-2.5 py-1 text-center font-mono font-bold text-ink focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
           </div>
-          <span class="text-[0.6875rem] text-ink2 block leading-snug">Same limit between 22:00 and 06:00 PKT</span>
+          <span class="text-[11px] text-ink2 block leading-snug">Same limit between 22:00 and 06:00 PKT</span>
         </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
             <span class="text-ink2 font-medium">Stop That Resets Driving Timer:</span>
             <input type="text" id="cfg-min-reset-stop" value="00:05" placeholder="00:05" class="w-24 bg-rail border border-edge rounded-lg px-2.5 py-1 text-center font-mono font-bold text-ink focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
           </div>
-          <span class="text-[0.6875rem] text-ink2 block leading-snug">A stop (under 5 km/h or ignition off) at least this long sets the driving timer back to zero. Shorter stops do not.</span>
+          <span class="text-[11px] text-ink2 block leading-snug">A stop (under 5 km/h or ignition off) at least this long sets the driving timer back to zero. Shorter stops do not.</span>
         </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
             <span class="text-ink2 font-medium">Required Break After Limit (Day):</span>
             <input type="text" id="cfg-min-break-day" value="00:15" placeholder="00:15" class="w-24 bg-rail border border-edge rounded-lg px-2.5 py-1 text-center font-mono font-bold text-ink focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
           </div>
-          <span class="text-[0.6875rem] text-ink2 block leading-snug">Once the limit is reached the driver must stop this long; driving on sooner is a violation</span>
+          <span class="text-[11px] text-ink2 block leading-snug">Once the limit is reached the driver must stop this long; driving on sooner is a violation</span>
         </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
             <span class="text-ink2 font-medium">Required Break After Limit (Night):</span>
             <input type="text" id="cfg-min-break-night" value="00:15" placeholder="00:15" class="w-24 bg-rail border border-edge rounded-lg px-2.5 py-1 text-center font-mono font-bold text-ink focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
           </div>
-          <span class="text-[0.6875rem] text-ink2 block leading-snug">Same break requirement between 22:00 and 06:00 PKT</span>
+          <span class="text-[11px] text-ink2 block leading-snug">Same break requirement between 22:00 and 06:00 PKT</span>
         </div>
         <div class="pt-4">
           <button type="submit" class="w-full py-2.5 px-4 rounded-xl text-xs font-extrabold bg-brand hover:bg-brand-deep text-ice shadow-md shadow-brand/30 border border-brand-deep transition flex items-center justify-center gap-2">
@@ -1966,68 +2035,37 @@ PORTAL_HTML = """
         </div>
       </form>
       <div class="pt-2">
-        <div class="text-[0.6875rem] uppercase tracking-wider text-ink2 font-bold pb-2">Wialon alert limits</div>
+        <div class="text-[11px] uppercase tracking-wider text-ink2 font-bold pb-2">Wialon alert limits</div>
         <div id="wialon-limits" class="space-y-2 text-xs text-ink2">Loading...</div>
-        <p class="text-[0.6875rem] text-ink2 leading-snug pt-2">These six alerts are recorded by Wialon itself, so their limits live in the Wialon notifications. The portal reads them here but cannot change them.</p>
+        <p class="text-[11px] text-ink2 leading-snug pt-2">These six alerts are recorded by Wialon itself, so their limits live in the Wialon notifications. The portal reads them here but cannot change them.</p>
       </div>
     </div>
   </aside>
 
-  <!-- TOAST NOTIFICATION CONTAINER -->
-  <div id="toast-container" class="fixed bottom-6 right-6 z-50 space-y-3 max-w-md"></div>
 
-  <div class="app-shell">
+  <div class="app-shell side-shell">
 
-    <!-- TOP HEADER BAR -->
-    <header class="bg-slate shadow-md shadow-slate/20 z-40">
-      <div class="max-w-[120rem] mx-auto px-7 h-16 flex items-center justify-between">
-        <div class="flex items-center gap-3.5">
-          <div class="w-11 h-11 rounded-xl bg-gradient-to-tr from-brand-deep via-brand to-accent border border-white/15 flex items-center justify-center shadow-md shadow-slate-deep/40">
-            <i class="fa-solid fa-shield-halved text-white text-lg"></i>
-          </div>
-          <div>
-            <h1 class="font-bold text-xl text-white leading-tight tracking-tight">Vehicle Operations &amp; Compliance Portal</h1>
-            <p class="text-xs text-ice font-mono">Violation reports · all times PKT (UTC+5)</p>
-          </div>
-        </div>
+    <!-- SIDE MENU (theme.side_menu): pages, the report's actions, Sign out -->
+    """ + theme.side_menu(theme.brand("Unilever fleet · Violations"), """
+      <div class="side-label">Pages</div>
+      <span class="ffc-link active" title="Violation reports · all times PKT (UTC+5)"><i class="fa-solid fa-table-list"></i><span class="side-text">Violations</span></span>
+      <button onclick="openDashboard()" title="Dashboard: charts and headline figures for this period" class="ffc-link"><i class="fa-solid fa-chart-column"></i><span class="side-text">Dashboard</span></button>
+      <button onclick="toggleConfigDrawer(true)" title="Configurations" class="ffc-link"><i class="fa-solid fa-sliders"></i><span class="side-text">Configurations</span></button>
+      <div class="side-label">Actions</div>
+      <button onclick="exportFleetToExcel()" title="Export: formatted Excel workbook of every violation in this report" class="ffc-link"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export</span></button>
+      <button onclick="openReviewModal()" title="Review: mark violations Genuine or False across the whole fleet" class="ffc-btn">
+        <i class="fa-solid fa-gavel"></i><span class="side-text">Review</span>
+        <span id="review-pending-badge" class="hidden ml-auto px-1.5 py-0.5 rounded-full bg-card text-brand-deep text-[10px] font-extrabold font-mono">0</span>
+      </button>""", """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + """
 
-        <div class="flex items-center gap-3">
-          <button onclick="toggleConfigDrawer(true)" class="px-4 py-2 rounded-xl text-sm font-bold bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-sliders text-accent-deep"></i>
-            <span>Configurations</span>
-          </button>
-          <button onclick="openReviewModal()" title="Mark violations Genuine or False across the whole fleet" class="px-3.5 py-2 bg-brand hover:bg-brand-deep text-ice-lt border border-brand rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-gavel"></i>
-            <span>Review</span>
-            <span id="review-pending-badge" class="hidden px-1.5 py-0.5 rounded-full bg-card text-brand-deep text-[0.625rem] font-extrabold font-mono">0</span>
-          </button>
-          <button onclick="openDashboard()" title="Charts and headline figures for this period" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-chart-column text-accent-deep"></i>
-            <span>Dashboard</span>
-          </button>
-          <button onclick="exportFleetToExcel()" title="Formatted Excel workbook of every violation in this report" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-file-excel text-accent-deep"></i>
-            <span>Export</span>
-          </button>
-          <button onclick="loadReport()" title="Rebuild this report with the latest data" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-            <i id="btn-refresh-icon" class="fa-solid fa-rotate text-accent-deep"></i>
-            <span>Refresh</span>
-          </button>
-          <button onclick="portalSignOut()" title="Sign out" class="px-3.5 py-2 bg-card hover:bg-rail text-ink border border-edge2 hover:border-accent rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-right-from-bracket text-accent-deep"></i>
-            <span>Sign out</span>
-          </button>
-        </div>
-      </div>
-    </header>
-
+    <div class="app-body">
     <main class="app-main">
 
       <!-- KPI SUMMARY STRIP -->
       <!-- Each tile is one solid colour chosen for what it counts - steel blue for the fleet, amber for
            units at fault, red for violations, charcoal for the period - with a deeper shade of the same
            colour behind the icon so the two halves read as one block -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="kpi-strip grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="bg-info rounded-2xl px-6 py-5 shadow-lg shadow-info/25 flex items-center justify-between gap-3">
           <div class="min-w-0">
             <span class="text-xs uppercase tracking-wider text-ice block font-semibold">Total Fleet</span>
@@ -2071,7 +2109,7 @@ PORTAL_HTML = """
       <div id="type-cards" class="flex flex-wrap items-center gap-2"></div>
 
       <!-- TABLE PANEL (fills the remaining height) -->
-      <section class="panel bg-card rounded-2xl shadow-lg shadow-slate/10">
+      <section class="panel ffc-card">
 
         <div id="table-loading-bar" class="absolute top-0 inset-x-0 h-1 z-30 hidden overflow-hidden">
           <div class="h-full bg-gradient-to-r from-brand-soft via-brand to-accent animate-pulse w-full"></div>
@@ -2088,7 +2126,7 @@ PORTAL_HTML = """
                   <i class="fa-solid fa-xmark"></i>
                 </button>
               </div>
-              <div class="inline-flex p-0.5 bg-card border border-edge rounded-xl" title="Whole days ending yesterday; today is never included">
+              <div id="period-buttons" class="inline-flex p-0.5 bg-card border border-edge rounded-xl" title="Whole days ending yesterday; today is never included">
                 <button data-preset="1D" onclick="loadReport('1D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">1D</button>
                 <button data-preset="7D" onclick="loadReport('7D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">7D</button>
                 <button data-preset="15D" onclick="loadReport('15D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">15D</button>
@@ -2102,17 +2140,17 @@ PORTAL_HTML = """
             <span id="vehicles-count-label" class="text-sm font-semibold text-ink2">Loading violations...</span>
           </div>
 
-          <div id="table-scroll" class="scroll-area">
-            <table class="w-full text-left text-sm table-fixed">
-              <thead class="bg-head text-ink uppercase font-bold border-b border-edge2 tracking-wider sticky top-0 z-10">
+          <div id="table-scroll" class="ffc-fit">
+            <table class="ffc-table w-full text-left text-sm table-fixed">
+              <thead>
                 <tr>
                   <th class="w-[16%] px-4 py-3.5 text-center">Vehicle</th>
                   <th class="w-[22%] px-3 py-3.5 text-center">Driver</th>
-                  <th class="w-[50%] px-3 py-3.5 text-center">Violations (Last 24h)</th>
+                  <th id="violations-heading" class="w-[50%] px-3 py-3.5 text-center">Violations (Last 24h)</th>
                   <th class="w-[12%] px-3 py-3.5 text-center">Action</th>
                 </tr>
               </thead>
-              <tbody id="vehicles-table-body" class="divide-y divide-edge">
+              <tbody id="vehicles-table-body">
                 <tr><td colspan="4" class="p-0 text-center"><div class="glow-loader-wrapper"><div class="glow-loader-container"></div></div></td></tr>
               </tbody>
             </table>
@@ -2122,9 +2160,8 @@ PORTAL_HTML = """
             <div class="flex items-center gap-2">
               <span>Rows per page:</span>
               <select id="limit-select" onchange="changeLimit()" class="bg-card border border-edge rounded-lg px-2.5 py-1.5 text-ink text-sm focus:outline-none focus:border-accent">
-                <option value="fit" selected>Fit to screen</option>
                 <option value="10">10</option>
-                <option value="25">25</option>
+                <option value="25" selected>25</option>
                 <option value="50">50</option>
               </select>
             </div>
@@ -2153,25 +2190,25 @@ PORTAL_HTML = """
               </div>
               <button id="btn-timeline-order" onclick="toggleTimelineOrder()" class="hidden px-3 py-1.5 rounded-xl text-sm font-bold bg-rail border border-edge text-ink2 hover:text-ink hover:border-accent transition items-center gap-1.5"
                 data-tip="Switch the stream between oldest first (the drive run read forwards) and newest first">
-                <i id="btn-timeline-order-icon" class="fa-solid fa-arrow-down-short-wide text-[0.625rem]"></i>
+                <i id="btn-timeline-order-icon" class="fa-solid fa-arrow-down-short-wide text-[10px]"></i>
                 <span id="btn-timeline-order-label">Oldest first</span>
               </button>
               <button id="btn-timeline-excel" onclick="exportTelemetryToExcel()" class="hidden px-3 py-1.5 rounded-xl text-sm font-bold bg-rail border border-edge text-ink2 hover:text-ink hover:border-accent transition items-center gap-1.5"
                 data-tip="Formatted Excel workbook of this telemetry stream, in the order shown">
-                <i class="fa-solid fa-file-excel text-[0.625rem]"></i>
+                <i class="fa-solid fa-file-excel text-[10px]"></i>
                 <span>Export</span>
               </button>
               <button onclick="fetchTelemetryStream(true)" title="Reload the telemetry stream from Wialon" class="px-3 py-1.5 rounded-xl text-sm font-bold bg-rail border border-edge text-ink2 hover:text-ink hover:border-accent transition flex items-center gap-1">
-                <i id="btn-inspect-refresh-icon" class="fa-solid fa-arrows-rotate text-[0.625rem]"></i>
+                <i id="btn-inspect-refresh-icon" class="fa-solid fa-arrows-rotate text-[10px]"></i>
                 <span>Refresh</span>
               </button>
             </div>
           </div>
 
-          <div class="stack">
-            <div id="drilldown-violations-section" class="scroll-area">
-              <table class="w-full text-left text-sm table-fixed">
-                <thead class="bg-head text-ink uppercase font-bold border-b border-edge2 tracking-wider sticky top-0 z-10">
+          <div>
+            <div id="drilldown-violations-section" class="ffc-fit">
+              <table class="ffc-table w-full text-left text-sm table-fixed">
+                <thead>
                   <tr>
                     <th class="w-[11%] px-3 py-3.5 text-center">Violation Time (PKT)</th>
                     <th class="w-[14%] px-3 py-3.5 text-center">Violation Type</th>
@@ -2184,24 +2221,24 @@ PORTAL_HTML = """
                     <th class="w-[13%] px-2 py-3.5 text-center" data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">Review</th>
                   </tr>
                 </thead>
-                <tbody id="drilldown-violations-body" class="divide-y divide-edge"></tbody>
+                <tbody id="drilldown-violations-body"></tbody>
               </table>
             </div>
 
-            <div id="drilldown-timeline-section" class="scroll-area hidden">
-              <table class="w-full text-left text-sm table-fixed">
-                <thead class="bg-head text-ink uppercase font-bold border-b border-edge2 tracking-wider sticky top-0 z-10">
+            <div id="drilldown-timeline-section" class="ffc-fit hidden">
+              <table class="ffc-table w-full text-left text-sm table-fixed">
+                <thead>
                   <tr>
                     <th class="w-[16%] px-3 py-3.5 text-center">Message Time (PKT)</th>
                     <th class="w-[20%] px-2 py-3.5 text-center">Telemetry (Speed / Ign)</th>
                     <th class="sb-col w-[11%] px-2 py-3.5 text-center" data-tip="Seat belt state in this message">Seatbelt</th>
-                    <th class="w-[13%] px-2 py-3.5 text-center" data-tip="The timer that decides Fatigue Driving. On a driving row it is how long the vehicle has driven without a 00:05 reset stop - this is what trips the 02:30 day / 02:00 night limit. On a stopped row it is how long the current stop has lasted, which is what has to reach 00:05 to clear the drive timer.">Drive / Stop Timer</th>
+                    <th class="ft-col w-[13%] px-2 py-3.5 text-center" data-tip="The timer that decides Fatigue Driving. On a driving row it is how long the vehicle has driven without a 00:05 reset stop - this is what trips the 02:30 day / 02:00 night limit. On a stopped row it is how long the current stop has lasted, which is what has to reach 00:05 to clear the drive timer.">Drive / Stop Timer</th>
                     <th class="w-[13%] px-2 py-3.5 text-center">State</th>
                     <th class="w-[14%] px-3 py-3.5 text-center">Location</th>
                     <th class="w-[13%] px-2 py-3.5 text-center">Status</th>
                   </tr>
                 </thead>
-                <tbody id="timeline-table-body" class="divide-y divide-edge font-mono"></tbody>
+                <tbody id="timeline-table-body" class="font-mono"></tbody>
               </table>
             </div>
           </div>
@@ -2213,6 +2250,8 @@ PORTAL_HTML = """
 
       </section>
     </main>
+    """ + theme.client_block(theme.UNILEVER_FOOTER) + """
+    </div>
   </div>
 
   <script>
@@ -2222,8 +2261,8 @@ PORTAL_HTML = """
     let reportJobTimer = null;
     let building = false;
     let currentPage = 1;
-    let limitMode = 'fit';
-    let currentLimit = 10;
+    let limitMode = '25';
+    let currentLimit = 25;
     let currentSearch = '';
     let currentStatus = 'ALL';
     let detailType = null;           // type the inspected vehicle's list is filtered to (null = all)
@@ -2255,7 +2294,7 @@ PORTAL_HTML = """
       PANIC:                  { icon: 'fa-bell',           cls: 'bg-brand-soft text-brand border-brand/30',         on: 'bg-brand text-ice border-brand',             ic: 'text-brand' }
     };
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const PRESET_LABELS = { '1D': 'Yesterday', '7D': 'Last 7 days', '15D': 'Last 15 days', '30D': 'Last 30 days' };
+    const PRESET_LABELS = { '1D': 'Yesterday', '7D': 'Last 7 days', '15D': 'Last 15 days', '30D': 'Last 30 days', 'LIVE': 'Live today' };
     // currentPreset is a shortcut ('7D') or a custom range of archived days ('2026-10-12~2026-10-18')
     const periodLabel = key => PRESET_LABELS[key] || RangePicker.label(key);
     let rangePicker = null;
@@ -2295,13 +2334,13 @@ PORTAL_HTML = """
       const night = period === 'Night';
       const cls = night ? 'bg-info-soft text-info border-info/35' : 'bg-warn-soft text-warn-deep border-warn/40';
       const icon = night ? 'fa-moon' : 'fa-sun';
-      return `<span class="ml-1.5 px-1.5 py-0.5 rounded border text-[0.625rem] font-bold align-middle ${cls}"><i class="fa-solid ${icon} mr-1 text-[0.5625rem]"></i>${period}</span>`;
+      return `<span class="ml-1.5 px-1.5 py-0.5 rounded border text-[10px] font-bold align-middle ${cls}"><i class="fa-solid ${icon} mr-1 text-[9px]"></i>${period}</span>`;
     }
 
     function typeBadge(key, count) {
       const meta = TYPE_META[key] || { icon: 'fa-triangle-exclamation', cls: 'bg-slate-soft text-slate border-slate/30' };
       const suffix = count > 1 ? ` ×${count}` : '';
-      return `<span class="px-2.5 py-1 rounded-full text-xs font-bold border ${meta.cls} inline-flex items-center gap-1.5 max-w-full" data-tip="${esc(typeLabel(key))}"><i class="fa-solid ${meta.icon} text-[0.6875rem]"></i><span class="truncate">${esc(typeLabel(key))}${suffix}</span></span>`;
+      return `<span class="px-2.5 py-1 rounded-full text-xs font-bold border ${meta.cls} inline-flex items-center gap-1.5 max-w-full" data-tip="${esc(typeLabel(key))}"><i class="fa-solid ${meta.icon} text-[11px]"></i><span class="truncate">${esc(typeLabel(key))}${suffix}</span></span>`;
     }
 
     // A small reading: tinted in its own hue when it is "on" (moving, ignition on), plain grey when not
@@ -2315,7 +2354,7 @@ PORTAL_HTML = """
       const speed = v.speed_kmh != null ? v.speed_kmh : (tel ? tel.speed_kmh : null);
       if (speed == null) return '<span class="text-ink3">-</span>';
       const source = v.speed_kmh != null ? 'Speed recorded with the violation' : `Telemetry message at ${tel.time} PKT`;
-      return `<span data-tip="${esc(source)}">${chip(speed > 0, `<i class="fa-solid fa-gauge-high text-[0.5625rem] mr-1"></i>${speed} km/h`, 'warn')}</span>`;
+      return `<span data-tip="${esc(source)}">${chip(speed > 0, `<i class="fa-solid fa-gauge-high text-[9px] mr-1"></i>${speed} km/h`, 'warn')}</span>`;
     }
 
     // Ignition from the telemetry message recorded at the violation
@@ -2373,22 +2412,9 @@ PORTAL_HTML = """
       return rest || text;
     }
 
+    // Messages use FFC's notifications (theme.py notify): type is success, info or critical (an error)
     function showToast(title, msg, type = "info") {
-      const container = document.getElementById('toast-container');
-      if (!container) return;
-      const toast = document.createElement('div');
-      const isCrit = type === 'critical';
-      toast.className = `p-3.5 rounded-xl border shadow-2xl transition transform flex items-start gap-3 backdrop-blur ${isCrit ? 'bg-danger/95 border-danger/80 text-white' : 'bg-card border-accent/50 text-ink'}`;
-      toast.innerHTML = `
-        <i class="fa-solid ${isCrit ? 'fa-triangle-exclamation text-danger' : 'fa-circle-info text-accent-deep'} mt-0.5 text-sm"></i>
-        <div class="flex-1 text-xs">
-          <div class="font-bold text-xs leading-tight"><span class="${isCrit ? 'text-danger' : 'text-accent-deep'}">${esc(title)}</span></div>
-          <p class="mt-1 text-ink2 font-medium">${esc(msg)}</p>
-        </div>
-        <button onclick="this.parentElement.remove()" class="opacity-60 hover:opacity-100 text-sm ml-1 leading-none">&times;</button>
-      `;
-      container.appendChild(toast);
-      setTimeout(() => { if (toast.parentElement) toast.remove(); }, 6000);
+      window.notify(type, title, msg);
     }
 
     function toggleConfigDrawer(open) {
@@ -2441,7 +2467,7 @@ PORTAL_HTML = """
       if (VERDICTS) return;
       const now = Math.floor(Date.now() / 1000);
       try {
-        const data = await fetch(`/api/reviews?from_unix=${now - 35 * 86400}&to_unix=${now}`).then(r => r.json());
+        const data = await fetch(`/api/reviews?from_unix=${now - 95 * 86400}&to_unix=${now}`).then(r => r.json());
         VERDICTS = {};
         (data.reviews || []).forEach(([vehicleId, type, timeUnix, verdict]) => { VERDICTS[`${vehicleId}|${type}|${timeUnix}`] = verdict; });
       } catch (e) {
@@ -2495,15 +2521,49 @@ PORTAL_HTML = """
         reportCache[wanted] = data;
         if (wanted === currentPreset && !isDetailView) showReport(data);
         else if (wanted === currentPreset) currentReport = data;
-        if (!kept) showToast('Report ready', `${data.label}: ${data.summary.total_violations} violations across ${data.summary.violating_vehicles_count} vehicles`);
+        if (!kept) showToast('Report ready', `${data.label}: ${data.summary.total_violations} violations across ${data.summary.violating_vehicles_count} vehicles`, 'success');
       } catch (e) {
         if (request !== reportRequest) return;
         building = false;
         if (!kept) {
-          showToast('Report failed', e.message, 'critical');
+          if (!LIVE_ONLY) showToast('Report failed', e.message, 'critical');   // live: the next check retries
           showBuilding(e.message);
         }
       }
+    }
+
+    // ---------------------------------------------------------------- live feed (LIVE_ONLY tenants)
+    let liveStatus = null;
+
+    // Fetches the report only when the feed says it has changed; the view stays where the reader left it
+    async function checkLive() {
+      if (document.hidden) return;
+      try {
+        liveStatus = await fetch('/api/live-status').then(r => r.json());
+        const held = currentReport && (currentReport.archive || {}).version;
+        if (liveStatus.state === 'ready' && liveStatus.version !== held) await refreshLiveReport();
+        else if (currentReport) document.getElementById('kpi-scan-detail').innerText = archiveNote(currentReport);
+        else if (liveStatus.error) showBuilding(liveStatus.error);
+      } catch (e) {
+        console.error('Live check failed:', e);
+      }
+    }
+
+    async function refreshLiveReport() {
+      const res = await fetch('/api/report/preset/LIVE');
+      if (!res.ok) return;
+      const data = await res.json();
+      VERDICTS = null;                   // verdicts saved since the last read, by anyone
+      await loadVerdicts();
+      applyVerdicts(data);
+      data.etag = res.headers.get('ETag');
+      reportCache.LIVE = data;
+      building = false;
+      currentReport = data;
+      VIOLATION_TYPES = data.types || VIOLATION_TYPES;
+      populateTypeFilter();
+      renderReport();
+      updatePendingBadge();
     }
 
     // An archived period usually comes back finished with the start call itself (first): no polling
@@ -2563,7 +2623,7 @@ PORTAL_HTML = """
             class="inline-flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full border text-xs font-bold transition min-w-0 shadow-sm
                    ${active ? meta.on + ' shadow' : 'bg-card border-edge text-ink hover:bg-hover hover:border-edge2'}">
             <span class="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${active ? 'bg-white/20' : meta.cls.split(' ')[0]}">
-              <i class="fa-solid ${meta.icon} text-[0.625rem] ${active ? '' : meta.ic}"></i>
+              <i class="fa-solid ${meta.icon} text-[10px] ${active ? '' : meta.ic}"></i>
             </span>
             <span class="truncate">${esc(t.label)}</span>
             <span class="font-mono font-extrabold ${active ? '' : (count > 0 ? 'text-danger' : 'text-ink3')}">${count}</span>
@@ -2619,6 +2679,12 @@ PORTAL_HTML = """
     function archiveNote(rep) {
       const a = rep.archive || {};
       const base = `${rep.summary.total_fleet} vehicles`;
+      if (LIVE_ONLY) {
+        const read = liveStatus && liveStatus.updated_at ? liveStatus.updated_at : rep.generated_at;
+        return liveStatus && liveStatus.state === 'error'
+          ? `${base} · ${liveStatus.error} Last read ${stamp(read, false)} PKT`
+          : `${base} · live, read ${stamp(read, false)} PKT`;
+      }
       if (a.source !== 'archive') return `${base} · calculated ${stamp(rep.generated_at, false)} PKT`;
       const stale = (a.stale_days || []).length;
       if (stale) return `${base} · ${stale} day(s) still on the previous limits, recalculating`;
@@ -2700,9 +2766,17 @@ PORTAL_HTML = """
       }
     }
 
+    // The table is part of the page: after a page change or a view switch, scroll its top back into view
+    // when it has gone above the window (the navbar stays on top, see .panel's scroll-margin-top)
+    function revealPanel() {
+      const panel = document.querySelector('.panel');
+      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: 'start' });
+    }
+
     function changePaginationPage(newPage) {
       currentPage = Math.max(1, newPage);
       renderTable();
+      revealPanel();
     }
 
     function renderPagination(page, totalPages) {
@@ -2751,7 +2825,7 @@ PORTAL_HTML = """
 
     function changeLimit() {
       const sel = document.getElementById('limit-select');
-      limitMode = sel ? sel.value : 'fit';
+      limitMode = sel ? sel.value : '25';
       currentPage = 1;
       renderTable();
     }
@@ -2766,7 +2840,19 @@ PORTAL_HTML = """
     // fleet_violations.py). Fatigue Driving fires at the END of the continuous drive run, so the run's
     // start is derived from it; a Wialon notification alert is a single instant.
     const TELEMETRY_PAD_SEC = 300;
+    // Seatbelt On - Ignition Off (seatbelt_check.py): read 3h back so the server can find the last
+    // ignition-on reading and start the stream there, and show 1h30 after the alert (the hour checked,
+    // plus one parked heartbeat). Once loaded, the stream's real start replaces the 3h guess.
+    const SEATBELT_OFF = 'SEAT_BELT_IGNITION_OFF';
+    const SB_LOOKBACK_SEC = 3 * 3600, SB_SHOW_AFTER_SEC = 90 * 60;
+    const seatbeltStreamFrom = {};    // review key -> where the server started the stream
+    let seatbeltCheck = null;         // the hour's result for the stream on screen, with its key
     function telemetryWindow(v) {
+      const t = Math.round(v.time_unix);
+      if (v.type === SEATBELT_OFF) {
+        return { from: seatbeltStreamFrom[reviewKey(v)] || t - SB_LOOKBACK_SEC, readFrom: t - SB_LOOKBACK_SEC,
+                 to: t + SB_SHOW_AFTER_SEC, run: 0, seatbelt: true };
+      }
       const run = (v.type === 'FATIGUE_DRIVING' && v.continuous_drive_minutes)
         ? Math.round(v.continuous_drive_minutes * 60) : 0;
       return { from: Math.round(v.time_unix) - run - TELEMETRY_PAD_SEC,
@@ -2792,6 +2878,7 @@ PORTAL_HTML = """
       if (title) title.innerHTML = `<span>Vehicle Inspection:</span> <span class="font-mono text-accent-deep font-bold">${esc(vehicleName)}</span>`;
       document.getElementById('view-primary').classList.add('hidden');
       document.getElementById('view-detail').classList.remove('hidden');
+      revealPanel();
       setDetailSubView('violations');
       renderTypeCards();
       renderVehicleViolations();
@@ -2805,6 +2892,7 @@ PORTAL_HTML = """
       selectedViolation = null;
       document.getElementById('view-detail').classList.add('hidden');
       document.getElementById('view-primary').classList.remove('hidden');
+      revealPanel();
       if ((detailType || 'ALL') !== currentStatus) {
         currentStatus = detailType || 'ALL';
         const sel = document.getElementById('status-filter');
@@ -2825,7 +2913,7 @@ PORTAL_HTML = """
       const meta = v.verdict === 'GENUINE' ? ['Genuine', 'bg-ok-soft text-ok-deep border-ok']
                  : v.verdict === 'FALSE'   ? ['False', 'bg-danger-soft text-danger border-danger']
                  : ['Pending', 'bg-rail text-ink3 border-edge2'];
-      return `<span class="inline-flex px-2 py-0.5 rounded-full text-[0.6875rem] font-bold border ${meta[1]}"
+      return `<span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold border ${meta[1]}"
         data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">${meta[0]}</span>`;
     }
 
@@ -3005,7 +3093,7 @@ PORTAL_HTML = """
         fact('Location', esc(v.location || v.address || 'Unknown')),
         fact('Coordinates', at
           ? `<span class="font-mono">${at[0].toFixed(5)}, ${at[1].toFixed(5)}</span>
-             <a href="${gmaps}" target="_blank" rel="noopener" class="ml-2 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[0.625rem]"></i></a>`
+             <a href="${gmaps}" target="_blank" rel="noopener" class="ml-2 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i></a>`
           : '<span class="text-ink3">Not recorded</span>'),
         v.details ? fact('Details', `<span class="text-ink2 text-xs">${esc(detailsText(v))}</span>`) : '',
       ].join('');
@@ -3094,8 +3182,19 @@ PORTAL_HTML = """
         ? typeBadge(v.type, 1) +
           windowChip('fa-bolt', `at ${v.time.slice(11)}`, 'When the alert was raised') +
           (w.run ? windowChip('fa-hourglass-half', `${driveHours(v.continuous_drive_minutes)} drive run`, 'The continuous drive the alert was raised on') : '') +
+          seatbeltCheckChip(v) +
           windowChip('fa-clock', `${pktClock(w.from)} → ${pktClock(w.to)} PKT`, 'The telemetry shown in the stream')
         : windowChip('fa-satellite-dish', 'Live telemetry: the last 24 hours');
+    }
+
+    // What the hour after a Seatbelt On - Ignition Off alert shows: green when the ignition stayed off with
+    // the belt fastened, otherwise the reason it is left for a person
+    function seatbeltCheckChip(v) {
+      const c = seatbeltCheck;
+      if (!c || c.key !== reviewKey(v)) return '';
+      const ok = c.verdict === 'GENUINE';
+      return `<span class="window-chip ${ok ? 'text-ok-deep' : 'text-warn-deep'}" data-tip="${esc(c.reason)} Checked ${pktClock(c.hour_from)} to ${pktClock(c.hour_to)} PKT.">
+        <i class="fa-solid ${ok ? 'fa-circle-check' : 'fa-circle-question'}"></i>${ok ? '1h ignition off, belt on' : esc(c.reason)}</span>`;
     }
 
     // The stream covers the span the selected violation fired on; with no violation to scope it to
@@ -3114,17 +3213,25 @@ PORTAL_HTML = """
       if (tBody) tBody.innerHTML = LOADER_ROW(HAS_SEATBELT ? 7 : 6, `Reading ${span} of telemetry from Wialon...`);
       try {
         let url = `/api/vehicle-report?vehicleId=${encodeURIComponent(selectedVehicleId)}&vehicleName=${encodeURIComponent(selectedVehicleName)}&bypass_cache=${forceRefresh ? 1 : 0}`;
-        if (w) url += `&from=${w.from}&to=${w.to}`;
+        if (w) url += `&from=${w.readFrom || w.from}&to=${w.to}`;
+        if (w && w.seatbelt) url += `&type=${SEATBELT_OFF}&at=${Math.round(v.time_unix)}`;
         const res = await fetch(url);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not load telemetry');
+        if (key !== timelineKey()) return;        // another violation was picked while this one loaded
         timelineRows = data.timeline || [];      // as the engine returns them: newest first
-        timelineLoadedFor = key;
+        seatbeltCheck = null;
+        if (w && w.seatbelt) {
+          seatbeltStreamFrom[reviewKey(v)] = (data.date_range || {}).from_epoch;
+          seatbeltCheck = data.seatbelt_check ? Object.assign({ key: reviewKey(v) }, data.seatbelt_check) : null;
+          setTimelineLabels();
+        }
+        timelineLoadedFor = timelineKey();
         document.getElementById('detail-packets-count').innerText = timelineRows.length;
         renderTimeline();
       } catch (e) {
         timelineRows = [];
-        if (tBody) tBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 7 : 6}" class="px-5 py-8 text-center text-danger">${esc(e.message)}</td></tr>`;
+        if (tBody) tBody.innerHTML = `<tr><td colspan="${5 + (HAS_SEATBELT ? 1 : 0) + (HAS_FATIGUE ? 1 : 0)}" class="px-5 py-8 text-center text-danger">${esc(e.message)}</td></tr>`;
       } finally {
         if (refIcon) refIcon.classList.remove('fa-spin');
       }
@@ -3173,11 +3280,11 @@ PORTAL_HTML = """
         document.getElementById('btn-timeline-order-label').innerText =
           timelineOrder === 'asc' ? 'Oldest first' : 'Newest first';
         document.getElementById('btn-timeline-order-icon').className =
-          `fa-solid ${timelineOrder === 'asc' ? 'fa-arrow-down-short-wide' : 'fa-arrow-up-short-wide'} text-[0.625rem]`;
+          `fa-solid ${timelineOrder === 'asc' ? 'fa-arrow-down-short-wide' : 'fa-arrow-up-short-wide'} text-[10px]`;
       }
       if (!tBody) return;
       if (!timelineRows.length) {
-        tBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 7 : 6}" class="px-5 py-8 text-center text-ink2 font-sans">No telemetry messages in ${esc(span)}.</td></tr>`;
+        tBody.innerHTML = `<tr><td colspan="${5 + (HAS_SEATBELT ? 1 : 0) + (HAS_FATIGUE ? 1 : 0)}" class="px-5 py-8 text-center text-ink2 font-sans">No telemetry messages in ${esc(span)}.</td></tr>`;
         return;
       }
 
@@ -3201,28 +3308,34 @@ PORTAL_HTML = """
              || (row.status.includes('BREACH') || row.status.includes('EXCEEDED') ? typeLabel('FATIGUE_DRIVING') : 'Violation'));
         const spd = row.speed || 0;
         const ign = row.ignition || 'OFF';
+        // a Seatbelt On - Ignition Off stream: readings past the checked hour are context
+        const afterHour = w && w.seatbelt && !mark && row.time_unix > Math.round(v.time_unix) + 3600;
         const outside = w && !mark && (runFrom !== null
           ? (row.time_unix < runFrom || row.time_unix > v.time_unix)
-          : false);
+          : afterHour);
         const driving = (row.state || '').startsWith('WORK');
+        const rowTip = mark ? `The message this ${esc(typeLabel(v.type))} alert was raised at`
+          : row.blip ? 'A short ignition-on blip with no movement: counted as a tracker error, not as the ignition coming on'
+          : afterHour ? 'After the hour that was checked'
+          : (outside ? 'Context either side of the drive run, not part of it' : '');
         return `
           <tr class="transition ${mark ? 'row-mark' : 'hover:bg-hover'} ${outside ? 'opacity-50' : ''}"
-            ${mark ? `data-tip="The message this ${esc(typeLabel(v.type))} alert was raised at"`
-                   : (outside ? 'data-tip="Context either side of the drive run, not part of it"' : '')}>
+            ${rowTip ? `data-tip="${rowTip}"` : ''}>
             <td class="px-3 py-2.5 text-center text-ink font-mono text-sm">${esc(row.time)}</td>
             <td class="px-2 py-1.5 text-center">
               <div class="flex items-center justify-center gap-1 font-mono text-xs">
                 <span class="px-1.5 py-0.5 rounded font-bold ${spd > 0 ? 'bg-warn-soft text-warn-deep border border-warn/40' : 'bg-rail text-ink3 border border-edge'}">${spd} km/h</span>
                 <span class="px-1.5 py-0.5 rounded font-bold ${ign === 'ON' ? 'bg-ok-soft text-ok-deep border border-ok/40' : 'bg-rail text-ink3 border border-edge'}">${ign === 'ON' ? 'IGN ON' : 'IGN OFF'}</span>
+                ${row.blip ? '<span class="px-1.5 py-0.5 rounded font-bold bg-rail text-ink3 border border-dashed border-edge">BLIP</span>' : ''}
               </div>
             </td>
             ${HAS_SEATBELT ? `<td class="px-2 py-1.5 text-center">${seatbeltChip(row.seatbelt)}</td>` : ''}
-            <td class="px-2 py-1.5 text-center font-mono font-bold text-ink"
-              data-tip="${driving ? 'Driven this long without a 00:05 reset stop' : 'This stop has lasted this long; 00:05 clears the drive timer'}">${esc(row.dwell_rest)}</td>
+            ${HAS_FATIGUE ? `<td class="px-2 py-1.5 text-center font-mono font-bold text-ink"
+              data-tip="${driving ? 'Driven this long without a 00:05 reset stop' : 'This stop has lasted this long; 00:05 clears the drive timer'}">${esc(row.dwell_rest)}</td>` : ''}
             <td class="px-2 py-1.5 text-center text-xs font-semibold text-ink2">${esc(row.state)}</td>
             <td class="px-3 py-1.5 text-ink font-medium text-xs truncate text-center" data-tip="${esc(row.location)}">${esc(row.location)}</td>
             <td class="px-2 py-1.5 text-center text-xs">
-              <span class="inline-block max-w-full px-2 py-0.5 rounded text-[0.625rem] font-bold leading-tight ${isVio ? 'bg-danger text-ice border border-danger' : 'bg-rail text-ink2 border border-edge'}"
+              <span class="inline-block max-w-full px-2 py-0.5 rounded text-[10px] font-bold leading-tight ${isVio ? 'bg-danger text-ice border border-danger' : 'bg-rail text-ink2 border border-edge'}"
                 ${isVio ? `data-tip="${esc(vioName)}"` : ''}>${isVio ? esc(vioName) : 'Normal'}</span>
             </td>
           </tr>`;
@@ -3261,6 +3374,7 @@ PORTAL_HTML = """
     }
 
     async function loadLafargeConfig() {
+      if (!HAS_FATIGUE) return;
       try {
         const cfg = await fetch('/api/config').then(r => r.json());
         document.getElementById('cfg-max-drive-day').value = cfg.max_continuous_drive_day || "02:30";
@@ -3289,7 +3403,7 @@ PORTAL_HTML = """
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.message || 'Failed to save configuration.');
         toggleConfigDrawer(false);
-        showToast('Configuration saved', 'Rebuilding the report with the new limits.');
+        showToast('Configuration saved', 'Rebuilding the report with the new limits.', 'success');
         loadReport();
       } catch (err) {
         showToast('Error', err.message, 'critical');
@@ -3299,21 +3413,29 @@ PORTAL_HTML = """
     window.addEventListener('DOMContentLoaded', () => {
       setupTooltips();
       if (!HAS_SEATBELT) document.querySelectorAll('.sb-col').forEach(el => el.remove());
+      if (!HAS_FATIGUE) document.querySelectorAll('.ft-col, .ft-config').forEach(el => el.remove());
       Review.bind();
       const params = new URLSearchParams(window.location.search);
       const askedPreset = (params.get('preset') || '').toUpperCase();
-      currentPreset = periodLabel(askedPreset) ? askedPreset : '1D';
-      rangePicker = RangePicker.create(document.getElementById('range-picker'), {
-        tone: 'light',
-        onChange: range => loadReport(RangePicker.keyOf(range)),
-      });
+      currentPreset = LIVE_ONLY ? 'LIVE' : (periodLabel(askedPreset) ? askedPreset : '1D');
+      if (LIVE_ONLY) {
+        ['period-buttons', 'range-picker'].forEach(id => document.getElementById(id).remove());
+        document.getElementById('violations-heading').innerText = 'Violations (Today)';
+        setInterval(checkLive, LIVE_CHECK_MS);
+        document.addEventListener('visibilitychange', checkLive);
+      } else {
+        rangePicker = RangePicker.create(document.getElementById('range-picker'), {
+          tone: 'light',
+          onChange: range => loadReport(RangePicker.keyOf(range)),
+        });
+      }
       // a link in from the dashboard; held until showReport() has the period it refers to
       if (params.get('review')) {
         pendingDeepLink = { plate: params.get('review'), focus: params.get('focus') || null };
         history.replaceState(null, '', `/?preset=${currentPreset}`);
       }
       setPeriodButtons();
-      loadReport(currentPreset);
+      loadReport(currentPreset).then(() => { if (LIVE_ONLY) checkLive(); });
 
       let resizeTimer = null;
       window.addEventListener('resize', () => {
@@ -3517,8 +3639,8 @@ def tcs_summary():
 
 
 def _tcs_summary_rows(day):
-    """Stored summary for one day, with each vehicle's vendor / type / city taken from
-    FleetView's own vehicle details (latest snapshot). None when the day is not stored."""
+    """Stored summary for one day, with each vehicle's vendor / type / city taken from TCS's vehicle
+    master list, else FleetView's own vehicle details (latest snapshot). None when the day is not stored."""
     snap = fleetview_store.get_summary(day)
     if snap is None:
         return None
@@ -3526,9 +3648,80 @@ def _tcs_summary_rows(day):
     out = []
     for r in snap["rows"]:
         d = fv.get(str(r.get("id"))) or {}
-        out.append({**r, **{k: d.get(k, "") for k in ("vendor", "vehicle_type", "city")}})
+        # read the master here too, so days stored before it existed still show the details
+        fixed = fleetview_client.vehicle_details(r.get("name"))
+        out.append({**r, **{k: fixed[k] or d.get(k, "") for k in ("vendor", "vehicle_type", "city")}})
+        if out[-1].get("status") == "Unit Missed":   # days stored before the rename
+            out[-1]["status"] = "Not Reporting"
     out.sort(key=lambda r: str(r["name"]).lower())
     return {"day": snap["day"], "built_at": snap["built_at"], "rows": out}
+
+
+_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _tcs_summary_window():
+    """(from, to) from ?from=&to= (a range) or ?day= (one day); None when malformed."""
+    day = request.args.get("day", "").strip()
+    f = request.args.get("from", "").strip() or day
+    t = request.args.get("to", "").strip() or f
+    if not (_DAY_RE.fullmatch(f) and _DAY_RE.fullmatch(t)):
+        return None
+    return (f, t) if f <= t else (t, f)
+
+
+def _tcs_summary_range(f, t):
+    """Per-vehicle figures over the stored days from f to t (inclusive). One day is that day's rows as
+    stored; several days are summed per vehicle: KMs, travelling time, excess idle and packets add up,
+    max speed is the highest, ODO start is the first day's and ODO end the last day's, and a vehicle is
+    Reporting when it reported on any of the days. Days not stored in the range are skipped (the
+    calendar never offers a range across a gap). None when no day in the range is stored."""
+    days = [d for d in fleetview_store.summary_days() if f <= d <= t]
+    if f == t or len(days) <= 1:
+        data = _tcs_summary_rows(days[0] if days else f)
+        if data is not None:
+            data.update({"from": data["day"], "to": data["day"], "days": [data["day"]]})
+            for r in data["rows"]:
+                r["days_reporting"] = 1 if r.get("status") == "Reporting" else 0
+        return data
+    per_day = [x for x in (_tcs_summary_rows(d) for d in days) if x is not None]
+    if not per_day:
+        return None
+    agg = {}
+    for x in per_day:                                   # oldest day first
+        for r in x["rows"]:
+            k = str(r.get("id"))
+            a = agg.get(k)
+            rep = r.get("status") == "Reporting"
+            if a is None:
+                a = agg[k] = {**r, "km": 0.0, "travel_min": 0, "idle_min": 0, "packets": 0, "max_speed": 0,
+                              "odo_start": None, "odo_end": None, "first_packet": None, "last_packet": None,
+                              "days_reporting": 0, "error": None}
+            a.update({kk: r.get(kk) or a.get(kk) for kk in ("name", "vendor", "vehicle_type", "city")})
+            a["km"] += r.get("km") or 0
+            a["travel_min"] += r.get("travel_min") or 0
+            a["idle_min"] += r.get("idle_min") or 0
+            a["packets"] += r.get("packets") or 0
+            a["max_speed"] = max(a["max_speed"], r.get("max_speed") or 0)
+            if a["odo_start"] is None and r.get("odo_start") is not None:
+                a["odo_start"] = r["odo_start"]
+            if r.get("odo_end") is not None:
+                a["odo_end"] = r["odo_end"]
+            if rep:
+                a["days_reporting"] += 1
+                if a["first_packet"] is None:
+                    a["first_packet"] = f"{x['day']} {r.get('first_packet') or ''}".strip()
+                a["last_packet"] = f"{x['day']} {r.get('last_packet') or ''}".strip()
+            if r.get("error"):
+                a["error"] = f"{x['day']}: {r['error']}"
+    rows = list(agg.values())
+    for r in rows:
+        r["km"] = round(r["km"], 2)
+        r["status"] = "Reporting" if r["days_reporting"] else "Not Reporting"
+    rows.sort(key=lambda r: str(r["name"]).lower())
+    got = [x["day"] for x in per_day]
+    return {"day": got[-1], "from": got[0], "to": got[-1], "days": got,
+            "built_at": max(x["built_at"] or "" for x in per_day), "rows": rows}
 
 
 @app.route("/api/tcs/summary/days")
@@ -3543,12 +3736,12 @@ def api_tcs_summary_days():
 
 @app.route("/api/tcs/summary")
 def api_tcs_summary():
-    day = request.args.get("day", "").strip()
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-        return jsonify({"error": "day=YYYY-MM-DD required"}), 400
-    data = _tcs_summary_rows(day)
+    w = _tcs_summary_window()
+    if w is None:
+        return jsonify({"error": "from=YYYY-MM-DD&to=YYYY-MM-DD (or day=YYYY-MM-DD) required"}), 400
+    data = _tcs_summary_range(*w)
     if data is None:
-        return jsonify({"error": f"No summary stored for {day}"}), 404
+        return jsonify({"error": f"No summary stored for {w[0]} to {w[1]}" if w[0] != w[1] else f"No summary stored for {w[0]}"}), 404
     return jsonify(data)
 
 
@@ -3576,10 +3769,11 @@ TCS_SUMMARY_COLUMNS = [
 @app.route("/api/tcs/summary/export-xlsx")
 def api_tcs_summary_export():
     from openpyxl import Workbook
-    day = request.args.get("day", "").strip()
-    data = _tcs_summary_rows(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
+    w = _tcs_summary_window()
+    data = _tcs_summary_range(*w) if w else None
     if data is None:
-        return jsonify({"error": f"No summary stored for {day or '(no day)'}"}), 404
+        return jsonify({"error": f"No summary stored for {'(no day)' if not w else w[0] if w[0] == w[1] else w[0] + ' to ' + w[1]}"}), 404
+    day = data["from"] if data["from"] == data["to"] else f"{data['from']}_to_{data['to']}"
     rows = [[r["vendor"] or "-", r["name"], r["vehicle_type"] or "-", r["city"] or "-",
              r["odo_start"] if r["odo_start"] is not None else "-",
              r["odo_end"] if r["odo_end"] is not None else "-",
@@ -3603,6 +3797,67 @@ def api_tcs_summary_export():
 # as well, so a second process would serve cold. Waitress is threaded, not forking, which suits this.
 #
 # Werkzeug's reloader imports this module in the parent as well; only the serving child runs the job.
+# --------------------------------------------------------------------------- FFC Fleet Safety (/fleet-safety)
+# A Flask app of its own (ffc/), mounted here so it runs in this process and this one service. Requests
+# under /fleet-safety go to it and never reach this app; it signs in with this portal's accounts (client
+# "ffc") and keeps its data in Supabase's ffc schema. Without SUPABASE_DB_URL it is left off, like a
+# Wialon portal without its token, and /fleet-safety answers 503 (below).
+FFC_APP = None
+if ffc.db.configured():
+    try:
+        FFC_APP = ffc.create_app(start_jobs=False)   # its archive and mail threads start with the others
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {ffc.URL_PREFIX: FFC_APP})
+    except Exception as e:  # noqa: BLE001 - the Wialon portals still serve when FFC cannot start
+        print(f"[FFC] not started: {e}")
+else:
+    print("[FFC] SUPABASE_DB_URL is not set in .env: the FFC Fleet Safety portal is unavailable.")
+
+
+# --------------------------------------------------------------------------- TCS Trip Report (/tcs/trips)
+# The standalone TCS fence-based trip report (tcs_trips/), mounted like FFC: its own Flask app and SQLite
+# (wialon_output/tcs/tcs_trips.db), behind this portal's sign-in for "tcs" accounts. Its positions come
+# from FleetView through fleetview_client; the Daily Summary's nightly run hands it yesterday's packets.
+TCS_TRIPS_APP = None
+try:
+    TCS_TRIPS_APP = tcs_trips.create_app(start_jobs=False)   # its feed starts with the other jobs
+    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {tcs_trips.URL_PREFIX: TCS_TRIPS_APP})
+except Exception as e:  # noqa: BLE001 - the rest of the portal still serves when it cannot start
+    print(f"[TCS trips] not started: {e}")
+
+
+# --------------------------------------------------------------------------- AGTL Tractor Telemetry (/agtl)
+# The AGTL tractor dashboard (agtl/), mounted like FFC: its own Flask app and SQLite (agtl/telemetry.db),
+# behind this portal's sign-in for "agtl" accounts. Its live data comes from the tpl_AGTL Wialon account
+# through a background poller (agtl/wialon_poller.py); without AGTL_WIALON_TOKEN the poller stays off.
+AGTL_APP = None
+try:
+    AGTL_APP = agtl.create_app(start_jobs=False)   # its poller starts with the other background jobs
+    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {agtl.URL_PREFIX: AGTL_APP})
+except Exception as e:  # noqa: BLE001 - the rest of the portal still serves when it cannot start
+    print(f"[AGTL] not started: {e}")
+
+
+@app.route(agtl.URL_PREFIX, defaults={"rest": ""})
+@app.route(agtl.URL_PREFIX + "/<path:rest>")
+def agtl_unavailable(rest):
+    """Reached only when AGTL is not mounted: its own app answers these paths otherwise."""
+    abort(503, "The AGTL Tractor Telemetry portal could not start: see the server log.")
+
+
+@app.route(tcs_trips.URL_PREFIX, defaults={"rest": ""})
+@app.route(tcs_trips.URL_PREFIX + "/<path:rest>")
+def tcs_trips_unavailable(rest):
+    """Reached only when the trip report is not mounted: its own app answers these paths otherwise."""
+    abort(503, "The TCS Trip Report could not start: see the server log.")
+
+
+@app.route(ffc.URL_PREFIX, defaults={"rest": ""})
+@app.route(ffc.URL_PREFIX + "/<path:rest>")
+def ffc_unavailable(rest):
+    """Reached only when FFC is not mounted: FFC's own app answers these paths otherwise."""
+    abort(503, "The FFC Fleet Safety portal is not running: set SUPABASE_DB_URL in .env and restart.")
+
+
 _RELOADER_PARENT = __name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
 if not _RELOADER_PARENT:
     start_background_jobs()

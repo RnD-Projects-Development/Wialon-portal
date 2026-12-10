@@ -50,14 +50,14 @@ STYLES = """
        row runs edge to edge and its marker bar sits in that padding instead of over the first cell */
     .review-head { height: 2.6rem; padding: 0 1.25rem; }
     /* one fixed height, because the virtual list maps scroll position to a row index */
-    .rvrow { position: relative; height: var(--rvrow-h); padding: 0 1.25rem; font-size: 0.8125rem;
+    .rvrow { position: relative; height: var(--rvrow-h); padding: 0 1.25rem; font-size: 13px;
              border-top: 1px solid var(--edge); transition: background-color 120ms ease; }
     .rvrow:first-child { border-top: none; }
     .rvrow:hover { background: var(--hover); }
     /* the violation arrived at from a chart: a blush band fading out to the right, a rust bar on the
        left edge, and its time picked out in rust so the eye lands on it first */
     .rvrow-focus { background: linear-gradient(90deg, var(--brand-soft) 0%, color-mix(in srgb, var(--brand-soft) 40%, var(--card)) 100%);
-                   border-top-color: rgba(143, 59, 59, 0.25); box-shadow: inset 0 -1px 0 rgba(143, 59, 59, 0.25); }
+                   border-top-color: rgba(var(--brand-rgb), 0.22); box-shadow: inset 0 -1px 0 rgba(var(--brand-rgb), 0.22); }
     .rvrow-focus:hover { background: var(--brand-soft); }
     .rvrow-focus::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 0.25rem; background: var(--brand); }
     .rvrow-focus .cell:first-child { color: var(--brand-deep); font-weight: 700; }
@@ -80,22 +80,22 @@ STYLES = """
     .rvrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     /* the row whose history is open: stronger than hover, and it stays while the list scrolls */
     .rvrow-selected, .rvrow-selected:hover { background: var(--accent-soft);
-      box-shadow: inset 0 1px 0 rgba(151, 46, 46, 0.18), inset 0 -1px 0 rgba(151, 46, 46, 0.18); }
+      box-shadow: inset 0 1px 0 rgba(var(--brand-rgb), 0.16), inset 0 -1px 0 rgba(var(--brand-rgb), 0.16); }
     .rvrow-selected::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 0.25rem; background: var(--accent); }
     .rvrow-selected .cell:first-child { color: var(--accent-deep); font-weight: 700; }
-    .tel-table { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
-    .tel-table th { position: sticky; top: 0; z-index: 1; background: var(--rail); color: var(--ink); font-size: 0.625rem;
+    .tel-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .tel-table th { position: sticky; top: 0; z-index: 1; background: var(--rail); color: var(--ink); font-size: 10px;
                     text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; padding: 0.55rem 0.5rem; text-align: center; }
     .tel-table td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--edge); text-align: center; white-space: nowrap; }
     .tel-table td.tel-loc { white-space: normal; text-align: left; min-width: 10rem; color: var(--ink2); }
-    .tel-table tr.tel-mark td { background: var(--accent-soft); border-top-color: rgba(151, 46, 46, 0.3); }
+    .tel-table tr.tel-mark td { background: var(--accent-soft); border-top-color: rgba(var(--brand-rgb), 0.28); }
     .tel-table tr.tel-mark td:first-child { box-shadow: inset 0.25rem 0 0 var(--accent); color: var(--accent-deep); font-weight: 700; }
     .tel-table tbody tr { cursor: pointer; }
     .tel-table tbody tr:hover td { background: var(--hover, var(--rail)); }
     .tel-table tr.tel-map-on td, .tel-table tr.tel-map-on:hover td { background: var(--brand-soft);
       box-shadow: inset 0 1px 0 var(--brand), inset 0 -1px 0 var(--brand); }
     .tel-loc-btn { display: inline-flex; align-items: flex-start; gap: 0.35rem; text-align: left; color: inherit; }
-    .tel-loc-btn i { color: var(--accent-deep); font-size: 0.625rem; margin-top: 0.2rem; }
+    .tel-loc-btn i { color: var(--accent-deep); font-size: 10px; margin-top: 0.2rem; }
     .tel-loc-btn:hover { color: var(--accent-deep); text-decoration: underline; }
 
     /* Map drawer: slides over the right of the telemetry history, so the readings stay clickable beside it */
@@ -107,7 +107,7 @@ STYLES = """
     .review-map.open { transform: none; visibility: visible; transition: transform 250ms ease; }
     .review-map-canvas { position: relative; z-index: 0; flex: 1 1 auto; min-height: 12rem; background: var(--rail); }
     /* the violation's pin, shared with the portal's inspection map drawer */
-    .vmap-pin { color: var(--brand); font-size: 1.9rem; line-height: 1; text-align: center;
+    .vmap-pin { color: var(--brand); font-size: 30.4px; line-height: 1; text-align: center;
                 filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
     @media (max-width: 900px) { .review-map { width: 100%; } }
     /* too narrow to sit side by side: the history takes the whole area, and its close button returns */
@@ -166,7 +166,7 @@ MARKUP = """
 
       <div id="review-body" class="review-body">
         <div class="review-list">
-          <div class="review-head text-[0.6875rem] uppercase tracking-wider font-bold text-ink bg-head flex-shrink-0">
+          <div class="review-head text-[11px] uppercase tracking-wider font-bold text-ink bg-head flex-shrink-0">
             <span>Time (PKT)</span><span>Violation</span><span>Vehicle</span><span class="sb">Seatbelt</span><span class="drv">Driver</span><span class="reg">Region</span><span class="loc">Location</span><span class="text-center">Review</span>
           </div>
 
@@ -186,7 +186,7 @@ MARKUP = """
           <div class="px-4 py-2.5 bg-head flex items-center justify-between gap-3 flex-shrink-0">
             <div class="min-w-0">
               <h3 class="text-sm font-bold text-ink leading-tight">Telemetry History</h3>
-              <p id="review-tel-sub" class="text-[0.6875rem] text-ink2 font-mono truncate">-</p>
+              <p id="review-tel-sub" class="text-[11px] text-ink2 font-mono truncate">-</p>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
               <button onclick="Review.openMap(Review.telMarkIndex)" title="Show this history's track on a map, at the alert's reading" class="h-8 px-2.5 rounded-lg bg-card hover:bg-rail text-ink2 hover:text-ink border border-edge flex items-center gap-1.5 text-xs font-bold transition">
@@ -205,7 +205,7 @@ MARKUP = """
             <div class="px-3 py-2 bg-head flex items-center justify-between gap-2 flex-shrink-0">
               <div class="min-w-0">
                 <h4 class="text-xs font-bold text-ink leading-tight">Reading on the map</h4>
-                <p id="review-map-sub" class="text-[0.6875rem] text-ink2 font-mono truncate">-</p>
+                <p id="review-map-sub" class="text-[11px] text-ink2 font-mono truncate">-</p>
               </div>
               <button onclick="Review.closeMap()" title="Close map (Esc)" class="w-7 h-7 rounded-lg bg-card hover:bg-rail text-ink2 hover:text-ink border border-edge flex items-center justify-center transition flex-shrink-0">
                 <i class="fa-solid fa-xmark text-xs"></i>
@@ -240,6 +240,11 @@ SCRIPT = """
   // Whether this fleet's vehicles carry a seat belt sensor (tenants.Tenant.seatbelt_sensor). Pages for a
   // fleet without one are served with this false, and every Seatbelt column is left out.
   const HAS_SEATBELT = true;
+  // Whether this fleet has Fatigue Driving; without it the drive timer and the limits it uses are left out.
+  const HAS_FATIGUE = true;
+  // Served true for a tenant showing today's Wialon events as they arrive (tenants.Tenant.live_only).
+  const LIVE_ONLY = false;
+  const LIVE_CHECK_MS = 30000;
   // A seat belt reading as a chip: "Connected" | "Disconnected" | "No sensor", or none (no reading)
   function seatbeltChip(state) {
     const cls = state === 'Connected' ? 'bg-ok-soft text-ok-deep border-ok/40'
@@ -248,7 +253,7 @@ SCRIPT = """
     const text = state || '-';
     const tip = state === 'Connected' ? 'Seat belt connected' : state === 'Disconnected' ? 'Seat belt disconnected'
       : state === 'No sensor' ? 'This vehicle has no seat belt sensor in Wialon' : 'No seat belt reading at this time';
-    return `<span class="inline-block px-1.5 py-0.5 rounded border font-mono text-[0.6875rem] font-bold whitespace-nowrap ${cls}" data-tip="${tip}">${text}</span>`;
+    return `<span class="inline-block px-1.5 py-0.5 rounded border font-mono text-[11px] font-bold whitespace-nowrap ${cls}" data-tip="${tip}">${text}</span>`;
   }
 
   const Review = {
@@ -362,7 +367,7 @@ SCRIPT = """
       const button = (verdict, label, onCls) => {
         const on = v.verdict === verdict;
         return `<button onclick="event.stopPropagation(); Review.setVerdict('${key}', '${verdict}')" onkeydown="event.stopPropagation()" data-tip="${on ? 'Click again to clear' : 'Mark as ' + label}"
-          class="px-2 py-1 rounded-md text-[0.6875rem] font-bold border transition ${on ? onCls : 'bg-rail text-ink3 border-edge hover:text-ink hover:border-accent'}">${label}</button>`;
+          class="px-2 py-1 rounded-md text-[11px] font-bold border transition ${on ? onCls : 'bg-rail text-ink3 border-edge hover:text-ink hover:border-accent'}">${label}</button>`;
       };
       return `<div class="flex items-center justify-center gap-1">
         ${button('GENUINE', 'Genuine', 'bg-ok text-ice-lt border-ok')}
@@ -445,11 +450,15 @@ SCRIPT = """
     TEL_PAD_SEC: 300,   // read this much either side of the alert, as the portal's Inspect view does
 
     // The span the alert was raised on: Fatigue Driving's whole drive run, else the trigger instant
+    // Seatbelt On - Ignition Off reads 3h back so the server can start the history at the last
+    // ignition-on reading, and runs 1h30 past the alert: the hour checked plus one parked heartbeat
     telWindow(v) {
-      const run = (v.type === 'FATIGUE_DRIVING' && v.continuous_drive_minutes) ? Math.round(v.continuous_drive_minutes * 60) : 0;
       const t = Math.round(v.time_unix);
+      if (v.type === 'SEAT_BELT_IGNITION_OFF') return { from: t - 3 * 3600, to: t + 90 * 60, seatbelt: true };
+      const run = (v.type === 'FATIGUE_DRIVING' && v.continuous_drive_minutes) ? Math.round(v.continuous_drive_minutes * 60) : 0;
       return { from: t - run - this.TEL_PAD_SEC, to: t + this.TEL_PAD_SEC };
     },
+    telChecks: {},      // review key -> the server's seatbelt hour check, for Seatbelt On - Ignition Off
 
     select(key) {
       const v = this.all.find(x => this.key(x) === key);
@@ -522,10 +531,12 @@ SCRIPT = """
       this.telState('fa-spinner fa-spin text-ink3', 'Loading telemetry history', `Reading ${h.esc(v.vehicle)} from Wialon around ${h.esc(v.time)}`);
       const w = this.telWindow(v);
       try {
-        const url = `/api/vehicle-report?vehicleId=${encodeURIComponent(v.vehicle_id)}&vehicleName=${encodeURIComponent(v.vehicle)}&from=${w.from}&to=${w.to}`;
+        let url = `/api/vehicle-report?vehicleId=${encodeURIComponent(v.vehicle_id)}&vehicleName=${encodeURIComponent(v.vehicle)}&from=${w.from}&to=${w.to}`;
+        if (w.seatbelt) url += `&type=SEAT_BELT_IGNITION_OFF&at=${Math.round(v.time_unix)}`;
         const res = await fetch(url);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || data.detail || `The server answered ${res.status}`);
+        if (data.seatbelt_check) this.telChecks[key] = data.seatbelt_check;
         // oldest first, so the history reads forwards into the alert and out the other side
         const rows = (data.timeline || []).slice().sort((a, b) => a.time_unix - b.time_unix);
         this.telCache[key] = rows;
@@ -547,19 +558,30 @@ SCRIPT = """
       const mark = rows.reduce((best, r) => Math.abs(r.time_unix - v.time_unix) < Math.abs(best.time_unix - v.time_unix) ? r : best, rows[0]);
       this.telRows = rows;
       this.telMarkIndex = rows.indexOf(mark);
-      box.innerHTML = `
+      const check = this.telChecks[this.key(v)];
+      const hourEnd = check ? check.hour_to : null;
+      const ok = check && check.verdict === 'GENUINE';
+      box.innerHTML = (check ? `
+        <div class="px-4 py-2 text-xs font-semibold border-b border-edge ${ok ? 'bg-ok-soft text-ok-deep' : 'bg-warn-soft text-warn-deep'}">
+          <i class="fa-solid ${ok ? 'fa-circle-check' : 'fa-circle-question'} mr-1"></i>${h.esc(check.reason)}
+          <span class="font-mono font-normal opacity-80">(hour checked ${this.clock(check.hour_from)}–${this.clock(check.hour_to)} PKT)</span>
+        </div>` : '') + `
         <table class="tel-table">
           <thead><tr><th>Time (PKT)</th><th>Speed</th><th>Ignition</th>${HAS_SEATBELT ? '<th>Seatbelt</th>' : ''}
-            <th data-tip="Drive time without a reset stop, or how long the current stop has lasted">Drive / Stop</th>
+            ${HAS_FATIGUE ? '<th data-tip="Drive time without a reset stop, or how long the current stop has lasted">Drive / Stop</th>' : ''}
             <th>State</th><th>Location</th></tr></thead>
           <tbody>${rows.map((r, i) => {
             const isMark = r === mark, spd = r.speed || 0, on = r.ignition === 'ON';
-            return `<tr data-i="${i}" onclick="Review.openMap(${i})" class="${isMark ? 'tel-mark' : ''}" ${isMark ? `data-tip="The reading this ${h.esc(h.typeLabel(v.type))} was raised at. Click a reading to see it on the map."` : ''}>
+            const after = hourEnd != null && r.time_unix > hourEnd;
+            const tip = isMark ? `The reading this ${h.esc(h.typeLabel(v.type))} was raised at. Click a reading to see it on the map.`
+              : r.blip ? 'A short ignition-on blip with no movement: counted as a tracker error'
+              : after ? 'After the hour that was checked' : '';
+            return `<tr data-i="${i}" onclick="Review.openMap(${i})" class="${isMark ? 'tel-mark' : ''}" style="${after ? 'opacity:.5' : ''}" ${tip ? `data-tip="${tip}"` : ''}>
               <td class="font-mono text-ink">${h.esc(r.time)}</td>
               <td><span class="px-1.5 py-0.5 rounded font-mono font-bold ${spd > 0 ? 'bg-warn-soft text-warn-deep border border-warn/40' : 'bg-rail text-ink3 border border-edge'}">${spd} km/h</span></td>
-              <td><span class="px-1.5 py-0.5 rounded font-mono font-bold ${on ? 'bg-ok-soft text-ok-deep border border-ok/40' : 'bg-rail text-ink3 border border-edge'}">${on ? 'IGN ON' : 'IGN OFF'}</span></td>
+              <td><span class="px-1.5 py-0.5 rounded font-mono font-bold ${on ? 'bg-ok-soft text-ok-deep border border-ok/40' : 'bg-rail text-ink3 border border-edge'}">${on ? 'IGN ON' : 'IGN OFF'}</span>${r.blip ? ' <span class="px-1 py-0.5 rounded font-mono text-[10px] font-bold text-ink3 border border-dashed border-edge">BLIP</span>' : ''}</td>
               ${HAS_SEATBELT ? `<td>${seatbeltChip(r.seatbelt)}</td>` : ''}
-              <td class="font-mono font-bold text-ink">${h.esc(r.dwell_rest || '-')}</td>
+              ${HAS_FATIGUE ? `<td class="font-mono font-bold text-ink">${h.esc(r.dwell_rest || '-')}</td>` : ''}
               <td class="text-ink2 font-semibold">${h.esc(r.state || '-')}</td>
               <td class="tel-loc" data-tip="${this.coords(r) ? `${r.lat}, ${r.lon} · click to show on the map` : 'No GPS position in this reading'}">
                 <button type="button" class="tel-loc-btn"><i class="fa-solid ${this.coords(r) ? 'fa-map-location-dot' : 'fa-location-crosshairs'}"></i><span>${h.esc(r.location || '-')}</span></button>
@@ -615,7 +637,7 @@ SCRIPT = """
       }
       this.mapLayers.clearLayers();
       const track = this.telRows.map(x => this.coords(x)).filter(Boolean);
-      if (track.length > 1) L.polyline(track, { color: '#972E2E', weight: 3, opacity: 0.55 }).addTo(this.mapLayers);
+      if (track.length > 1) L.polyline(track, { color: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#C8102E', weight: 3, opacity: 0.55 }).addTo(this.mapLayers);
       const markAt = this.coords(this.telRows[this.telMarkIndex] || {});
       if (markAt) {
         L.marker(markAt, { icon: L.divIcon({ className: 'vmap-pin', html: '<i class="fa-solid fa-location-dot"></i>', iconSize: [28, 30], iconAnchor: [14, 30] }) })
@@ -643,7 +665,7 @@ SCRIPT = """
         fact('Coordinates', at
           ? `<span class="font-mono">${at[0].toFixed(5)}, ${at[1].toFixed(5)}</span>
              <a href="https://www.google.com/maps/search/?api=1&query=${at[0]},${at[1]}" target="_blank" rel="noopener"
-                class="ml-1.5 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[0.5625rem]"></i></a>`
+                class="ml-1.5 text-accent-deep font-semibold hover:underline whitespace-nowrap">Google Maps <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i></a>`
           : '<span class="text-ink3">Not recorded</span>'),
       ].join('');
     },

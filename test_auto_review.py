@@ -57,14 +57,17 @@ class AutoReviewTests(unittest.TestCase):
 
     def test_configured_rules(self):
         rule_list = auto_review.rules("unilever")
-        self.assertEqual([(r["type"], r["verdict"]) for r in rule_list],
-                         [("FATIGUE_DRIVING", "GENUINE"), ("NIGHT_DRIVING", "GENUINE"), ("OVERSPEED_MOTORWAY", "GENUINE")])
+        self.assertEqual([(r["type"], r.get("verdict") or r.get("check")) for r in rule_list],
+                         [("FATIGUE_DRIVING", "GENUINE"), ("NIGHT_DRIVING", "GENUINE"), ("OVERSPEED_MOTORWAY", "GENUINE"),
+                          ("DELAY_DRIVER_SEAT_BELT", "seatbelt_conditions"),
+                          ("SEAT_BELT_DISCONNECTED", "seatbelt_conditions")])
         self.assertEqual(auto_review.rules("sos"), [])
 
     def test_bad_rules_are_refused(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "rules.json")
-            for rule in ({"name": "x", "type": "OVERSPEED", "verdict": "MAYBE"}, {"type": "OVERSPEED", "verdict": "FALSE"}):
+            for rule in ({"name": "x", "type": "OVERSPEED", "verdict": "MAYBE"}, {"type": "OVERSPEED", "verdict": "FALSE"},
+                         {"name": "x", "type": "OVERSPEED"}, {"name": "x", "type": "OVERSPEED", "check": "guess"}):
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump({"unilever": [rule]}, f)
                 with self.assertRaises(ValueError):
@@ -82,6 +85,21 @@ class AutoReviewTests(unittest.TestCase):
             (2, "FATIGUE_DRIVING", 2000): ("GENUINE", "fatigue-calculated-on-server"),
             (5, "NIGHT_DRIVING", 5000): ("GENUINE", "night-driving-genuine"),
             (6, "OVERSPEED_MOTORWAY", 6000): ("GENUINE", "overspeed-motorway-genuine"),
+        })
+
+    def test_seat_belt_alerts_take_the_check_verdict(self):
+        def checked(vid, vtype, t, verdict):
+            return dict(vio(vid, vtype, t), telemetry={"condition_check": {"verdict": verdict, "reason": "x"}})
+        batch = [checked(8, "DELAY_DRIVER_SEAT_BELT", 8000, "GENUINE"),
+                 checked(9, "DELAY_DRIVER_SEAT_BELT", 9000, "FALSE"),
+                 checked(10, "SEAT_BELT_DISCONNECTED", 10000, "FALSE"),
+                 checked(11, "SEAT_BELT_DISCONNECTED", 11000, None),          # undecided: left for a person
+                 vio(12, "DELAY_DRIVER_SEAT_BELT", 12000)]                    # never checked
+        decided = auto_review.decide(auto_review.rules("unilever"), batch)
+        self.assertEqual(decided, {
+            (8, "DELAY_DRIVER_SEAT_BELT", 8000): ("GENUINE", "delay-seatbelt-conditions"),
+            (9, "DELAY_DRIVER_SEAT_BELT", 9000): ("FALSE", "delay-seatbelt-conditions"),
+            (10, "SEAT_BELT_DISCONNECTED", 10000): ("FALSE", "seatbelt-disconnected-conditions"),
         })
 
     def test_first_matching_rule_wins(self):

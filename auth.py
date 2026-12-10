@@ -1,11 +1,12 @@
 """
 Portal sign-in
 ==============
-Username/email + password login for the portal. Each account belongs to one client - "unilever", "sos"
-or "tcs" - and that decides which interface it can open: a Unilever account gets /unilever, /dashboard
+Username/email + password login for the portal. Each account belongs to one client - "unilever", "sos",
+"tcs" or "ffc" - and that decides which interface it can open: a Unilever account gets /unilever, /dashboard
 and the Wialon /api/* routes; an SOS account gets /sos, /sos/dashboard and /api/sos/* (the same portal
-over SOS's own Wialon account, see tenants.py); a TCS account gets /tcs and /api/tcs/*. None can reach
-another's pages or data.
+over SOS's own Wialon account, see tenants.py); a TCS account gets /tcs and /api/tcs/*; an FFC account
+gets /fleet-safety/ (FFC Fleet Safety, a separate app mounted by app.py, which checks this same cookie in
+ffc/auth.py). None can reach another's pages or data.
 
 Accounts live in the Supabase `accounts` table (supabase_auth_schema.sql). Supabase is used only as
 Postgres - not Supabase Auth - and is reached with the service role key, because the table has RLS on
@@ -44,7 +45,7 @@ import supabase_client  # noqa: F401  (loads .env into os.environ)
 import tenants
 
 # client -> its home page
-CLIENTS = {"unilever": "/unilever", "sos": "/sos", "tcs": "/tcs"}
+CLIENTS = {"unilever": "/unilever", "sos": "/sos", "tcs": "/tcs", "ffc": "/fleet-safety/", "agtl": "/agtl/"}
 
 COOKIE_NAME = "portal_session"
 JWT_ALGORITHM = (os.environ.get("JWT_ALGORITHM") or "HS256").strip()
@@ -62,6 +63,9 @@ PUBLIC_PATHS = {"/login", "/api/login", "/api/logout", "/auth.js", "/favicon.ico
 PUBLIC_PREFIX = "/static/login/"
 # need a session, but belong to no one client
 SHARED_PATHS = {"/", "/api/me"}
+# the look every portal shares (theme.py): the TPL logo and the fonts. Any signed-in account may load
+# them; without this they counted as Unilever's, so TCS and SOS pages showed a broken logo and no fonts.
+SHARED_PREFIXES = ("/static/img/", "/static/fonts/")
 
 ACCOUNT_FIELDS = "id,username,email,name,client,password_hash,password_changed_at"
 
@@ -283,10 +287,15 @@ def _client_ip():
 # --------------------------------------------------------------------------- the gate
 
 def path_client(path):
-    """Which client a path belongs to: /tcs is TCS, /sos and /api/sos/* are SOS, and everything else is
-    the Unilever (Wialon) portal."""
+    """Which client a path belongs to: /tcs is TCS, /fleet-safety is FFC, /sos and /api/sos/* are SOS, and
+    everything else is the Unilever (Wialon) portal. (FFC's paths only reach this app when FFC is not
+    running, for its 503 page: otherwise FFC's own app takes them.)"""
     if path == "/tcs" or path.startswith("/tcs/") or path.startswith("/api/tcs/"):
         return "tcs"
+    if path == "/fleet-safety" or path.startswith("/fleet-safety/"):
+        return "ffc"
+    if path == "/agtl" or path.startswith("/agtl/"):
+        return "agtl"
     tenant = tenants.for_path(path)
     return tenant.key if tenant else "unilever"
 
@@ -318,10 +327,14 @@ def _gate():
 
     home = CLIENTS.get(account.get("client"))
     if not home:
-        return _deny(403, "This account has no portal assigned") if is_api else redirect("/login")
+        # Sign the account out rather than redirect it: /login would see a valid cookie and send it back
+        # to /, and the two would bounce forever (an account whose client this code does not know)
+        if is_api:
+            return _deny(403, "This account has no portal assigned")
+        return _clear_session_cookie(redirect("/login?no_portal=1"))
     if path == "/":
         return redirect(home)
-    if path in SHARED_PATHS:
+    if path in SHARED_PATHS or path.startswith(SHARED_PREFIXES):
         return None
     if path_client(path) != account["client"]:
         return _deny(403, "Not available for this account") if is_api else redirect(home)
@@ -370,6 +383,10 @@ def api_login():
     if not verify_password(password, account["password_hash"] if account else _DUMMY_HASH) or not account:
         return _deny(401, "Invalid credentials")
 
+    if account.get("client") not in CLIENTS:
+        # a real account, but no portal it can open: no session, so it can never loop between pages
+        return _deny(403, "This account has no portal assigned. Please contact the administrator.")
+
     try:
         STORE.touch_login(account["id"])
     except Exception as e:
@@ -377,7 +394,7 @@ def api_login():
 
     response = jsonify({
         "account": account_payload(account),
-        "redirect": CLIENTS.get(account.get("client"), "/login"),
+        "redirect": CLIENTS[account["client"]],
     })
     return _set_session_cookie(response, create_token(account["id"]))
 
@@ -395,9 +412,13 @@ def api_me():
 
 @bp.route("/login")
 def login_page():
-    if account_from_token(_request_token()):
-        return redirect("/")
-    return Response(_login_html(), mimetype="text/html")
+    """Same rule as the gate: only an account with a portal is sent on. Anything else gets the form, with
+    its cookie cleared, so /login and / can never send a browser back and forth."""
+    account = account_from_token(_request_token())
+    if account and account.get("client") in CLIENTS:
+        return redirect(CLIENTS[account["client"]])
+    response = Response(_login_html(), mimetype="text/html")
+    return _clear_session_cookie(response) if request.cookies.get(COOKIE_NAME) else response
 
 
 @bp.route("/auth.js")
@@ -706,6 +727,11 @@ LOGIN_HTML = r"""<!DOCTYPE html>
     function showError(message) {
       document.getElementById('error-text').textContent = message || '';
       document.getElementById('error').hidden = !message;
+    }
+
+    // sent back here by the gate: signed in, but the account has no portal to open
+    if (new URLSearchParams(location.search).has('no_portal')) {
+      showError('This account has no portal assigned. Please contact the administrator.');
     }
 
     function busy(on) {

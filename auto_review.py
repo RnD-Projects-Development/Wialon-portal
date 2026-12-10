@@ -9,6 +9,9 @@ rules do not cover. The rules are in auto_review_rules.json, per tenant, each on
   name     shown in apply_auto_reviews.py's counts
   type     the violation type it applies to
   verdict  GENUINE or FALSE
+  check    instead of verdict: "seatbelt_conditions" takes the verdict from the check stored with each
+           violation (seatbelt_conditions.py: GENUINE when it meets the conditions, FALSE when not);
+           a violation the check could not decide is left for a person
   why      for people reading the file; not used
 
 Every rule is the user's own decision: none is ever added here on a guess.
@@ -22,6 +25,7 @@ apply_auto_reviews.py runs them once over days archived before a rule existed.
 import json
 import os
 
+import seatbelt_conditions
 import violation_store
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -35,9 +39,16 @@ def rules(tenant_key, path=RULES_FILE):
     with open(path, encoding="utf-8") as f:
         found = json.load(f).get(tenant_key) or []
     for rule in found:
-        missing = [k for k in ("name", "type", "verdict") if not rule.get(k)]
+        missing = [k for k in ("name", "type") if not rule.get(k)]
+        if not rule.get("verdict") and not rule.get("check"):
+            missing.append("verdict")
         if missing:
             raise ValueError(f"{path}: a {tenant_key} rule is missing {', '.join(missing)}")
+        if rule.get("check"):
+            if rule["check"] != seatbelt_conditions.CHECK:
+                raise ValueError(f"{path}: rule {rule['name']} has check {rule['check']}, "
+                                 f"not {seatbelt_conditions.CHECK}")
+            continue
         if rule["verdict"] not in violation_store.VERDICTS:
             raise ValueError(f"{path}: rule {rule['name']} has verdict {rule['verdict']}, "
                              f"not one of {', '.join(violation_store.VERDICTS)}")
@@ -46,6 +57,14 @@ def rules(tenant_key, path=RULES_FILE):
 
 def matches(rule, v):
     return v["type"] == rule["type"]
+
+
+def verdict(rule, v):
+    """The rule's verdict for a violation it matches; None when its check could not decide."""
+    if rule.get("check"):
+        found = seatbelt_conditions.result(v) or {}
+        return found.get("verdict") if found.get("verdict") in violation_store.VERDICTS else None
+    return rule["verdict"]
 
 
 def decide(rule_list, violations):
@@ -58,7 +77,9 @@ def decide(rule_list, violations):
             continue
         rule = next((r for r in rule_list if matches(r, v)), None)
         if rule:
-            decided[key] = (rule["verdict"], rule["name"])
+            found = verdict(rule, v)
+            if found:
+                decided[key] = (found, rule["name"])
     return decided
 
 

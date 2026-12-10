@@ -1,0 +1,152 @@
+{
+	"info": {
+		"name": "FleetPro Wialon API (tpltrakker)",
+		"description": "Ready-to-use Wialon API calls for https://fleetpro.tpltrakker.com\n\nHOW TO USE:\n1. Get a token from the browser login page (see the 'Get token (browser)' request description).\n2. Open the collection variables (this collection -> Variables tab) and paste it into `token`.\n3. Run '1. token/login' -> it auto-saves the session id into the `sid` variable.\n4. Run any other request. They all reuse `sid` automatically.\n\nSession dies after ~5 min idle; just re-run '1. token/login'.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Get token (browser) — read me",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{base_url}}/login.html?client_id=Postman&access_type=-1&activation_time=0&duration=0&flags=0x1&redirect_uri={{base_url}}/post_token.html",
+					"host": [ "{{base_url}}" ],
+					"path": [ "login.html" ],
+					"query": [
+						{ "key": "client_id", "value": "Postman" },
+						{ "key": "access_type", "value": "-1", "description": "-1 = full access. Use 0x100 for read-only." },
+						{ "key": "activation_time", "value": "0" },
+						{ "key": "duration", "value": "0", "description": "0 = never expires (if allowed). Use 2592000 for 30 days." },
+						{ "key": "flags", "value": "0x1" },
+						{ "key": "redirect_uri", "value": "{{base_url}}/post_token.html" }
+					]
+				},
+				"description": "DON'T send this in Postman — OPEN IT IN A BROWSER.\n\nRight-click this request -> Copy -> paste the URL into your browser. Log in with the account, click Authorize, and you land on a page whose URL contains `access_token=XXXX...`.\n\nCopy that value and paste it into the collection variable `token` (collection -> Variables tab)."
+			},
+			"response": []
+		},
+		{
+			"name": "1. token/login",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"var json = pm.response.json();",
+							"if (json.eid) {",
+							"    pm.collectionVariables.set('sid', json.eid);",
+							"    console.log('Saved sid =', json.eid);",
+							"    pm.test('Got session id', function () { pm.expect(json.eid).to.be.a('string'); });",
+							"} else {",
+							"    pm.test('Login failed — error ' + (json.error || '?'), function () { pm.expect(json.eid).to.not.be.undefined; });",
+							"    console.log('Login failed:', JSON.stringify(json));",
+							"}"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{api_url}}/wialon/ajax.html?svc=token/login&params={\"token\":\"{{token}}\"}",
+					"host": [ "{{api_url}}" ],
+					"path": [ "wialon", "ajax.html" ],
+					"query": [
+						{ "key": "svc", "value": "token/login" },
+						{ "key": "params", "value": "{\"token\":\"{{token}}\"}" }
+					]
+				},
+				"description": "Exchanges the token for a session. On success returns `eid`, which this request's test script auto-saves into the `sid` variable for every other call."
+			},
+			"response": []
+		},
+		{
+			"name": "2. core/search_items — list all units",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{api_url}}/wialon/ajax.html?svc=core/search_items&params={\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":1,\"from\":0,\"to\":0}&sid={{sid}}",
+					"host": [ "{{api_url}}" ],
+					"path": [ "wialon", "ajax.html" ],
+					"query": [
+						{ "key": "svc", "value": "core/search_items" },
+						{ "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":1,\"from\":0,\"to\":0}" },
+						{ "key": "sid", "value": "{{sid}}" }
+					]
+				},
+				"description": "Lists every unit (vehicle) on the account. flags=1 is base data only; add more flags (e.g. 1025 for last position) as needed."
+			},
+			"response": []
+		},
+		{
+			"name": "3. core/get_account_data",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{api_url}}/wialon/ajax.html?svc=core/get_account_data&params={\"type\":2}&sid={{sid}}",
+					"host": [ "{{api_url}}" ],
+					"path": [ "wialon", "ajax.html" ],
+					"query": [
+						{ "key": "svc", "value": "core/get_account_data" },
+						{ "key": "params", "value": "{\"type\":2}" },
+						{ "key": "sid", "value": "{{sid}}" }
+					]
+				},
+				"description": "Account info: plan, balance, limits, enabled services."
+			},
+			"response": []
+		},
+		{
+			"name": "Fallback — core/login (Wialon Local only)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"var json = pm.response.json();",
+							"if (json.eid) {",
+							"    pm.collectionVariables.set('sid', json.eid);",
+							"    console.log('Saved sid =', json.eid);",
+							"} else {",
+							"    console.log('Password login disabled or wrong creds — error:', JSON.stringify(json));",
+							"}"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "urlencoded",
+					"urlencoded": [
+						{ "key": "svc", "value": "core/login" },
+						{ "key": "params", "value": "{\"user\":\"{{wialon_user}}\",\"password\":\"{{wialon_password}}\"}" }
+					]
+				},
+				"url": {
+					"raw": "{{api_url}}/wialon/ajax.html",
+					"host": [ "{{api_url}}" ],
+					"path": [ "wialon", "ajax.html" ]
+				},
+				"description": "ONLY works on true Wialon Local servers with password login enabled. Returns {\"error\":8} if disabled — in that case use the token route.\n\nFill `wialon_user` / `wialon_password` in the collection variables ONLY if you choose to use this path. Leaving them blank is fine; the token route doesn't need them."
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{ "key": "base_url", "value": "https://indigo-hosting.wialon.com", "type": "string" },
+		{ "key": "api_url", "value": "https://hst-api.wialon.com", "type": "string" },
+		{ "key": "token", "value": "", "type": "string" },
+		{ "key": "sid", "value": "", "type": "string" },
+		{ "key": "wialon_user", "value": "", "type": "string" },
+		{ "key": "wialon_password", "value": "", "type": "string" }
+	]
+}

@@ -1,0 +1,43 @@
+{# The portal's TCS navbar (theme.py .ffc-nav, fleetview_page.nav), so the trip report reads as the third
+   tab of the TCS interface. Self-contained styles (pn-*) so they never clash with the report's own. #}
+<script src="/auth.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+@font-face{font-family:"Gudea";font-style:normal;font-weight:400;font-display:swap;src:url(/static/fonts/gudea-400-latin.woff2) format("woff2")}
+@font-face{font-family:"Gudea";font-style:normal;font-weight:700;font-display:swap;src:url(/static/fonts/gudea-700-latin.woff2) format("woff2")}
+@font-face{font-family:"Josefin Sans";font-style:normal;font-weight:100 700;font-display:swap;src:url(/static/fonts/josefin-sans-latin.woff2) format("woff2")}
+.pn{position:sticky;top:0;z-index:1000;background:#1A1A19;border-bottom:3px solid #C8102E}
+.pn-in{max-width:120rem;margin:0 auto;padding:.6rem 1.75rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem 1rem;flex-wrap:wrap}
+.pn-l,.pn-r{display:flex;align-items:center;gap:.25rem;flex-wrap:wrap;min-width:0}
+.pn-brand{display:flex;align-items:center;gap:.5rem;margin-right:1.25rem;color:#fff;text-decoration:none}
+.pn-brand img{height:30px;width:30px}
+.pn-brand span{font-family:'Josefin Sans',system-ui,sans-serif;font-weight:600;letter-spacing:.03em;font-size:18.4px;padding-top:3px;white-space:nowrap;color:#fff}
+.pn-brand b{color:#C8102E;font-weight:600;margin:0 .15rem}
+.pn-link{font-family:'Josefin Sans',system-ui,sans-serif;font-size:15px;color:rgba(255,255,255,.55);padding:.5rem .85rem;margin:0 .1rem;border-radius:.4rem;text-decoration:none;white-space:nowrap;border:0;background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:.45rem}
+.pn-link:hover{background:rgba(255,255,255,.08);color:#fff}
+.pn-link.active{color:#fff;background:rgba(200,16,46,.22);box-shadow:inset 0 -2px 0 #C8102E}
+.pn-btn{display:inline-flex;align-items:center;gap:.45rem;padding:.45rem .85rem;border:0;border-radius:.45rem;font-family:'Gudea',system-ui,'Segoe UI',sans-serif;font-weight:700;font-size:14px;line-height:1.5;cursor:pointer;white-space:nowrap;color:#fff;background:#2C2C2A;transition:background-color .15s,box-shadow .15s,transform .15s}
+.pn-btn:hover{background:#3D3D3A;transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.pn-r .badge,.pn-r .seg button{font-family:'Gudea',system-ui,'Segoe UI',sans-serif;white-space:nowrap}
+@media (min-width:1100px){.pn-in{flex-wrap:nowrap}.pn-l,.pn-r{flex-wrap:nowrap}}
+.pn-r{gap:.6rem}.pn-r .badge{margin:0;white-space:nowrap;border-color:rgba(255,255,255,.22);color:rgba(255,255,255,.75);background:transparent}
+.pn-r .seg{margin-right:.25rem;border-color:#3D3D3A}.pn-r .seg button{background:#2C2C2A;color:rgba(255,255,255,.7)}.pn-r .seg button+button{border-left-color:#3D3D3A}
+.pn-r .seg button.on{background:#C8102E;color:#fff}.pn-r .seg button:hover:not(.on){color:#fff}
+.wrap>.note:first-child,.wrap>.filters:first-child{margin-top:20px}
+@media print{.pn{display:none}}
+</style>
+<header class="pn" role="navigation" aria-label="TCS portal">
+  <div class="pn-in">
+    <div class="pn-l">
+      <a class="pn-brand" href="/"><img src="/static/img/tpl-logo.svg" alt="TPL Trakker"><span>Trakker <b>|</b> TCS</span></a>
+      <a class="pn-link" href="/tcs"><i class="fa-solid fa-satellite-dish"></i>Data Stream</a>
+      <a class="pn-link" href="/tcs/summary"><i class="fa-solid fa-table-list"></i>Daily Summary</a>
+      <a class="pn-link{% if nav_active == 'trips' %} active{% endif %}" href="{{ s.base }}/"><i class="fa-solid fa-route"></i>Trip Report</a>
+      <a class="pn-link{% if nav_active == 'settings' %} active{% endif %}" href="{{ s.base }}/settings"><i class="fa-solid fa-gear"></i>Trip Settings</a>
+    </div>
+    <div class="pn-r">
+      {{ nav_right|default('') }}
+      <button type="button" class="pn-btn" onclick="portalSignOut()" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
+    </div>
+  </div>
+</header>

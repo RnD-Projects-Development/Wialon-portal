@@ -35,20 +35,20 @@ STYLES = r"""
     /* Date range picker (date_picker.py). The calendar is a dark panel over either page. */
     .drp-trigger {
       display: inline-flex; align-items: center; gap: 0.5rem; height: 2.375rem; padding: 0 0.8rem;
-      border-radius: 0.75rem; font-size: 0.875rem; font-weight: 700; font-family: inherit;
+      border-radius: 0.75rem; font-size: 14px; font-weight: 700; font-family: inherit;
       cursor: pointer; white-space: nowrap; transition: border-color 0.15s, background 0.15s, color 0.15s;
     }
-    .drp-trigger-icon { font-size: 0.8rem; flex-shrink: 0; }
+    .drp-trigger-icon { font-size: 12.8px; flex-shrink: 0; }
     .drp-trigger-text { overflow: hidden; text-overflow: ellipsis; }
     .drp-trigger-badge {
       flex-shrink: 0; padding: 0.05rem 0.45rem; border-radius: 999px;
-      font-size: 0.6875rem; font-weight: 800; font-family: ui-monospace, monospace;
+      font-size: 11px; font-weight: 800; font-family: ui-monospace, monospace;
     }
     .drp-light { background: var(--card); border: 1px solid var(--edge); color: var(--ink2); }
     .drp-light:hover { color: var(--ink); border-color: var(--accent); }
     .drp-light .drp-trigger-icon { color: var(--accent-deep); }
     .drp-dark { background: var(--slate-deep); border: 1px solid var(--slate-deep); color: var(--ice); }
-    .drp-dark:hover { color: #FFFFFF; background: #3A3131; }
+    .drp-dark:hover { color: #FFFFFF; background: var(--slate-hi); }
     .drp-trigger.on { background: var(--brand); border-color: var(--brand); color: var(--ice-lt); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
     .drp-trigger.on .drp-trigger-icon { color: var(--ice-lt); }
     .drp-trigger.on .drp-trigger-badge { background: rgba(255, 255, 255, 0.2); }
@@ -56,7 +56,7 @@ STYLES = r"""
 
     .drp-pop {
       position: fixed; z-index: 9990; visibility: hidden;
-      background: #1F1A1A; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem;
+      background: var(--slate); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem;
       box-shadow: 0 1.25rem 3rem rgba(0, 0, 0, 0.45); padding: 0.875rem;
       width: max-content; max-width: calc(100vw - 1rem); font-size: 16px; color: #FFFFFF;
     }
@@ -82,7 +82,7 @@ STYLES = r"""
     .drp-day:disabled { color: rgba(255, 255, 255, 0.16); cursor: not-allowed; }
     .drp-day.blank { visibility: hidden; }
     .drp-day.today:disabled { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
-    .drp-day.in-range { background: rgba(143, 59, 59, 0.42); color: #FFFFFF; border-radius: 0; }
+    .drp-day.in-range { background: rgba(var(--brand-rgb), 0.42); color: #FFFFFF; border-radius: 0; }
     .drp-day.endpoint { background: #FFFFFF; color: #111111; font-weight: 700; }
     .drp-pop-foot {
       display: flex; align-items: center; justify-content: space-between; gap: 0.75em; flex-wrap: wrap;
@@ -94,7 +94,7 @@ STYLES = r"""
       border: 1px solid rgba(255, 255, 255, 0.10); color: rgba(255, 255, 255, 0.75);
       font-size: 0.6875em; font-weight: 700; font-family: inherit; cursor: pointer;
     }
-    .drp-preset:hover { background: rgba(143, 59, 59, 0.3); border-color: rgba(143, 59, 59, 0.6); color: #FFFFFF; }
+    .drp-preset:hover { background: rgba(var(--brand-rgb), 0.3); border-color: rgba(var(--brand-rgb), 0.6); color: #FFFFFF; }
     .drp-msg { min-width: 32em; padding: 2.5em 0; text-align: center; font-size: 0.8125em; color: rgba(255, 255, 255, 0.6); }
     @media (max-width: 40rem) {
       .drp-months { grid-template-columns: 1fr; min-width: 16em; }

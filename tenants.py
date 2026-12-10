@@ -26,8 +26,6 @@ OUTPUT_DIR = os.path.join(BASE_DIR, "wialon_output")
 # rule means the same thing, so the pages' colours and icons carry over. SOS has no seat-belt rules;
 # Driver Door, Vault Door and Panic are SOS's own digital inputs (in1, in2, in3).
 SOS_VIOLATION_TYPES = [
-    {"key": "FATIGUE_DRIVING", "label": "Fatigue Driving", "evt_name": None,
-     "description": "Continuous driving past the limit without a long enough break"},
     {"key": "NIGHT_DRIVING", "label": "Night Driving", "evt_name": "(SOS) Night Time Violation",
      "description": "Driving during the night hours set in the Wialon rule"},
     {"key": "OVERSPEED", "label": "Overspeed", "evt_name": "(SOS) Over Speed (City) - 60 kmph",
@@ -39,8 +37,7 @@ SOS_VIOLATION_TYPES = [
     {"key": "DRIVER_DOOR", "label": "Driver Door", "evt_name": "(SOS) Driver Door",
      "description": "Driver door opened (door sensor on input 1)"},
     {"key": "VAULT_DOOR", "label": "Vault Door", "evt_name": "(SOS) Vault Door Open",
-     "description": "Cash vault door opened (door sensor on input 2)"},
-    {"key": "PANIC", "label": "Panic", "evt_name": "(SOS) Panic Alarm",
+     "description": "Cash vault door opened (door sensor on input 2)"},    {"key": "PANIC", "label": "Panic", "evt_name": "(SOS) Panic Alarm",
      "description": "Panic button pressed (input 3)"},
 ]
 
@@ -65,6 +62,7 @@ class Tenant:
     snapshot_file: str = None  # offline vehicle list used when Wialon cannot be reached
     seatbelt_sensor: str = None  # the units' seat belt sensor, by name; None: this fleet has none, and
     seatbelt_param: str = None   # its tables and exports show no Seatbelt column
+    live_only: bool = False   # shows today's Wialon events as they arrive (live_violations), and no archive
     type_labels: dict = field(init=False)
     evt_name_to_type: dict = field(init=False)
     type_keys: list = field(init=False)
@@ -102,7 +100,7 @@ SOS = Tenant(
     token_env="SOS_WIALON_TOKEN", resource_name="tpl_SOS", group_name="Multan Region",
     violation_types=SOS_VIOLATION_TYPES, ignition_param="acc", odometer_param="mileage",
     table_prefix="sos_", config_path=os.path.join(BASE_DIR, "sos_compliance_config.json"),
-    output_dir=os.path.join(OUTPUT_DIR, "sos"), fatigue_alerts=False,
+    output_dir=os.path.join(OUTPUT_DIR, "sos"), fatigue_alerts=False, live_only=True,
 )
 
 # SOS first: its paths are the more specific (/api/sos/... is also under /api)

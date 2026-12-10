@@ -6,6 +6,8 @@ portal's violation types from it:
 
   Fatigue Driving        fatigue_engine.analyze_telemetry_stream (continuous driving
                          limit), run on every telemetry message of every vehicle
+  Delay Driver Seat Belt Wialon's notifications of those names, each checked against the same
+  Seatbelt Disconnected  telemetry by seatbelt_conditions (genuine or false, for the automatic review)
   Wialon alert types     violations registered by the Wialon notifications, read from
                          each unit's event history (p.evt_name)
 
@@ -27,7 +29,9 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+import delay_seatbelt
 import fatigue_engine
+import seatbelt_off_stop
 from wialon_alerts import SessionPool, load_env, speed_from_text
 
 PKT = timezone(timedelta(hours=5), "PKT")
@@ -62,16 +66,40 @@ VIOLATION_TYPES = [
      "description": "Above 105 km/h on a highway"},
     {"key": "OVERSPEED_MOTORWAY", "label": "Overspeed-Motorway", "evt_name": "Overspeed-Motorway",
      "description": "Above 125 km/h on a motorway"},
+    # Wialon's alerts, each checked against the telemetry (seatbelt_conditions.py): the description is
+    # the condition that makes one genuine; one that does not meet it is marked false
     {"key": "DELAY_DRIVER_SEAT_BELT", "label": "Delay Driver Seat Belt", "evt_name": "Delay Driver Seat Belt",
-     "description": "Seat belt not fastened for 5 minutes while above 20 km/h"},
+     "description": delay_seatbelt.DESCRIPTION},
     {"key": "SEAT_BELT_DISCONNECTED", "label": "Seatbelt Disconnected", "evt_name": "Driver Seat Belt Disconnected",
-     "description": "Driver unbuckled the belt after it had been fastened (sensor went fastened -> open)"},
+     "description": seatbelt_off_stop.DESCRIPTION},
     {"key": "SEAT_BELT_IGNITION_OFF", "label": "Seatbelt On - Ignition Off",
      "evt_name": "Seat Belt ('Ignition Off - Seatbelt On')",
      "description": "Belt reads buckled with ignition off for 1 hour (bypass or faulty sensor)"},
 ]
 TYPE_LABELS = {t["key"]: t["label"] for t in VIOLATION_TYPES}
+# seat belt violations the portal calculates from telemetry, each module with TYPE, VERSION, enabled()
+# and violations(); a tenant gets the ones its violation types list and its seat belt sensor allows.
+# None since 2026-12-03: Delay Driver Seat Belt and Seatbelt Disconnected come from Wialon again and
+# are only checked against the telemetry (seatbelt_conditions.py)
+CALCULATED_RULES = ()
+CALCULATED_TYPES = {m.TYPE for m in CALCULATED_RULES}
+
+
+def calculated_rules(type_labels, seatbelt_sensor):
+    return [m for m in CALCULATED_RULES if m.enabled(type_labels, seatbelt_sensor)]
+
+
+def calculated_violations(rules, uid, rows, belt, vehicle, driver, type_labels):
+    """Every calculated seat belt violation in one vehicle's rows, oldest first."""
+    out = []
+    for m in rules:
+        out += m.violations(uid, rows, belt, vehicle, driver, type_labels[m.TYPE])
+    return sorted(out, key=lambda v: v["time_unix"])
 EVT_NAME_TO_TYPE = {t["evt_name"]: t["key"] for t in VIOLATION_TYPES if t["evt_name"]}
+# Wialon rules that register no event in the unit's history: read from the Notification triggers report
+# instead (reports.ReportService._report_events). "Driver Seat Belt Disconnected" has had no "register
+# event" action since before 2026-12-02 (only message, mobile app and group actions).
+REPORT_ONLY_EVT_NAMES = {"Driver Seat Belt Disconnected"}
 
 
 def fmt_time(ts):
@@ -183,6 +211,34 @@ def event_violation(units, uid, m, index, drivers, evt_name_to_type=None, type_l
         # Wialon fills the plate into the text at trigger time; a different plate needs checking
         "text_names_other_unit": bool(text) and name.replace(" ", "") not in text.replace(" ", ""),
     }
+
+def report_violation(alert, index, drivers, evt_name_to_type=None, type_labels=None):
+    """A violation record from one wialon_alerts.AlertReader.report_triggers row, shaped like
+    event_violation's."""
+    text = alert.get("text") or ""
+    uid = alert["unit_id"]
+    vtype = (evt_name_to_type or EVT_NAME_TO_TYPE)[alert["rule"]]
+    near = re.search(r"near '([^']*)", text)
+    return {
+        "id": f"RPT-{uid}-{alert['time_unix']}-{index}",
+        "type": vtype,
+        "type_label": (type_labels or TYPE_LABELS)[vtype],
+        "source": "wialon_notification",
+        "time_unix": alert["time_unix"],
+        "time": fmt_time(alert["time_unix"]),
+        "vehicle": alert["unit"],
+        "vehicle_id": uid,
+        "driver": drivers.get(uid, "Unassigned"),
+        "speed_kmh": alert.get("speed_kmh"),
+        "continuous_drive_minutes": None,
+        "rest_minutes": None,
+        "lat": alert.get("lat"),
+        "lon": alert.get("lon"),
+        "address": near.group(1).strip() if near else None,
+        "details": text,
+        "text_names_other_unit": bool(alert.get("text_names_other_unit")),
+    }
+
 
 def fatigue_violation(uid, v):
     lat, lon = (float(x) for x in v["location"].split(","))
@@ -381,9 +437,24 @@ class FleetViolationMonitor:
             row["time_unix"] = m["t"]
             if belt:
                 row["seatbelt"] = belt(m["belt"])
+        if "FATIGUE_DRIVING" not in self.type_labels:
+            # this tenant has no such violation: the engine only supplied the timeline's states
+            for row in result["timeline"]:
+                if "BREACH" in row["status"]:
+                    row["status"] = "Normal"
+            return result, self._calculated(uid, rows, window_from, drivers)
         fatigue = [self._fatigue_violation(uid, v) for v in result["violations"]
                    if v.get("violation_type") == "CONTINUOUS_DRIVE_EXCEEDED"]
-        return result, fatigue
+        return result, fatigue + self._calculated(uid, rows, window_from, drivers)
+
+    def _calculated(self, uid, rows, window_from, drivers):
+        """Calculated seat belt violations raised at or after window_from (rows before it only lead in)."""
+        rules = calculated_rules(self.type_labels, self.seatbelt_sensor)
+        if not rules:
+            return []
+        return [v for v in calculated_violations(rules, uid, rows, self._belt(uid), self.units.get(uid, str(uid)),
+                                                 drivers.get(uid, "Unassigned"), self.type_labels)
+                if v["time_unix"] >= window_from]
 
     def _with_telemetry(self, violations, rows):
         for v in violations:
@@ -492,6 +563,7 @@ class FleetViolationMonitor:
         if not live:
             # the lead-in was read to warm the engine up, not to be shown
             result["timeline"] = [r for r in result["timeline"] if window_from <= r["time_unix"] <= window_to]
+            fatigue = [v for v in fatigue if v["type"] not in CALCULATED_TYPES or v["time_unix"] >= window_from]
         vios = self._with_telemetry(fatigue + events, rows)
         if live:
             with self._lock:

@@ -83,7 +83,7 @@ jobs:
       - name: Run tests
         # the checkout has no .env, so nothing here reaches Supabase or Wialon
         run: |
-          & "$env:CI_VENV\Scripts\python.exe" -m unittest -v test_auth test_genuine_api test_auto_review
+          & "$env:CI_VENV\Scripts\python.exe" -m unittest -v test_auth test_genuine_api test_auto_review test_seatbelt_check
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # ---------- CD ----------
