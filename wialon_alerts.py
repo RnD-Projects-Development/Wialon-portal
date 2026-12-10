@@ -48,12 +48,12 @@ STORED_RULES = {
     "Night Time Driving": "Night driving",
     "Delay Driver Seat Belt": "Delay driver seat belt",
     "Seat Belt ('Ignition Off - Seatbelt On')": "Seat belt (ignition off, belt on)",
-    # the rule gained its "register event" action on 22 Sep 2026; nothing is stored before that date
-    "Driver Seat Belt Disconnected": "Driver seat belt disconnected",
 }
 # Popup-only rules: never stored as events, only visible in the Notification triggers report.
 REPORT_RULES = {
     "Road Based Speeding": "Road-based speeding",
+    # fires on every ignition switch-off; its "register event" action was removed again (seen 2026-12-03)
+    "Driver Seat Belt Disconnected": "Driver seat belt disconnected",
 }
 REPORT_TEMPLATE_NAME = "Notification_Triggered"
 REPORT_GROUP_NAME = "Unilever"
@@ -164,16 +164,17 @@ class SessionPool:
     fresh, and one that has sat idle too long is replaced.
     """
 
-    def __init__(self, base_url, token=None):
+    def __init__(self, base_url, token=None, token_env="WIALON_TOKEN"):
         self.base_url = base_url
-        self._token = token       # None: read WIALON_TOKEN from .env at each login, so a replaced
-        self.logins = 0           # token takes effect without restarting the portal
+        self._token = token       # None: read token_env from .env at each login, so a replaced
+        self.token_env = token_env  # token takes effect without restarting the portal
+        self.logins = 0
         self._free = []
         self._lock = threading.Lock()
 
     @property
     def token(self):
-        return self._token or load_env()["WIALON_TOKEN"]
+        return self._token or load_env()[self.token_env]
 
     @contextlib.contextmanager
     def use(self):
@@ -248,20 +249,25 @@ def make_alert(source, rule, labels, unit_name, unit_id, ts, lat, lon, text, tri
 
 
 class AlertReader:
-    def __init__(self, session):
+    def __init__(self, session, report_rules=None, quiet=False, group_name=None, resource_name=None):
+        """report_rules: {notification name: label} read from the Notification triggers report
+        (default REPORT_RULES); quiet leaves out the warnings about the stored rules."""
         self.s = session
+        self.report_rules = REPORT_RULES if report_rules is None else report_rules
         self.units = {u["id"]: u["nm"] for u in session.search("avl_unit", 1)}
-        resource = session.search("avl_resource", 1 | 0x400 | 0x2000)[0]
+        resources = session.search("avl_resource", 1 | 0x400 | 0x2000)
+        resource = next((r for r in resources if r.get("nm") == resource_name), None) if resource_name else None
+        resource = resource or resources[0]
         self.resource_id = resource["id"]
 
         notifications = {n["n"]: n for n in (resource.get("unf") or {}).values()}
-        for name in list(STORED_RULES) + list(REPORT_RULES):
+        for name in ([] if quiet else list(STORED_RULES)) + list(self.report_rules):
             n = notifications.get(name)
             if not n:
                 print(f"  ⚠️  Notification '{name}' not found in resource — it will never match")
             elif n.get("fl", 0) & 0x2:
                 print(f"  ⚠️  Notification '{name}' is disabled in Wialon")
-        wanted = [int(notifications[name]["id"]) for name in REPORT_RULES if name in notifications]
+        wanted = [int(notifications[name]["id"]) for name in self.report_rules if name in notifications]
         details = session.call("resource/get_notification_data", {"itemId": self.resource_id, "col": wanted}) if wanted else []
         self.rule_tz_offset = {n["n"]: tz_offset_sec(n["tz"]) for n in details}
 
@@ -270,12 +276,13 @@ class AlertReader:
             raise RuntimeError(f"Report template '{REPORT_TEMPLATE_NAME}' not found in resource")
         self.template_id = templates[REPORT_TEMPLATE_NAME]["id"]
 
-        group = next((g for g in session.search("avl_unit_group", 1) if g["nm"] == REPORT_GROUP_NAME), None)
+        group_name = group_name or REPORT_GROUP_NAME
+        group = next((g for g in session.search("avl_unit_group", 1) if g["nm"] == group_name), None)
         if not group:
-            raise RuntimeError(f"Unit group '{REPORT_GROUP_NAME}' not found")
+            raise RuntimeError(f"Unit group '{group_name}' not found")
         self.group_id = group["id"]
         outside = [nm for uid, nm in self.units.items() if uid not in set(group["u"])]
-        if outside:
+        if outside and not quiet:
             print(f"  ℹ️  Not in group '{REPORT_GROUP_NAME}' (report-only alerts not read for them): {', '.join(outside)}")
 
     def stored_violations(self, time_from, time_to):
@@ -327,14 +334,14 @@ class AlertReader:
                 for sub in row.get("r", []):
                     c = sub["c"]
                     rule = c[2]
-                    if rule not in REPORT_RULES or not isinstance(c[3], dict):
+                    if rule not in self.report_rules or not isinstance(c[3], dict):
                         continue
                     unit_name = c[7] or c[1]
                     trigger_ts = c[3]["v"]
                     pos_ts = position_time_from_text(c[6], self.rule_tz_offset.get(rule))
                     # the text's position time can't be later than the trigger; if it is, the parse is wrong
                     ts = pos_ts if pos_ts and pos_ts <= trigger_ts + 60 else trigger_ts
-                    alerts.append(make_alert("notification_report", rule, REPORT_RULES, unit_name,
+                    alerts.append(make_alert("notification_report", rule, self.report_rules, unit_name,
                                              name_to_id.get(unit_name), ts, c[3].get("y"), c[3].get("x"), c[6], trigger_ts))
         self.s.call("report/cleanup_result", {})
         return alerts

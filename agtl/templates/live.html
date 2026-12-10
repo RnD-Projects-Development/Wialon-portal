@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% block title %}Live Fleet{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='widgets.js') }}"></script>
+{% endblock %}
+{% block page_title %}Live Fleet Monitoring{% endblock %}
+{% block page_sub %}Engine, electrical and fuel signals across all tractors · <span id="generated">loading…</span>{% endblock %}
+{% block topbar_actions %}
+<div class="more" id="exportMenu"><button class="btn">⤓ Export ▾</button>
+  <div class="menu">
+    <button type="button" data-x="xlsx">Excel workbook<small>Fleet snapshot with raw signals, open alerts</small></button>
+    <button type="button" data-x="csv">CSV<small>Live telemetry — one row per tractor</small></button>
+    <button type="button" data-x="pdf">PDF<small>Print this page, A4 landscape</small></button>
+  </div></div>
+{% endblock %}
+
+{% block content %}
+<section class="filters" id="filters">
+  <div class="filter"><label>Site / Farm</label><select data-arg="site"><option value="">All sites</option></select></div>
+  <div class="filter"><label>Tractor Model</label><select data-arg="model"><option value="">All models</option></select></div>
+  <div class="filter"><label>Status</label><select data-arg="status"><option value="">All tractors</option><option value="running">Engine running</option><option value="stopped">Engine off</option><option value="alert">With alerts</option><option value="offline">Offline</option></select></div>
+  <div class="filter"><label>Search</label><input data-arg="q" placeholder="Tractor ID, operator, site…"></div>
+  <button class="btn" id="clear">Clear</button>
+  <div class="status" id="filterStatus"></div>
+</section>
+{% if data_source == 'mock' %}<div class="note"><b>Demo dataset.</b> Twelve simulated tractors emitting the AGTL sender-unit signals (alternator Hz, temperature / fuel gauge volts, oil-pressure and coolant-level inputs). Set <code>DATA_SOURCE=device</code> and push readings to <code>POST /api/ingest</code> to go live.</div>{% endif %}
+
+<div id="dash" class="loading">
+<div class="section"><h2>Fleet overview</h2><span class="meta" id="scope"></span></div>
+<div class="hero five">
+  <div class="kpi accent-brand">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M20 10h-2V7a2 2 0 00-2-2h-5V3H9v2H7L5 9H3v6h1.3a3.5 3.5 0 006.4 0h3.6a3 3 0 005.4 0H22v-3l-2-2zM7.5 17a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm9-2a1 1 0 110-2 1 1 0 010 2z"/></svg></div>
+    <div class="body"><div class="label">Total Tractors</div><div class="value" data-k="total">0</div><div class="split"><span><b data-k="sites">0</b> sites</span><span><b data-k="offline">0</b> offline</span></div></div>
+  </div>
+  <div class="kpi accent-good">
+    <div class="ring"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="bar" id="ringBar" cx="50" cy="50" r="42" stroke-dasharray="0 264"/></svg><div class="pct" id="ringPct">0%</div></div>
+    <div class="body"><div class="label">Fleet Health</div><div class="value"><b data-k="healthy">0</b> <small style="font-size:13px;font-weight:600;color:var(--muted)">healthy</small></div><div class="split"><span class="warn"><b data-k="warning">0</b> warning</span><span class="crit"><b data-k="critical">0</b> critical</span></div><div class="stack" id="healthStack"></div></div>
+  </div>
+  <div class="kpi">
+    <div class="body"><div class="label">Engine Running</div><div class="value" data-k="running">0</div><div class="split"><span><b data-k="moving">0</b> working</span><span><b data-k="idle">0</b> idling</span><span><b data-k="stopped">0</b> off</span></div><div class="bars" id="rpmBars" title="RPM band distribution"></div></div>
+  </div>
+  <div class="kpi accent-critical">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg></div>
+    <div class="body"><div class="label">Active Alerts</div><div class="value" data-k="open_alerts">0</div><div class="split"><span class="crit"><b data-k="temp_red">0</b> temp red</span><span class="crit"><b data-k="oil_red">0</b> oil lamp</span><span class="crit"><b data-k="coolant_red">0</b> coolant</span></div></div>
+  </div>
+  <div class="kpi">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm.5 5v5.3l4.2 2.5-.8 1.2L11 13V7h1.5z"/></svg></div>
+    <div class="body"><div class="label">Engine Hours Today</div><div class="value" data-k="engine_hours_today" data-dec="1">0</div><div class="split"><span><b data-k="eh_avg">0</b> h avg / tractor</span></div><div class="sub">Hour meters total <b data-k="hour_meter_total" data-dec="0">0</b> h</div></div>
+  </div>
+</div>
+<div class="strip seven">
+  <div class="kpi"><div class="label">Avg RPM</div><div class="value" data-k="avg_rpm">0</div><div class="sub">Alternator <b data-k="avg_hz">0</b> Hz avg</div></div>
+  <div class="kpi"><div class="label">Temperature Zones</div><div class="value" id="tzones" style="font-size:16px;margin-top:8px">—</div><div class="sub">Running tractors</div></div>
+  <div class="kpi accent-warning"><div class="label">Fuel on Reserve</div><div class="value" data-k="fuel_reserve">0</div><div class="sub">Red zone · fleet avg <b data-k="avg_fuel_pct">0</b>%</div></div>
+  <div class="kpi accent-critical"><div class="label">Oil Pressure Lamp</div><div class="value" data-k="oil_red2">0</div><div class="sub">0 V input while running</div></div>
+  <div class="kpi accent-critical"><div class="label">Coolant Level Lamp</div><div class="value" data-k="coolant_red2">0</div><div class="sub">0 V input while running</div></div>
+  <div class="kpi"><div class="label">Avg Battery</div><div class="value"><span data-k="avg_batt" data-dec="1">0</span><small>V</small></div><div class="sub"><b data-k="low_batt">0</b> charging / low alerts</div></div>
+  <div class="kpi accent-warning"><div class="label">Overspeed</div><div class="value" data-k="overspeed">0</div><div class="sub">≥ {{ thresholds.speed.warn }} km/h · max <b data-k="max_speed">0</b></div></div>
+</div>
+
+<div class="section"><h2>Live map &amp; instrument cluster</h2><span class="meta">Select a tractor on the map or in the fleet grid to view its cluster</span></div>
+<div class="grid">
+  <div class="card span-7 mapcard" style="grid-column:span 7">
+    <div class="card-head"><div><h3>Live map</h3><div class="hint" style="margin:0">Marker colour = health status · click to select</div></div>
+      <div class="map-tools"><div class="seg nomargin"><button type="button" data-layer="all" class="active">All</button><button type="button" data-layer="alert">Alerts</button><button type="button" data-layer="running">Running</button></div><button class="btn" id="fitBtn">Fit to fleet</button></div></div>
+    <div id="map"></div>
+    <div class="map-legend"><span><i style="background:var(--good)"></i>Healthy</span><span><i style="background:var(--warn)"></i>Warning</span><span><i style="background:var(--crit)"></i>Critical</span><span><i style="background:var(--s2)"></i>Engine off</span><span><i style="background:var(--muted)"></i>Offline</span><span id="mapCount" style="margin-left:auto"></span></div>
+  </div>
+  <div class="card span-5 clustercard" style="grid-column:span 5;padding:0;min-height:0" id="clusterCard"></div>
+</div>
+
+<div class="section"><h2>Fleet grid</h2>
+  <div class="tbar" style="margin:0"><div class="seg view-toggle" id="viewToggle"><button type="button" data-v="table" class="active">☰ Grid</button><button type="button" data-v="cards">▦ All clusters</button></div></div></div>
+<div class="grid" id="tableWrap">
+  <div class="card span-12" style="min-height:0;padding:0">
+    <div class="table-wrap nox" style="max-height:560px"><table class="ttable gadgets" id="ftable">
+      <colgroup><col style="width:19%"><col style="width:10%"><col style="width:5%"><col style="width:7%"><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:8.5%"><col style="width:7%"><col style="width:9%"><col style="width:4.5%"></colgroup>
+      <thead><tr>
+      <th data-sort="tractor_id">Tractor</th><th data-sort="status">Status</th><th class="c" data-sort="ignition">Ign.</th>
+      <th class="c" data-sort="rpm">RPM</th><th class="c" data-sort="temp_pos">Temperature</th><th class="c" data-sort="fuel_pct">Fuel</th><th class="c" title="Oil pressure · Coolant level inputs">Lamps</th>
+      <th class="c" data-sort="battery">Battery</th><th class="c" data-sort="speed">Speed</th><th class="c" data-sort="hours">Hour meter</th>
+      <th data-sort="ts" title="Last update">Seen</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div>
+<div class="tgrid" id="cards" style="display:none"></div>
+
+<div class="section"><h2>Alerts &amp; fleet analytics</h2><span class="meta">Computed from the latest reading of each tractor</span></div>
+<div class="grid">
+  <div class="card span-3" style="grid-column:span 3;min-height:0"><div class="card-head"><div><h3>Alert feed</h3><div class="hint">Most recent first · <a href="{{ url_for('alerts_page') }}">full log ↗</a></div></div></div><div class="feed compact" id="feed" style="max-height:300px"></div></div>
+  <div class="card span-3" style="grid-column:span 3"><h3>Alerts Today by Type</h3><div class="hint">Since 00:00 · warning vs critical</div><div class="chart"><canvas id="cAlerts"></canvas></div></div>
+  <div class="card span-3" style="grid-column:span 3"><h3>RPM Distribution</h3><div class="hint">Running tractors by band</div><div class="chart"><canvas id="cRpm"></canvas></div></div>
+  <div class="card span-3" style="grid-column:span 3"><h3>Fuel Level Distribution</h3><div class="hint">Tractors by gauge band</div><div class="chart"><canvas id="cFuel"></canvas></div></div>
+</div>
+</div>
+<div class="foot">{{ brand.customer_name }} — {{ brand.report_title }} · Powered by TPL Trakker Limited · {{ brand.dept }}</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TH = {{ thresholds|tojson }};
+const REFRESH_S = {{ refresh_seconds }};
+const STATUS_LABEL = { ok: 'Healthy', stopped: 'Engine off', warning: 'Warning', critical: 'Critical', offline: 'Offline' };
+let lastData = null, view = 'table', sortKey = 'tractor_id', sortDir = 1, mapLayer = 'all', selected = null;
+const charts = {};
+const DIAL = {
+  rpm:   { min: 0, max: 3500, major: 500, minor: 250, scale: 1000, label: 'RPM', sub: 'x1000 r/min', unit: 'r/min', zones: [[TH.rpm.warn, TH.rpm.crit, 'warn'], [TH.rpm.crit, 3500, 'crit']] },
+  speed: { min: 0, max: 40, major: 10, minor: 5, label: 'SPEED', sub: 'km/h', unit: 'km/h', zones: [[TH.speed.warn, TH.speed.crit, 'warn'], [TH.speed.crit, 40, 'crit']] },
+};
+const TEMPZ = { zones: [[0, .30, 'white'], [.30, .80, 'green'], [.80, 1, 'red']], left: 'C', right: 'H', label: 'ENGINE TEMP', icon: W.ICON_TEMP, marks: [[.80, '105°']] };
+const FUELZ = { zones: [[0, .12, 'red'], [.12, 1, 'green']], left: 'E', right: 'F', label: 'FUEL', icon: W.ICON_FUEL, marks: [[.5, '½']] };
+
+const stOf = t => t.status === 'ok' ? (t.ignition ? 'ok' : 'stopped') : t.status;
+const tempLvl = t => !t.ignition ? 'off' : t.temp_pos >= TH.temp.red_pos ? 'crit' : t.temp_pos >= TH.temp.warn_pos ? 'warn' : 'ok';
+const fuelLvl = t => t.fuel_pct == null ? 'off' : t.fuel_pct < TH.fuel.reserve ? 'crit' : t.fuel_pct < .25 ? 'warn' : 'ok';
+const rpmLvl = t => !t.ignition ? 'off' : t.rpm >= TH.rpm.crit ? 'crit' : t.rpm >= TH.rpm.warn ? 'warn' : 'ok';
+const spdLvl = t => !t.ignition ? 'off' : t.speed >= TH.speed.crit ? 'crit' : t.speed >= TH.speed.warn ? 'warn' : 'ok';
+const battLvl = t => t.battery == null ? 'off' : t.battery <= TH.battery.low_crit ? 'crit' : (t.battery <= TH.battery.low_warn || (t.ignition && t.rpm > 1000 && t.battery < 13)) ? 'warn' : 'ok';
+const modeOf = t => !t.ignition ? 'engine off' : (t.speed || 0) > 15 ? 'transport' : (t.speed || 0) > 0.5 ? 'working' : 'idling';
+const zoneName = t => !t.ignition ? '—' : (t.temp_zone || '').toUpperCase();
+
+/* ---------- instrument cluster (shared by selected panel + all-cluster cards) ---------- */
+function clusterHtml(t, compact) {
+  return `<div class="tc-head"><div><div class="id">${t.tractor_id}</div><div class="meta">${t.model || ''} · ${t.site || ''} · ${t.operator || ''}</div></div><span class="pill"></span></div>
+  <div class="cluster">
+    <div class="inst big" data-i="rpm">${W.dialSvg(DIAL.rpm)}<div class="lbl">Engine RPM <span class="hz"></span></div></div>
+    <div class="inst big" data-i="speed">${W.dialSvg(DIAL.speed)}<div class="lbl">Speed (GPS)</div></div>
+    <div class="inst w2" data-i="temp">${W.zoneGaugeSvg(TEMPZ)}<div class="lbl">Temperature · <span class="z"></span></div></div>
+    <div class="inst w2" data-i="fuel">${W.zoneGaugeSvg(FUELZ)}<div class="lbl">Fuel · <span class="z"></span></div></div>
+    <div class="inst w2" data-i="ignition">${W.ignitionSvg()}<div class="lbl">Ignition</div></div>
+    <div class="inst w3" data-i="lamps">${W.lampsSvg()}<div class="lbl">Warning lamps</div></div>
+    <div class="inst w3" data-i="hours">${W.hourMeterSvg()}<div class="lbl">Hour meter</div><div class="vals">Battery <b class="bv"></b> · Today <b class="eh"></b></div></div>
+  </div>
+  <div class="tc-alerts"></div>
+  <div class="tc-foot"><span class="pos"></span><span><span class="ts"></span> · <a class="link" href="${window.SR}/tractor/${t.tractor_id}">History ↗</a></span></div>`;
+}
+function clusterSet(el, t) {
+  const off = t.status === 'offline', ign = !!t.ignition && !off;
+  const I = k => el.querySelector(`[data-i="${k}"]`);
+  const pill = el.querySelector('.pill'), st = stOf(t); pill.className = 'pill ' + st; pill.innerHTML = `<i></i>${STATUS_LABEL[st]}`;
+  let L = off ? 'off' : rpmLvl(t); I('rpm').dataset.level = L; W.dialSet(I('rpm').querySelector('svg'), off || !ign ? null : t.rpm, DIAL.rpm, L, fmt(t.rpm)); I('rpm').querySelector('.hz').textContent = ign ? `· ${fmt(t.alt_hz)} Hz` : '';
+  L = off ? 'off' : spdLvl(t); I('speed').dataset.level = L; W.dialSet(I('speed').querySelector('svg'), off ? null : t.speed, DIAL.speed, L, fmt(t.speed));
+  L = off ? 'off' : tempLvl(t); W.zoneGaugeSet(I('temp').querySelector('svg'), off || !ign ? null : t.temp_pos, L); I('temp').querySelector('.z').textContent = off ? 'no data' : zoneName(t); I('temp').title = `Temp gauge ${fmt(t.temp_v, 2)} V`;
+  L = off ? 'off' : fuelLvl(t); W.zoneGaugeSet(I('fuel').querySelector('svg'), off ? null : t.fuel_pct, L); I('fuel').querySelector('.z').textContent = off ? 'no data' : (t.fuel_pct < TH.fuel.reserve ? 'RESERVE' : fmt(t.fuel_pct * 100) + '%'); I('fuel').title = `Fuel gauge ${fmt(t.fuel_v, 2)} V`;
+  W.ignitionSet(I('ignition').querySelector('svg'), ign); I('ignition').dataset.level = ign ? 'ok' : 'off';
+  const bl = battLvl(t);
+  W.lampsSet(I('lamps').querySelector('svg'), {
+    oil: !ign ? '' : t.oil_di ? 'green' : 'red',
+    coolant: !ign ? '' : t.coolant_di ? 'green' : 'red',
+    battery: off ? '' : bl === 'crit' ? 'red' : bl === 'warn' ? 'amber' : (ign ? 'green' : ''),
+    engine: off ? '' : (t.alerts || []).some(a => a.severity === 'critical') ? 'red' : (t.alerts || []).length ? 'amber' : (ign ? 'green' : ''),
+  });
+  I('lamps').title = `Oil input ${t.oil_di ? '12 V' : '0 V'} · Coolant input ${t.coolant_di ? '12 V' : '0 V'} · Battery ${fmt(t.battery, 1)} V`;
+  W.hourMeterSet(I('hours').querySelector('svg'), t.hours); I('hours').querySelector('.bv').textContent = fmt(t.battery, 1) + ' V'; I('hours').querySelector('.eh').textContent = fmt(t.engine_hours_today, 1) + ' h';
+  el.querySelector('.tc-alerts').innerHTML = (t.alerts || []).map(a => `<span class="${a.severity}">${a.message}</span>`).join('');
+  el.querySelector('.pos').textContent = t.lat ? `${t.lat.toFixed(4)}, ${t.lng.toFixed(4)}` : '';
+  el.querySelector('.ts').textContent = ago(t.ts);
+}
+function renderSelected(rows) {
+  const host = document.getElementById('clusterCard');
+  if (!rows.length) { host.innerHTML = '<div class="empty">No tractor selected.</div>'; return; }
+  if (!selected || !rows.find(t => t.tractor_id === selected)) selected = (rows.find(t => t.status === 'critical') || rows.find(t => t.status === 'warning') || rows[0]).tractor_id;
+  const t = rows.find(x => x.tractor_id === selected);
+  if (host.dataset.id !== t.tractor_id) { host.innerHTML = clusterHtml(t); host.dataset.id = t.tractor_id; }
+  host.className = 'card span-5 clustercard tcard ' + t.status; host.style.cursor = 'default';
+  clusterSet(host, t);
+  document.querySelectorAll('#ftable tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === selected));
+}
+function select(id) { selected = id; if (lastData) { renderSelected(lastData.tractors); } document.getElementById('clusterCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+
+/* ---------- all-cluster cards ---------- */
+function renderCards(rows) {
+  const host = document.getElementById('cards'); if (view !== 'cards') return;
+  const seen = new Set(rows.map(t => t.tractor_id)); [...host.children].forEach(c => { if (!seen.has(c.dataset.id)) c.remove(); });
+  rows.forEach((t, i) => {
+    let el = host.querySelector(`[data-id="${t.tractor_id}"]`);
+    if (!el) { el = document.createElement('div'); el.dataset.id = t.tractor_id; el.innerHTML = clusterHtml(t); host.appendChild(el); }
+    if (host.children[i] !== el) host.insertBefore(el, host.children[i]);
+    el.className = 'tcard ' + t.status; clusterSet(el, t);
+  });
+}
+
+/* ---------- fleet grid ---------- */
+const zoneBadge = t => { const z = t.ignition ? t.temp_zone : null; return `<span class="zb ${z || 'off'}">${z ? z.toUpperCase() : 'OFF'}</span>`; };
+const diBadge = (on, ign) => !ign ? '<span class="di off">—</span>' : on ? '<span class="di green">● 12 V</span>' : '<span class="di red">● 0 V</span>';
+const MINI_RPM = { min: 0, max: 3500, tick: 500, labels: [[0, '0'], [1000, '1'], [2000, '2'], [3000, '3']], showValue: false, zones: [[TH.rpm.warn, TH.rpm.crit, 'warn'], [TH.rpm.crit, 3500, 'crit']] };
+const MINI_SPD = { min: 0, max: 40, tick: 10, labels: [[0, '0'], [20, '20'], [40, '40']], showValue: false, zones: [[TH.speed.warn, TH.speed.crit, 'warn'], [TH.speed.crit, 40, 'crit']] };
+function renderTable(rows) {
+  const tb = document.querySelector('#ftable tbody');
+  const sorted = [...rows].sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null ? -1 : y == null ? 1 : x > y ? 1 : x < y ? -1 : 0) * sortDir; });
+  tb.innerHTML = sorted.map(t => { const st = stOf(t), off = t.status === 'offline', ign = !!t.ignition && !off;
+    const rl = off ? 'off' : rpmLvl(t), sl = off ? 'off' : spdLvl(t), tl = off ? 'off' : tempLvl(t), fl = off ? 'off' : fuelLvl(t), bl = off ? 'off' : battLvl(t);
+    return `<tr data-id="${t.tractor_id}" class="${t.tractor_id === selected ? 'sel' : ''}"><td class="tid">${t.tractor_id}<span class="sub">${t.model || ''} · ${t.site || ''}</span></td>
+      <td><span class="pill ${st}"><i></i>${STATUS_LABEL[st]}</span></td>
+      <td class="c"><span class="ign ${ign ? 'on' : ''}" style="font-size:12px"><span class="led" style="width:9px;height:9px"></span>${ign ? 'ON' : 'OFF'}</span></td>
+      <td class="c" title="${ign ? fmt(t.rpm) + ' rpm · ' + fmt(t.alt_hz) + ' Hz' : 'Engine off'}"><span class="gcell">${W.miniDial(ign ? t.rpm : null, MINI_RPM, rl, ign ? fmt(t.rpm) : '—')}</span></td>
+      <td class="c" title="${ign ? 'Zone ' + (t.temp_zone || '').toUpperCase() + ' · ' + fmt(t.temp_v, 2) + ' V' : 'Engine off'}"><span class="gcell">${W.zoneBar(ign ? t.temp_pos : null, [[0, .3, 'white'], [.3, .8, 'green'], [.8, 1, 'red']], tl, 'C', 'H')}</span></td>
+      <td class="c" title="${off || t.fuel_pct == null ? '' : fmt(t.fuel_pct * 100) + '% · ' + fmt(t.fuel_v, 2) + ' V'}"><span class="gcell">${W.zoneBar(off ? null : t.fuel_pct, [[0, .12, 'red'], [.12, 1, 'green']], fl, 'E', 'F')}</span></td>
+      <td class="c"><span class="gcell">${W.lampDot('oil', !ign ? '' : t.oil_di ? 'green' : 'red', 'Oil pressure input ' + (t.oil_di ? '12 V' : '0 V'))}${W.lampDot('coolant', !ign ? '' : t.coolant_di ? 'green' : 'red', 'Coolant level input ' + (t.coolant_di ? '12 V' : '0 V'))}</span></td>
+      <td class="c"><span class="gcell">${W.miniBattery(off ? null : t.battery, bl, ign && t.battery >= 13)}</span></td>
+      <td class="c" title="${off ? 'No data' : fmt(t.speed) + ' km/h (GPS)'}"><span class="gcell">${W.miniDial(off ? null : t.speed, MINI_SPD, sl, '')}</span></td>
+      <td class="c"><span class="gcell stack">${W.miniLcd(off || t.hours == null ? '-----.-' : (Math.floor(t.hours * 10) / 10).toFixed(1).padStart(7, '0'))}<span class="gv"><small>today ${fmt(t.engine_hours_today, 1)} h</small></span></span></td>
+      <td title="${fmtTs(t.ts)}">${ago(t.ts)}</td></tr>`;
+  }).join('') || '<tr><td colspan="12" class="empty">No tractors match the current filters.</td></tr>';
+  tb.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.id)));
+  document.querySelectorAll('#ftable th[data-sort]').forEach(th => th.querySelector('.dir')?.remove());
+  const th = document.querySelector(`#ftable th[data-sort="${sortKey}"]`); if (th) th.insertAdjacentHTML('beforeend', `<span class="dir">${sortDir > 0 ? '▲' : '▼'}</span>`);
+}
+document.querySelectorAll('#ftable th[data-sort]').forEach(th => th.addEventListener('click', () => { if (sortKey === th.dataset.sort) sortDir *= -1; else { sortKey = th.dataset.sort; sortDir = 1; } if (lastData) renderTable(lastData.tractors); }));
+document.querySelectorAll('#viewToggle button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#viewToggle button').forEach(x => x.classList.toggle('active', x === b)); view = b.dataset.v;
+  document.getElementById('tableWrap').style.display = view === 'table' ? '' : 'none'; document.getElementById('cards').style.display = view === 'cards' ? '' : 'none';
+  if (lastData) renderCards(lastData.tractors);
+}));
+
+/* ---------- feed ---------- */
+function renderFeed(items, meta) {
+  document.getElementById('feed').innerHTML = items.map(a => `<div class="item ${a.severity}"><div class="ic">${meta[a.type]?.icon || '⚠'}</div>
+    <div class="msg">${a.tractor_id} — ${a.message}${a.ended_at ? '' : '<span class="open">OPEN</span>'}<small>${meta[a.type]?.label || a.type} · ${a.ended_at ? 'lasted ' + Math.max(1, Math.round((DT.fromISO(a.ended_at, { zone: 'utc' }) - DT.fromISO(a.started_at, { zone: 'utc' })) / 60000)) + ' min' : 'ongoing'}</small></div>
+    <div class="when"><b>${fmtTs(a.started_at, 'HH:mm')}</b>${fmtTs(a.started_at, 'dd MMM')}</div></div>`).join('') || '<div class="empty">No alerts recorded.</div>';
+}
+
+/* ---------- map ---------- */
+let map = null, markerLayer = null;
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([30.3, 72.4], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+  // The map lives in a CSS-grid card. If Leaflet measures a transient (pre-layout) size, its tiles spill
+  // out of the card. Re-measure once the container has its final size, and on every later resize.
+  const el = document.getElementById('map');
+  const fix = () => { if (map) map.invalidateSize(); };
+  requestAnimationFrame(fix); setTimeout(fix, 250);
+  if (window.ResizeObserver) new ResizeObserver(fix).observe(el);
+}
+function drawMap(rows) {
+  if (!map) return; markerLayer.clearLayers();
+  const pts = rows.filter(t => t.lat && (mapLayer === 'all' || (mapLayer === 'alert' && (t.status === 'warning' || t.status === 'critical')) || (mapLayer === 'running' && t.ignition && t.status !== 'offline')));
+  pts.forEach(t => {
+    const cls = stOf(t); const size = t.status === 'critical' ? 15 : t.tractor_id === selected ? 14 : 11;
+    const m = L.marker([t.lat, t.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${cls} ${t.tractor_id === selected ? 'sel' : ''}" style="width:${size}px;height:${size}px"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }) });
+    m.bindTooltip(`<b>${t.tractor_id}</b> · ${t.ignition ? fmt(t.rpm) + ' rpm · ' : 'engine off · '}${zoneName(t)} · fuel ${fmt((t.fuel_pct || 0) * 100)}%`, { direction: 'top', offset: [0, -8] });
+    m.on('click', () => select(t.tractor_id));
+    markerLayer.addLayer(m);
+  });
+  document.getElementById('mapCount').textContent = `${pts.length} tractor${pts.length === 1 ? '' : 's'} plotted`;
+}
+function fitMap() { if (!map || !markerLayer.getLayers().length) return; map.fitBounds(L.featureGroup(markerLayer.getLayers()).getBounds().pad(0.2)); }
+document.querySelectorAll('[data-layer]').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('[data-layer]').forEach(x => x.classList.toggle('active', x === b)); mapLayer = b.dataset.layer; if (lastData) drawMap(lastData.tractors); }));
+document.getElementById('fitBtn').addEventListener('click', fitMap);
+
+/* ---------- charts ---------- */
+function mk(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+function renderCharts(d) {
+  const s = d.summary;
+  mk('cRpm', { type: 'bar', data: { labels: ['< 1000', '1000–1500', '1500–2000', '2000–2500', '> 2500'], datasets: [{ data: s.rpm_bands, backgroundColor: [SERIES[1], SERIES[1], GOOD, GOOD, WARN], borderRadius: 6, maxBarThickness: 46 }] }, options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } } } } });
+  mk('cFuel', { type: 'bar', data: { labels: ['Reserve', '12–25%', '25–50%', '50–75%', '75–100%'], datasets: [{ data: s.fuel_bands, backgroundColor: [CRIT, WARN, SERIES[1], GOOD, GOOD], borderRadius: 6, maxBarThickness: 46 }] }, options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } } } } });
+  const types = Object.keys(d.alert_meta).filter(t => t !== 'offline'); const w = {}, c = {}; s.alerts_today.forEach(a => { (a.severity === 'critical' ? c : w)[a.type] = a.n; });
+  mk('cAlerts', { type: 'bar', data: { labels: types.map(t => d.alert_meta[t].label), datasets: [{ label: 'Warning', data: types.map(t => w[t] || 0), backgroundColor: WARN, borderRadius: 4, maxBarThickness: 22 }, { label: 'Critical', data: types.map(t => c[t] || 0), backgroundColor: CRIT, borderRadius: 4, maxBarThickness: 22 }] }, options: { maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { position: 'bottom' } }, scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } }, y: { stacked: true, grid: { display: false } } } } });
+}
+
+/* ---------- render ---------- */
+function render(d) {
+  lastData = d; const s = d.summary;
+  document.getElementById('dash').classList.remove('loading');
+  document.getElementById('generated').textContent = 'Data as of ' + fmtTs(d.generated, 'dd MMM yyyy HH:mm:ss');
+  document.querySelectorAll('[data-k]').forEach(el => { let k = el.dataset.k, v = s[k];
+    if (k === 'oil_red2') v = s.oil_red; if (k === 'coolant_red2') v = s.coolant_red; if (k === 'eh_avg') v = s.total ? s.engine_hours_today / s.total : 0;
+    countUp(el, v ?? 0, '', k === 'eh_avg' ? 1 : +(el.dataset.dec || 0)); });
+  document.getElementById('tzones').innerHTML = `<span class="zb white">${s.temp_zones.white}</span> <span class="zb green">${s.temp_zones.green}</span> <span class="zb red">${s.temp_zones.red}</span>`;
+  document.getElementById('ringBar').setAttribute('stroke-dasharray', `${s.health_pct / 100 * 264} 264`); document.getElementById('ringPct').textContent = s.health_pct.toFixed(0) + '%';
+  document.getElementById('ringBar').style.stroke = s.critical ? CRIT : s.warning ? WARN : GOOD;
+  const tot = Math.max(1, s.total);
+  document.getElementById('healthStack').innerHTML = [[s.healthy, GOOD], [s.warning, WARN], [s.critical, CRIT], [s.offline, MUTED]].map(([n, c]) => `<i style="width:${n / tot * 100}%;background:${c}"></i>`).join('');
+  const mx = Math.max(1, ...s.rpm_bands); const bl = ['< 1000', '1000–1500', '1500–2000', '2000–2500', '> 2500'];
+  document.getElementById('rpmBars').innerHTML = s.rpm_bands.map((n, i) => `<i style="height:${Math.max(8, n / mx * 100)}%;background:${i >= 4 ? WARN : SERIES[1]}" title="${bl[i]} rpm: ${n}"></i>`).join('');
+  document.getElementById('scope').textContent = `${s.total} tractor${s.total === 1 ? '' : 's'} in view · ${s.sites} site${s.sites === 1 ? '' : 's'}`;
+  document.getElementById('navLiveCount').textContent = s.running + '/' + s.total; document.getElementById('navAlertCount').textContent = s.open_alerts || '';
+  renderTable(d.tractors); renderSelected(d.tractors); renderCards(d.tractors); renderFeed(d.recent_alerts, d.alert_meta); drawMap(d.tractors); renderCharts(d);
+}
+themeListeners.push(() => { if (lastData) renderCharts(lastData); });
+
+/* ---------- filters + loading ---------- */
+const inputs = [...document.querySelectorAll('#filters [data-arg]')];
+function params() { const p = new URLSearchParams(); inputs.forEach(i => { if (i.value) p.set(i.dataset.arg, i.value); }); return p; }
+function fillOptions(o) { inputs.filter(i => i.tagName === 'SELECT' && o[i.dataset.arg]).forEach(sel => { const cur = sel.value; const first = sel.options[0].outerHTML; sel.innerHTML = first + o[sel.dataset.arg].map(v => `<option>${v}</option>`).join(''); sel.value = cur; }); }
+let left = REFRESH_S, fitted = false;
+async function load() {
+  document.getElementById('filterStatus').textContent = 'Loading…';
+  const r = await fetch('/api/live?' + params()); if (r.status === 401) { location.href = '/login'; return; }
+  const d = await r.json(); if (!r.ok) { document.getElementById('filterStatus').textContent = '⚠ ' + (d.error || 'request failed'); left = REFRESH_S; return; } fillOptions(d.options); render(d); left = REFRESH_S;
+  document.getElementById('filterStatus').textContent = `${d.summary.total} tractors`;
+  if (!fitted && d.tractors.some(t => t.lat)) { fitMap(); setTimeout(fitMap, 350); fitted = true; }
+}
+setInterval(() => { left--; if (left <= 0) load(); }, 1000);   // auto-refresh (manual button removed)
+inputs.forEach(i => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { clearTimeout(window._q); window._q = setTimeout(load, i.tagName === 'SELECT' ? 0 : 300); }));
+document.getElementById('clear').addEventListener('click', () => { inputs.forEach(i => i.value = ''); load(); });
+exportMenu('exportMenu', x => { const p = params().toString(); if (x === 'xlsx') location.href = window.SR + '/export/live.xlsx?' + p; else if (x === 'csv') location.href = window.SR + '/export/live.csv?' + p; else printPage(); });
+initMap(); load();
+</script>
+{% endblock %}

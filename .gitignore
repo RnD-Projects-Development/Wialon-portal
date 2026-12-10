@@ -35,3 +35,23 @@ alert_preview.html
 *.md
 *.xlsx
 supabase_size_check.sql
+
+# --- Not part of the app ---
+# update bundles handed around by hand
+update_*.zip
+
+# AGTL tractor dashboard runtime SQLite (mounted app)
+agtl/telemetry.db
+agtl/telemetry.db-shm
+agtl/telemetry.db-wal
+agtl/__pycache__/
+
+# local scratch / data dumps / logs
+run_combined.*.log
+_compare/
+_debug_seatbelt/
+_screens/
+_tcs_merge/
+_deploy/
+export_cache/
+__pycache__/

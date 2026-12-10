@@ -34,7 +34,9 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from regions import ALIASES, CITIES, city_in, group_region  # noqa: F401  (shared with the portal)
 from dashboard_data import speed_of   # the same speed the portal dashboard uses
 
-# Wialon writes the region into the notification text as "Region: <name>" before the verb.
+# Wialon writes the region into the notification text as "Region: <name>" before the verb, sometimes with
+# no space: "CCJ-123-Region: Karachitriggered Seat Belt ...", "CCF-480 -Region: Islamabad recorded 93 km/h".
+REGION_IN_TEXT = re.compile(r"Region:\s*(.*?)\s*(?:triggered|recorded)\b")
 # Palette: Space Cadet (#25344F), Slate Gray (#617891), Tan (#D5B893), Coffee (#6F4D38), Caput Mortuum (#632024)
 SPACE_CADET = "25344F"
 LIGHT_TAN = "F5EFE6"
@@ -115,10 +117,14 @@ DATA_COLUMNS = [
     ("Day / Night", 11, "center", False, None),
     ("Rest Taken (min)", 13, "center", False, "0.0"),
 ]
+# Last, so the Summary formulas' column letters stay where they are; only for a fleet with seat belt sensors
+SEATBELT_COLUMN = ("Seatbelt", 14, "center", False, None)
 
 
-def build_workbook(payload, type_labels):
-    """payload is the portal's report_payload(); type_labels is key -> label. Returns workbook bytes."""
+def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False):
+    """payload is the portal's report_payload(); type_labels is key -> label; seatbelt adds the seat belt
+    state at each violation as the Violation Data sheet's last column. Returns workbook bytes."""
+    columns = DATA_COLUMNS + ([SEATBELT_COLUMN] if seatbelt else [])
     violations = sorted((v for item in payload["vehicles"] for v in item["violations"]),
                         key=lambda v: v["time_unix"])
     labels = list(type_labels.values())
@@ -126,7 +132,7 @@ def build_workbook(payload, type_labels):
 
     # ------------------------------------------------------------------ Violation Data
     data = wb.create_sheet("Violation Data")
-    sheet_head(data, [c[0] for c in DATA_COLUMNS], [c[1] for c in DATA_COLUMNS])
+    sheet_head(data, [c[0] for c in columns], [c[1] for c in columns])
     band = PatternFill("solid", fgColor=LIGHT_TAN)
     for number, vio in enumerate(violations, start=2):
         telemetry = vio.get("telemetry") or {}
@@ -138,7 +144,9 @@ def build_workbook(payload, type_labels):
                   raw_region, grouped, source, speed_of(vio),
                   location, details, vio.get("lat"), vio.get("lon"),
                   vio.get("continuous_drive_minutes"), vio.get("period"), vio.get("rest_minutes")]
-        for index, (value, column) in enumerate(zip(values, DATA_COLUMNS), 1):
+        if seatbelt:
+            values.append(telemetry.get("seatbelt"))
+        for index, (value, column) in enumerate(zip(values, columns), 1):
             _title, _width, align, wrap, fmt = column
             cell = data.cell(row=number, column=index, value=value)
             cell.font = Font(name="Arial", size=10)
@@ -158,7 +166,7 @@ def build_workbook(payload, type_labels):
                                    "Dashboard follows this column.")
     data.add_data_validation(review)
     review.add("H2:H" + str(last))
-    data.auto_filter.ref = "A1:" + get_column_letter(len(DATA_COLUMNS)) + str(last)
+    data.auto_filter.ref = "A1:" + get_column_letter(len(columns)) + str(last)
     data.freeze_panes = "A2"
     data.print_title_rows = "1:1"
     data.page_setup.orientation = "landscape"
@@ -233,12 +241,11 @@ def build_workbook(payload, type_labels):
     dash.title = "Dashboard"
     region_end, type_end = 2 + len(regions), 2 + len(labels)
 
-    title = dash.cell(row=1, column=1, value="UNILEVER FLEET - DRIVER VIOLATION DASHBOARD")
+    title = dash.cell(row=1, column=1, value=f"{fleet_label.upper()} FLEET - DRIVER VIOLATION DASHBOARD")
     title.font = Font(name="Arial", size=20, bold=True, color=SPACE_CADET)
     dash.merge_cells("A1:R1")
     subtitle = dash.cell(row=3, column=1, value=(
-        "Reporting period: %s - %s PKT  (%s)   |   Source: Wialon Remote API, read live by the "
-        "violations portal   |   Generated %s PKT"
+        "Reporting period: %s - %s PKT  (%s)   |   Generated %s PKT"
         % (payload["from"], payload["to"], payload["label"], payload["generated_at"])))
     subtitle.font = Font(name="Arial", size=10, italic=True, color=GREY)
     dash.merge_cells("A3:R3")
@@ -248,7 +255,7 @@ def build_workbook(payload, type_labels):
         ("GENUINE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"GENUINE"))' % rng("H"), "0"),
         ("FALSE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"FALSE"))' % rng("H"), "0"),
         ("PENDING REVIEW", "=$A$6-$C$6-$E$6", "0"),
-        ("GENUINE %", '=IF($C$6+$E$6=0,"not reviewed",$C$6/($C$6+$E$6))', "0%"),
+        ("GENUINE %", '=IF($A$6=0,"no events",$C$6/$A$6)', "0%"),
         ("VEHICLES INVOLVED", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("B"), rng("B"), rng("B")), "0"),
         ("REGIONS", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("J"), rng("J"), rng("J")), "0"),
         ("MAX SPEED (km/h)", "=IFERROR(MAX(%s),0)" % rng("L"), "0"),
@@ -307,19 +314,8 @@ def build_workbook(payload, type_labels):
     mix.set_categories(Reference(summary, min_col=17, min_row=3, max_row=region_end))
     dash.add_chart(mix, "J29")
 
-    derived = sum(1 for v in violations if region_of(v)[2] != "Event text")
-    note = dash.cell(row=50, column=1, value=(
-        'Note: "Region" is read from the Region tag inside each Wialon event text. %d of %d events '
-        'carried no tag; those are marked "Derived from Location" on the data sheet and grouped by the '
-        'city in their address. "Remarks" is a reviewer judgement, not something Wialon reports: fill '
-        'the Genuine / False dropdown on the data sheet and every figure and chart above updates.'
-        % (derived, len(violations))))
-    note.font = Font(name="Arial", size=9, italic=True, color=GREY)
-    note.alignment = Alignment(vertical="top", wrap_text=True)
-    dash.merge_cells("A50:R51")
-
     dash.sheet_view.showGridLines = False
-    dash.print_area = "A1:R52"
+    dash.print_area = "A1:R48"
     dash.page_setup.orientation = "landscape"
     dash.page_setup.fitToWidth = 1
     dash.page_setup.fitToHeight = 0

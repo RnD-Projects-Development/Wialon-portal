@@ -7,6 +7,7 @@ them up on the server (dashboard_data.py); the page only draws them.
 The look comes from theme.py, shared with the portal, so the two pages cannot drift apart.
 """
 
+import date_picker
 import review_modal
 import theme
 
@@ -17,40 +18,40 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Violations Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-"""  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
+  <!-- Leaflet: the map drawer in the review workbench's telemetry history (review_modal.py) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+"""  + theme.FAVICON_CHART + theme.THEME_HEAD + theme.skin() + r"""  <style>
+    /* This page's layout follows the window, as it always has: the charts are sized to fit one screen, so its
+       rem-based sizes scale with the window (theme.py fixes the root at 16px for the other pages). Text
+       sizes are fixed pixels, the same as everywhere else. */
+    html { font-size: clamp(12px, min(1vw, 1.8vh), 18px); }
     /* The violations page's grid: header row + main; main = one row of headline cards, and the charts
        taking the rest of the window, with the same gaps, padding and 120rem container */
-    .app-shell { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+    .app-shell { height: 100vh; height: 100dvh; overflow: hidden; }
+    .app-shell > .app-body { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
     .app-main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 1rem; padding: 1.125rem 1.75rem 1.25rem;
                 width: 100%; max-width: 120rem; margin: 0 auto; min-height: 0; box-sizing: border-box; }
     .charts { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; min-height: 0; }
 
-    .topbar { background: var(--slate); box-shadow: 0 2px 10px rgba(43, 36, 36, 0.25); }
-    .logo { background: linear-gradient(135deg, var(--brand-deep), var(--brand) 55%, var(--accent)); border: 1px solid rgba(255, 255, 255, 0.15); }
-    .muted { color: var(--ice); }
     .presets { background: var(--slate-deep); border: 1px solid var(--slate-deep); }
     .preset { color: var(--ice); }
     .preset:hover { color: #FFFFFF; background: rgba(255, 255, 255, 0.12); }
     .preset.on { color: #FFFFFF; background: var(--brand); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); border: 1px solid var(--brand); }
-    .btn-ghost { color: var(--ink); background: var(--card); border: 1px solid var(--edge2); }
-    .btn-ghost:hover { background: var(--rail); border-color: var(--accent); }
-    .btn-ghost i { color: var(--accent); }
-    .btn-main { color: var(--ice-lt); background: var(--brand); border: 1px solid var(--brand); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
-    .btn-main:hover { background: var(--brand-deep); }
 
-    .surface { background: var(--card); border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(64, 55, 55, 0.07); }
+    .surface { background: var(--card); border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(var(--shadow-rgb), 0.07); }
     /* Headline cards: one row of nine numbers and a wider period card; sizes are rem-based, so the
        numbers shrink with the cards on smaller windows */
     .kpis { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)) minmax(0, 1.8fr); gap: 0.75rem; }
     .kpi { padding: 1rem; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;
            border: none; }
     .kpi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; }
-    .kpi-head .kpi-label { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    .kpi-head .kpi-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
                            line-height: 1.25; min-height: 2.5em; }
-    .kpi-head i { font-size: 0.85rem; flex-shrink: 0; margin-top: 0.1rem; }
+    .kpi-head i { font-size: 13.6px; flex-shrink: 0; margin-top: 0.1rem; }
     /* Solid tiles, like the portal's: near-white label over the fill, white number. Each tile's colour
        says what it counts rather than following the page palette: rust for the headline total, steel
        blue for the fleet, teal for places, green for Genuine, red for False,
@@ -72,31 +73,32 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .kpi-wide.surface    { --kpi: var(--slate-deep); }
 
     .panel { display: flex; flex-direction: column; min-height: 0; position: relative; padding: 0.9rem 1.25rem 0.75rem; }
-    .panel h2 { font-size: 1rem; font-weight: 700; color: var(--ink); margin: 0 0 0.15rem; }
-    .panel .hint { font-size: 0.75rem; color: var(--ink2); margin-bottom: 0.5rem; }
+    .panel h2 { font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 0.15rem; }
+    .panel .hint { font-size: 12px; color: var(--ink2); margin-bottom: 0.5rem; }
     .chart-box { position: relative; flex: 1; min-height: 0; }
     /* The drill-down that lists real violations rather than counts; it takes the canvas's slot */
     .list-box { flex: 1; min-height: 0; overflow: auto; margin: 0 -0.35rem; }
     .list-box.hidden, .chart-box.hidden { display: none; }
     .vrow { display: grid; grid-template-columns: 11.5rem 7.5rem minmax(0, 1fr) 5.5rem; gap: 0.6rem;
+    .vrow.with-sb { grid-template-columns: 11.5rem 7.5rem minmax(0, 1fr) 6.5rem 5.5rem; }
             align-items: center; padding: 0.42rem 0.6rem; border-radius: 0.5rem; cursor: pointer;
-            font-size: 0.78rem; }
+            font-size: 12.5px; }
     .vrow + .vrow { border-top: 1px solid var(--edge); }
     .vrow:hover { background: var(--hover); }
     .vrow .t { font-family: ui-monospace, monospace; color: var(--ink); white-space: nowrap; }
     .vrow .v { font-family: ui-monospace, monospace; font-weight: 700; color: var(--brand-deep); }
     .vrow .d { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .vchip { justify-self: end; padding: 0.08rem 0.5rem; border-radius: 999px; font-size: 0.68rem;
+    .vchip { justify-self: end; padding: 0.08rem 0.5rem; border-radius: 999px; font-size: 10.9px;
              font-weight: 700; border: 1px solid; white-space: nowrap; }
     .vchip.genuine { background: var(--ok-soft);     color: var(--ok-deep);     border-color: var(--ok); }
     .vchip.false   { background: var(--danger-soft); color: var(--danger);      border-color: var(--danger); }
     .vchip.pending { background: var(--rail);        color: var(--ink2);        border-color: var(--edge2); }
-    .list-note { padding: 0.5rem 0.6rem; font-size: 0.72rem; color: var(--ink3); }
-""" + review_modal.STYLES + r"""
-    .empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--ink3); font-size: 0.875rem; }
+    .list-note { padding: 0.5rem 0.6rem; font-size: 11.5px; color: var(--ink3); }
+""" + review_modal.STYLES + date_picker.STYLES + r"""
+    .empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--ink3); font-size: 14px; }
     .loading .chart-box canvas { opacity: 0.25; transition: opacity 0.2s; }
     .stale { color: var(--accent-deep) !important; }
-    #toast { background: var(--card); border: 1px solid var(--accent); color: var(--ink); box-shadow: 0 12px 30px rgba(64, 55, 55, 0.22); }
+    .kpi .stale { color: #FFC978 !important; font-weight: 700; }   /* readable on the dark period tile */
 
     .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
     .custom-scrollbar::-webkit-scrollbar-track { background: var(--rail); }
@@ -106,6 +108,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     /* Narrow or very short windows: fall back to normal page scrolling, as the violations page does */
     @media (max-width: 1023px), (max-height: 540px) {
       .app-shell { height: auto; overflow: visible; }
+      .app-shell > .app-body { height: auto; display: flex; }
       .app-main { grid-template-rows: none; }
       .charts { grid-template-columns: 1fr; grid-template-rows: none; }
       .chart-box { height: 22rem; flex: none; }
@@ -113,48 +116,38 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     @media (max-width: 1023px) {
       .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .kpi-wide { grid-column: span 3; }
-      .topbar > div { height: auto; flex-wrap: wrap; row-gap: 0.6rem; padding-top: 0.7rem; padding-bottom: 0.7rem; }
     }
     @media (max-width: 640px) {
       .app-main { padding: 0.75rem 1rem 1rem; }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kpi-wide { grid-column: span 2; }
-      .topbar > div { padding-left: 1rem; padding-right: 1rem; }
-      .topbar .actions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; row-gap: 0.5rem; }
+      .ffc-nav-inner { padding-left: 1rem; padding-right: 1rem; }
     }
   </style>
 </head>
 <body>
 """ + review_modal.MARKUP + r"""
-<div class="app-shell">
-  <header class="topbar z-40">
-    <div class="max-w-[120rem] mx-auto px-7 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3.5 min-w-0">
-        <div class="logo w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
-          <i class="fa-solid fa-chart-column text-white text-lg"></i>
-        </div>
-        <div class="min-w-0">
-          <h1 class="font-bold text-xl leading-tight tracking-tight truncate text-white">Violations Dashboard</h1>
-          <p class="text-xs muted font-mono truncate">Unilever fleet · all times PKT (UTC+5)</p>
-        </div>
+<div class="app-shell side-shell">
+  <!-- SIDE MENU (theme.side_menu): pages, the period, Export, Sign out -->
+  """ + theme.side_menu(theme.brand("Unilever fleet · Dashboard"), r"""
+    <div class="side-label">Pages</div>
+    <button onclick="backToViolations()" title="Violations" class="ffc-link"><i class="fa-solid fa-table-list"></i><span class="side-text">Violations</span></button>
+    <span class="ffc-link active" title="Unilever fleet · all times PKT (UTC+5)"><i class="fa-solid fa-chart-column"></i><span class="side-text">Dashboard</span></span>
+    <div id="side-period">
+      <div class="side-label">Period</div>
+      <div id="period-buttons" class="presets inline-flex p-0.5 rounded-xl" title="Whole days ending yesterday; today is never included">
+        <button data-preset="1D" onclick="load('1D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">1D</button>
+        <button data-preset="7D" onclick="load('7D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">7D</button>
+        <button data-preset="15D" onclick="load('15D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">15D</button>
+        <button data-preset="30D" onclick="load('30D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">30D</button>
       </div>
-      <div class="actions flex items-center gap-3 shrink-0">
-        <div class="presets inline-flex p-0.5 rounded-xl" title="Whole days ending yesterday; today is never included">
-          <button data-preset="1D" onclick="load('1D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">1D</button>
-          <button data-preset="7D" onclick="load('7D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">7D</button>
-          <button data-preset="15D" onclick="load('15D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">15D</button>
-          <button data-preset="30D" onclick="load('30D')" class="px-3.5 py-1.5 rounded-lg text-sm font-bold transition">30D</button>
-        </div>
-        <button onclick="downloadExcel()" title="The same dashboard as an Excel workbook, with the data behind it" class="btn-ghost px-3.5 py-2 rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
-          <i class="fa-solid fa-file-excel"></i><span>Excel</span>
-        </button>
-        <button onclick="backToViolations()" class="btn-main px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 shadow-sm">
-          <i class="fa-solid fa-table-list"></i><span>Violations</span>
-        </button>
-      </div>
+      <div id="range-picker" class="side-range"></div>
     </div>
-  </header>
+    <div class="side-label">Actions</div>
+    <button onclick="downloadExcel()" title="Export: the same dashboard as an Excel workbook, with the data behind it" class="ffc-link"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export</span></button>""",
+    """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + r"""
 
+  <div class="app-body">
   <main class="app-main">
 
     <!-- HEADLINE CARDS: one row -->
@@ -249,10 +242,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       </div>
     </section>
   </main>
+  """ + theme.client_block(theme.UNILEVER_FOOTER) + r"""
+  </div>
 </div>
 
 
-<div id="toast" class="fixed bottom-6 right-6 hidden max-w-md p-3.5 rounded-xl shadow-2xl text-sm z-50"></div>
 
 <script>
   const PRESETS = ['1D', '7D', '15D', '30D'];
@@ -280,10 +274,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     NIGHT_DRIVING: tok('info'),
     SEAT_BELT_DISCONNECTED: tok('teal'),
     DELAY_DRIVER_SEAT_BELT: tok('coffee'),
-    SEAT_BELT_IGNITION_OFF: tok('slate')
+    SEAT_BELT_IGNITION_OFF: tok('slate'),
+    DRIVER_DOOR: tok('teal'),
+    VAULT_DOOR: tok('coffee'),
+    PANIC: tok('brand')
   };
   const VERDICT_COLORS = { genuine: tok('ok'), false: tok('danger'), pending: tok('edge2') };
-  let preset = '7D';
+  let preset = '7D';                 // a shortcut, or a custom range of archived days ('2026-10-12~2026-10-18')
+  let rangePicker = null;
+  const isPeriod = key => key === 'LIVE' || PRESETS.includes(key) || !!RangePicker.parse(key);
   let charts = {};
   // Each period is fetched once and kept here; the browser also keeps it across pages, and the server
   // answers "unchanged" to its version check until the archive or a review changes it.
@@ -301,12 +300,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     return m ? `${d} ${MONTHS[m - 1]}${withYear ? ' ' + t.slice(0, 4) : ''}` : t;
   }
   function stamp(text) { const t = String(text || ''); return `${day(t)} ${t.slice(11, 16)}`; }
-  function toast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.remove('hidden');
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => el.classList.add('hidden'), 6000);
+  // Messages use FFC's notifications (theme.py notify)
+  function toast(msg, type = 'info') {
+    window.notify(type, msg);
   }
 
   function setPresetButtons() {
@@ -314,6 +310,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const on = b.dataset.preset === preset;
       b.className = `preset px-3.5 py-1.5 rounded-lg text-sm font-bold transition ${on ? 'on' : ''}`;
     });
+    if (rangePicker) rangePicker.set(RangePicker.parse(preset));
   }
 
   // ------------------------------------------------------------------ cards
@@ -324,7 +321,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (!opts || !opts.mode) return;
       const { ctx } = chart;
       ctx.save();
-      ctx.font = `600 ${Math.round(Chart.defaults.font.size)}px Inter, sans-serif`;
+      ctx.font = `600 ${Math.round(Chart.defaults.font.size)}px Gudea, sans-serif`;
       ctx.textBaseline = 'middle';
       chart.data.datasets.forEach((ds, di) => {
         const meta = chart.getDatasetMeta(di);
@@ -362,14 +359,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         const point = points[i];
         const radius = el.options.radius;
         if (radius >= size * 0.85) {                      // the count only when it fits inside
-          ctx.font = '700 ' + Math.round(size * 0.85) + 'px Inter, sans-serif';
+          ctx.font = '700 ' + Math.round(size * 0.85) + 'px Gudea, sans-serif';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = PAL.card;
           ctx.fillText(num(point.veh.total), el.x, el.y);
         }
         // Bubbles come biggest first, so the busiest vehicles win the space; a plate that would
         // touch one already drawn is left to the tooltip rather than smudged over its neighbour.
-        ctx.font = '600 ' + Math.round(size * 0.82) + 'px Inter, sans-serif';
+        ctx.font = '600 ' + Math.round(size * 0.82) + 'px Gudea, sans-serif';
         const text = point.veh.vehicle;
         const half = ctx.measureText(text).width / 2 + 3;
         const top = el.y + radius + 3;
@@ -386,11 +383,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   };
 
   function chartDefaults() {
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
     Chart.defaults.color = PAL.text2;
     Chart.defaults.borderColor = PAL.grid;
-    Chart.defaults.font.family = 'Inter, sans-serif';
-    Chart.defaults.font.size = Math.round(rem * 0.78);
+    Chart.defaults.font.family = 'Gudea, sans-serif';
+    Chart.defaults.font.size = 12;   // fixed, as on FFC (Chart.js's own default there)
     Chart.defaults.maintainAspectRatio = false;
     Chart.defaults.plugins.legend.labels.boxWidth = 10;
     Chart.defaults.plugins.legend.labels.boxHeight = 10;
@@ -421,10 +417,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   // Rust glow under the hourly line
   function glow(ctx) {
     const area = ctx.chart.chartArea;
-    if (!area) return 'rgba(143, 59, 59, 0.12)';
+    if (!area) return `rgba(${tok('brand-rgb')}, 0.12)`;
     const g = ctx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-    g.addColorStop(0, 'rgba(143, 59, 59, 0.30)');
-    g.addColorStop(0.55, 'rgba(253, 220, 220, 0.35)');
+    g.addColorStop(0, `rgba(${tok('brand-rgb')}, 0.30)`);
+    g.addColorStop(0.55, `rgba(${tok('brand-rgb')}, 0.08)`);
     g.addColorStop(1, 'rgba(250, 252, 252, 0)');
     return g;
   }
@@ -479,7 +475,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     NIGHT_DRIVING: 'Night Driving',
     DELAY_DRIVER_SEAT_BELT: 'Delay Driver SB',
     SEAT_BELT_DISCONNECTED: 'SB Disconnected',
-    SEAT_BELT_IGNITION_OFF: 'SB On - Ign Off'
+    SEAT_BELT_IGNITION_OFF: 'SB On - Ign Off',
+    DRIVER_DOOR: 'Driver Door',
+    VAULT_DOOR: 'Vault Door',
+    PANIC: 'Panic'
   };
   const REGION_HINT = "Grouped by the vehicle's depot region in Wialon: where it works, not where the violation happened";
   // UNASSIGNED_REGION comes from review_modal.py: it is not a region, just the fallback for a vehicle
@@ -721,17 +720,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     box.innerHTML =
       (data.truncated ? `<div class="list-note">Showing the newest ${num(data.shown)} of ${num(data.total)} — open the portal for the full list</div>` : '')
       + rows.map(v => `
-        <div class="vrow" data-plate="${esc(v.vehicle || '')}" data-key="${esc(v.vehicle_id + '|' + row.key + '|' + v.time_unix)}"
+        <div class="vrow${HAS_SEATBELT ? ' with-sb' : ''}" data-plate="${esc(v.vehicle || '')}" data-key="${esc(v.vehicle_id + '|' + row.key + '|' + v.time_unix)}"
              data-vid="${v.vehicle_id}" onclick="openReview(this.dataset.plate, this.dataset.vid, this.dataset.key)" title="${esc(v.location || '')}">
           <span class="t">${esc(v.time || '')}</span>
           <span class="v">${esc(v.vehicle || '')}</span>
           <span class="d">${esc(v.driver || 'Unassigned')}${v.location ? ' · ' + esc(v.location) : ''}</span>
+          ${HAS_SEATBELT ? `<span>${seatbeltChip(v.seatbelt)}</span>` : ''}
           ${chip(v.verdict)}
         </div>`).join('');
     box.scrollTop = 0;
   }
 
-""" + review_modal.SCRIPT + r"""
+""" + review_modal.SCRIPT + date_picker.SCRIPT + r"""
   // Clicking anything on this page opens the review workbench over the dashboard. The violations
   // come from the server, since this page only holds counts; the numbers behind it are refetched
   // once the workbench closes, so they agree with whatever was just decided.
@@ -748,10 +748,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     typeLabel: key => typeLabelOf(key),
     typeBadge: key => {
       const colour = TYPE_COLORS[key] || PAL.text3;
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[0.6875rem] font-bold"
+      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold"
         style="background:${colour}22; color:${colour}; border:1px solid ${colour}66">${esc(typeLabelOf(key))}</span>`;
     },
-    toast: (title, message) => toast(`${title}: ${message}`),
+    toast: (title, message) => window.notify('error', title, message),
     violations: async ctx => {
       const res = await fetch(`/api/dashboard/vehicle-violations?preset=${preset}&vehicleId=${encodeURIComponent(ctx.vehicleId)}`);
       const data = await res.json();
@@ -775,7 +775,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   // ------------------------------------------------------------------ loading
   async function load(next) {
-    preset = PRESETS.includes(next) ? next : preset;
+    preset = isPeriod(next) ? next : preset;
     setPresetButtons();
     history.replaceState(null, '', `/dashboard?preset=${preset}`);
     const wanted = preset, request = ++dashRequest;
@@ -796,8 +796,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     } catch (e) {
       if (request !== dashRequest) return;
       if (!kept) {
-        toast(e.message);
-        document.getElementById('period').textContent = 'Failed to load';
+        if (!LIVE_ONLY) toast(e.message, 'error');      // live: the next check retries, and the page says why
+        document.getElementById('period').textContent = LIVE_ONLY ? 'Waiting for Wialon' : 'Failed to load';
       }
     } finally {
       if (request === dashRequest) document.getElementById('charts').classList.remove('loading');
@@ -826,7 +826,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       set('kpi-pending', num(c.pending));
       tip('kpi-pending', c.total ? `${Math.round(100 * c.pending / c.total)}% not reviewed yet` : '');
       set('kpi-pct', c.genuine_pct === null ? '—' : `${c.genuine_pct}%`);
-      tip('kpi-pct', c.reviewed ? `Of ${num(c.reviewed)} reviewed` : 'Nothing reviewed yet');
+      tip('kpi-pct', c.total ? `${num(c.genuine)} genuine of ${num(c.total)} violations (${num(c.pending)} still pending)` : 'No violations');
       set('kpi-max', num(c.max_speed));
       tip('kpi-max', top ? `${top.vehicle}, ${top.type}, ${top.time} PKT` : '');
       set('kpi-avg', c.avg_overspeed === null ? '—' : c.avg_overspeed);
@@ -839,7 +839,42 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         ? `${stale} day(s) being recalculated`
         : `from the ${src}`;
       sourceEl.className = `kpi-sub text-xs font-mono block truncate mt-1 ${stale ? 'stale' : ''}`;
-      if (d.reviews_problem) toast(`Genuine / False cannot be saved yet: ${d.reviews_problem}`);
+      if (LIVE_ONLY) showLiveNote();
+      if (d.reviews_problem) toast(`Genuine / False cannot be saved yet: ${d.reviews_problem}`, 'warning');
+  }
+
+  // ------------------------------------------------------------------ live feed (LIVE_ONLY tenants)
+  let liveStatus = null;
+
+  function showLiveNote() {
+    const el = document.getElementById('source');
+    if (!el) return;
+    const read = liveStatus && liveStatus.updated_at ? liveStatus.updated_at.slice(11) : '';
+    const failing = liveStatus && liveStatus.state === 'error';
+    el.textContent = failing ? `${liveStatus.error}${read ? ` Last read ${read} PKT` : ''}` : (read ? `live, read ${read} PKT` : 'live');
+    el.className = `kpi-sub text-xs font-mono block truncate mt-1 ${failing ? 'stale' : ''}`;
+  }
+
+  // Fetches the dashboard only when the feed says it has changed
+  async function checkLive() {
+    if (document.hidden) return;
+    try {
+      liveStatus = await fetch('/api/live-status').then(r => r.json());
+      const held = dashCache.LIVE && (dashCache.LIVE.archive || {}).version;
+      if (liveStatus.state === 'ready' && liveStatus.version !== held) {
+        const res = await fetch('/api/dashboard?preset=LIVE');
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Could not load the dashboard');
+        dashCache.LIVE = d;
+        Object.keys(typeViolations).forEach(k => delete typeViolations[k]);
+        document.getElementById('charts').classList.remove('loading');
+        render(d);
+      } else {
+        showLiveNote();
+      }
+    } catch (e) {
+      console.error('Live check failed:', e);
+    }
   }
 
   function backToViolations() { window.location.href = `/?preset=${preset}`; }
@@ -851,8 +886,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   window.addEventListener('DOMContentLoaded', () => {
     chartDefaults();
     Review.bind();
+    if (LIVE_ONLY) {
+      document.getElementById('side-period').remove();
+      load('LIVE');
+      checkLive();
+      setInterval(checkLive, LIVE_CHECK_MS);
+      document.addEventListener('visibilitychange', checkLive);
+      return;
+    }
     const asked = (new URLSearchParams(window.location.search).get('preset') || '').toUpperCase();
-    load(PRESETS.includes(asked) ? asked : '7D');
+    rangePicker = RangePicker.create(document.getElementById('range-picker'), {
+      tone: 'dark',
+      onChange: range => load(RangePicker.keyOf(range)),
+    });
+    load(isPeriod(asked) ? asked : '7D');
   });
 
   window.addEventListener('keydown', e => {

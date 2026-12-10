@@ -1,0 +1,2267 @@
+{
+ "AHM-667": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA COROLLA GLI",
+  "city": "KHI"
+ },
+ "AJF-006": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA COROLLA GLI",
+  "city": "KHI"
+ },
+ "ARN-323": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HONDA CIVIC",
+  "city": "KHI"
+ },
+ "AUD-464": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "POOL CAR",
+  "city": "KHI"
+ },
+ "AVK-491": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HONDA CIVIC 1.8",
+  "city": "RWP"
+ },
+ "AVR-267": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HONDA CIVIC",
+  "city": "LHE"
+ },
+ "AXH-466": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "BEK-403": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA COROLLA ALTIS 1.8",
+  "city": "KHI"
+ },
+ "BF-8373": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "BM-0018": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "BQN-030": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "CAC-1205": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAC-1207": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAC-1208": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAC-1210": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAC-2085": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "CAC-2096": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "CAC-2099": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "RWP"
+ },
+ "CAC-2104": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "RWP"
+ },
+ "CAC-2110": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2111": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2113": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2115": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2117": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2118": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2120": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "LHE"
+ },
+ "CAC-2237": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "RWP"
+ },
+ "CAC-2258": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "RWP"
+ },
+ "CAC-2269": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "CAC-2281": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "RWP"
+ },
+ "CAC-3843": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAD-4546": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "CAD-4559": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "CAD-7561": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7562": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7564": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7565": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7566": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7569": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "CAD-7570": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "PEW"
+ },
+ "CAD-7572": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "PEW"
+ },
+ "CAD-7695": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "PEW"
+ },
+ "CAD-7696": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "GUJ"
+ },
+ "CAD-7698": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "GUJ"
+ },
+ "CAD-7701": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "GUJ"
+ },
+ "CAD-7703": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "PEW"
+ },
+ "CAD-7705": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "CAD-7706": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "CAE-1280": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "KHI"
+ },
+ "CAE-1289": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "LHE"
+ },
+ "CAE-1291": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "KHI"
+ },
+ "CAE-5313": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "RWP"
+ },
+ "CAE-5330": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "LHE (TNB)"
+ },
+ "CAE-5332": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "LHE (TNB)"
+ },
+ "CAE-5336": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "LHE"
+ },
+ "CAE-5363": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "FSD"
+ },
+ "CAE-5416": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "CAE-5420": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "CAF-068": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "CAF-071": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "CAF-073": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "CAF-4629": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "LHE"
+ },
+ "CAF-4630": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NPR",
+  "city": "LHE"
+ },
+ "CAF-4634": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "CAF-4638": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "CAX-1075": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-1330": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-1565": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-1627": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-2426": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-2444": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-3184": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-3830": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "LHE"
+ },
+ "CAX-4612": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-5029": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-5768": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-5843": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-5996": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-6756": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "LHE"
+ },
+ "CAX-7889": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "CAX-8365": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-8563": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-9025": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAX-9853": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "LHE"
+ },
+ "CAZ-1461": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "LHE"
+ },
+ "CAZ-2324": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "CAZ-2686": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "CT-5828": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "CV-9574": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "JU-0801": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "LHE"
+ },
+ "JU-1349": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JU-4808": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HINO 16 FIFTER",
+  "city": "KHI"
+ },
+ "JU-5070": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JU-5079": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JU-5202": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "JU-5347": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JU-6620": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JU-6984": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JU-6997": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JU-7003": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JU-7414": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-3831": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "LHE"
+ },
+ "JV-8873": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-8883": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-8894": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-8947": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-8948": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-8949": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9208": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9209": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9210": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "LHE"
+ },
+ "JV-9211": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "LHE"
+ },
+ "JV-9212": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9213": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9214": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9215": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "LHE"
+ },
+ "JV-9216": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "LHE"
+ },
+ "JV-9218": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9219": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9221": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9223": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JV-9305": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-9307": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-9308": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-9309": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JV-9475": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU - NPR",
+  "city": "KHI"
+ },
+ "JW-4985": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4986": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4987": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4989": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4990": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4991": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4992": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4993": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4994": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4996": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4997": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-4998": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5001": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5002": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5003": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5004": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5006": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5007": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5008": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5009": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO MASTER",
+  "city": "KHI"
+ },
+ "JW-5406": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5407": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FUSO CANTER",
+  "city": "KHI"
+ },
+ "JW-5408": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5409": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5410": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5411": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5412": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5413": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5414": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JW-5417": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Fuso Canter",
+  "city": "KHI"
+ },
+ "JY-9678": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Forland Super M-330",
+  "city": "RWP"
+ },
+ "JZ-0168": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Forland Super M-330",
+  "city": "KHI"
+ },
+ "JZ-0182": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Forland Super M-330",
+  "city": "RWP"
+ },
+ "JZ-0340": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE (TNB)"
+ },
+ "JZ-0342": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE"
+ },
+ "JZ-0346": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE (TNB)"
+ },
+ "JZ-0347": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE (TNB)"
+ },
+ "JZ-0348": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE (TNB)"
+ },
+ "JZ-0349": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "RWP"
+ },
+ "JZ-1472": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE"
+ },
+ "JZ-1474": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Master Foton M 280",
+  "city": "LHE"
+ },
+ "JZ-2933": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "KHI"
+ },
+ "JZ-4114": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4115": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4116": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "FSD"
+ },
+ "JZ-4117": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "PEW"
+ },
+ "JZ-4118": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4119": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4121": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE (GULBERG)"
+ },
+ "JZ-4122": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "KHI"
+ },
+ "JZ-4123": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4124": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4127": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "KHI"
+ },
+ "JZ-4132": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4134": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "PEW"
+ },
+ "JZ-4136": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4137": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "KHI"
+ },
+ "JZ-4138": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4139": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4141": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4143": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-4145": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "ISUZU NKR",
+  "city": "LHE"
+ },
+ "JZ-7396": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "KHI"
+ },
+ "JZ-7858": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "JZ-8082": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "KHI"
+ },
+ "JZ-8083": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "KHI"
+ },
+ "JZ-8084": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "KHI"
+ },
+ "JZ-8085": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "JZ-9199": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "JZ-9417": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "FOTON",
+  "city": "LHE"
+ },
+ "KM-0312": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "KM-0317": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "KM-0326": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KM-0345": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "LHE"
+ },
+ "KM-0346": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KM-0350": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHAHZORE",
+  "city": "KHI"
+ },
+ "KM-0457": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "HDD"
+ },
+ "KM-0466": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "KM-0468": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "LHE"
+ },
+ "KM-0492": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "KM-0850": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHAHZORE",
+  "city": "SKZ"
+ },
+ "KN-6266": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KN-6451": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KN-6457": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KN-6459": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "MUX"
+ },
+ "KN-6588": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "LHE"
+ },
+ "KN-6589": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KN-6590": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KN-6591": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KN-6592": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KN-6632": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KN-6635": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KP-5802": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHAHZORE",
+  "city": "KHI"
+ },
+ "KP-7189": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "KHI"
+ },
+ "KQ-2442": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2443": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2444": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2445": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2446": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "MUX"
+ },
+ "KQ-2447": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2448": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2449": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2450": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2451": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2452": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2453": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2454": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2455": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2457": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2460": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2461": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2462": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2464": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KQ-2465": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2468": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KQ-2469": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KQ-2471": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KQ-2472": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KQ-2473": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KQ-2474": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KQ-9703": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "KHI"
+ },
+ "KQ-9708": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "KHI"
+ },
+ "KR-1903": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "KHI"
+ },
+ "KR-1904": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SHEHZOR",
+  "city": "KHI"
+ },
+ "KS-1853": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KS-6280": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-6299": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "KHI"
+ },
+ "KS-7279": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "FSD"
+ },
+ "KS-7280": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-7281": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-7282": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SGD"
+ },
+ "KS-8465": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8467": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8472": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KS-8473": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KS-8477": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KS-8481": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KS-8618": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8619": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8620": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE (GULBERG)"
+ },
+ "KS-8621": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8622": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8623": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KS-8624": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE (GULBERG)"
+ },
+ "KS-8625": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8626": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8627": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8628": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8694": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8695": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KS-8696": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KT-1758": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KT-1760": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KT-1761": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "KT-3809": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KT-5143": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KT-5147": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KU-1012": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-1013": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-1014": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-1017": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-1018": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-1019": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Foton",
+  "city": "SKZ"
+ },
+ "KU-1061": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KU-7014": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KU-7986": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KV-0154": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-0156": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-1062": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "MUX"
+ },
+ "KV-1973": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KV-1974": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "KV-2664": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "KV-8356": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KV-8357": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KV-9195": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-9198": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-9201": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-9202": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KV-9204": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE"
+ },
+ "KW-1456": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "KW-1457": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "KW-2311": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "KY-7285": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Not Found",
+  "city": "GUJ"
+ },
+ "KY-7487": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "MASTER FORLAND",
+  "city": "KHI"
+ },
+ "KZ-0593": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "KZ-2851": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KZ-2852": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KZ-2853": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KZ-2854": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KZ-2855": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "KHI"
+ },
+ "KZ-5256": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "KZ-5257": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "KZ-5258": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "PEW"
+ },
+ "KZ-5637": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5638": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5640": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5641": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5642": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5644": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5645": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5647": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5648": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5650": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5651": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5653": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5654": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5658": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5659": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5661": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5664": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5665": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5668": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HYUNDAI PORTER",
+  "city": "KHI"
+ },
+ "KZ-5884": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "KZ-5886": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "KZ-8783": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KZ-8785": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KZ-8789": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KZ-8790": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KZ-8791": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-8792": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-8793": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-8794": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KZ-8795": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KZ-8796": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE (GULBERG)"
+ },
+ "KZ-8803": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE (GULBERG)"
+ },
+ "KZ-9373": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "RWP"
+ },
+ "KZ-9377": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "KHI"
+ },
+ "KZ-9378": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "Changan",
+  "city": "KHI"
+ },
+ "KZ-9431": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "MUX"
+ },
+ "KZ-9432": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "MUX"
+ },
+ "KZ-9434": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "FSD"
+ },
+ "KZ-9436": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9437": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9438": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9439": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9440": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9441": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9442": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "LHE"
+ },
+ "KZ-9443": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "KHI"
+ },
+ "KZ-9445": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "HILUX",
+  "city": "RWP"
+ },
+ "KZ-9446": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KZ-9447": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KZ-9448": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "KZ-9450": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9451": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9452": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9453": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9456": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9457": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9458": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9459": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9460": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9461": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9462": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "KZ-9463": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LD-0498": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TRI -WHEELER",
+  "city": "KHI"
+ },
+ "LE-9219": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9221": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9222": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9223": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9224": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9225": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9227": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9228": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9229": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LE-9231": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "PORTER",
+  "city": "KHI"
+ },
+ "LES-4236V": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4237": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4239": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4240": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4245": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4246": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-4248": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-5391": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE (GULBERG)"
+ },
+ "LES-5393": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "LHE (GULBERG)"
+ },
+ "LES-5394": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "LES-5395": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ },
+ "LES-8158": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-8159": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-8160": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE (GULBERG)"
+ },
+ "LES-8161": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "FSD"
+ },
+ "LES-8162": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "FSD"
+ },
+ "LES-8163": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LES-8165": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SLT"
+ },
+ "LES-8166": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SLT"
+ },
+ "LES-8167": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SLT"
+ },
+ "LES-8168": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SLT"
+ },
+ "LES-8169": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SGD"
+ },
+ "LES-8171": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "FSD"
+ },
+ "LES-8174": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "SGD"
+ },
+ "LES-8175": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "FSD"
+ },
+ "LES14-4238": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "LHE"
+ },
+ "LET17-3747": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-3749": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "LET17-3750": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-3751": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "FSD"
+ },
+ "LET17-3752": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "LET17-3753": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "LET17-3754": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-4159": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-4160": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "FSD"
+ },
+ "LET17-4161": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-5372": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "LHE"
+ },
+ "LET17-5375": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "LET17-5747": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "LET17-5749": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "RWP"
+ },
+ "LET17-6328": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "KHI"
+ },
+ "LET17-6329": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "TOYOTA HIACE",
+  "city": "MUX"
+ },
+ "LF-0195": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0197": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0198": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0199": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0200": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0201": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0202": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0203": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-0204": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1724": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1725": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1726": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1727": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1728": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "LF-1729": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "KHI"
+ },
+ "TU-012": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "TU-101": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "TV-143": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI BOLAN",
+  "city": "RWP"
+ },
+ "TW-929": {
+  "vendor": "TCS PVT",
+  "vehicle_type": "SUZUKI RAVI",
+  "city": "RWP"
+ }
+}

@@ -117,7 +117,8 @@ def build(violations, types):
             "false": overall["false"],
             "pending": overall["pending"],
             "reviewed": reviewed,
-            "genuine_pct": round(100.0 * overall["genuine"] / reviewed, 1) if reviewed else None,
+            # share of every violation in the period, pending ones included (62 genuine of 105 is 59%, not 100%)
+            "genuine_pct": round(100.0 * overall["genuine"] / overall["total"], 1) if overall["total"] else None,
             "vehicles": len({v["vehicle_id"] for v in violations}),
             "regions": sum(1 for r in by_region if r != UNASSIGNED),
             "max_speed": round(top[0]) if top else None,
