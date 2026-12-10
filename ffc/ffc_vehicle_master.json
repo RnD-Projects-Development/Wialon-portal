@@ -1,0 +1,1152 @@
+{
+ "ACQ-21-051": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Toyota Yaris Gli MT",
+  "model": "2021",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "ACQ-21-335": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Toyota Yaris Gli MT",
+  "model": "2021",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "ADX-725": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI CULTUS AVK310 VXR CAR",
+  "model": "2021",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "AHX21-070": {
+  "employee_name": "Muhammad Saaim Ullah Khan",
+  "designation": "Deputy Manager",
+  "department": "SAP",
+  "base_location": "Lahore",
+  "make": "MGHS",
+  "model": "2021",
+  "p_no": "4557",
+  "category": "Management Cars"
+ },
+ "AMM24-529": {
+  "employee_name": "Syed Asad Haider",
+  "designation": "Section Manager",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "HONDA CITY",
+  "model": "2026",
+  "p_no": "6603",
+  "category": "Management Cars"
+ },
+ "AMR-962": {
+  "employee_name": "Rehan Asghar",
+  "designation": "SEM-S(GA)",
+  "department": "Finance",
+  "base_location": "CML GP LHR",
+  "make": "HONDA CITY",
+  "model": "2022",
+  "p_no": "529",
+  "category": "Management Cars"
+ },
+ "ANR-085": {
+  "employee_name": "Raja Umer Iqbal",
+  "designation": "CHIEF OPERATING OFFICER AGRI COMMODITIES",
+  "department": "AGRI COMMODITIES",
+  "base_location": "SONA TOWER",
+  "make": "Haval H6 2.0 T",
+  "model": "2023",
+  "p_no": "816",
+  "category": "Management Cars"
+ },
+ "ANR-657": {
+  "employee_name": "M. Faisal Ali",
+  "designation": "DM",
+  "department": "Planning Strategy",
+  "base_location": "Lahore",
+  "make": "HONDA CITY",
+  "model": "2023",
+  "p_no": "5291",
+  "category": "Management Cars"
+ },
+ "ANV23-277": {
+  "employee_name": "Khawaja Jawad Haider",
+  "designation": "SEM-DSR",
+  "department": "Distr Haripur",
+  "base_location": "Distr Haripur",
+  "make": "Honda HRV",
+  "model": "2023",
+  "p_no": "2170",
+  "category": "Management Cars"
+ },
+ "APF23-002": {
+  "employee_name": "Maliha Malik",
+  "designation": "Manager - HSEQ CML",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Hyundai Sonata",
+  "model": "2023",
+  "p_no": "2225",
+  "category": "Management Cars"
+ },
+ "AQB23-288": {
+  "employee_name": "Saqib Sabih",
+  "designation": "DM-SLS",
+  "department": "SR Multan",
+  "base_location": "SD Muzaffargarh",
+  "make": "Toyota Yaris 1.3 CVT ATIV",
+  "model": "2023",
+  "p_no": "6219",
+  "category": "Management Cars"
+ },
+ "AQE-096": {
+  "employee_name": "Aqba khan Jadoon",
+  "designation": "DM-PLN&Strategy",
+  "department": "PLN& Strategy",
+  "base_location": "CML GP LHR",
+  "make": "HYUNDAI ELANTRA",
+  "model": "2023",
+  "p_no": "5558",
+  "category": "Management Cars"
+ },
+ "AQF-322": {
+  "employee_name": "To be provided by FFC Team",
+  "designation": "To be provided by FFC Team",
+  "department": "To be provided by FFC Team",
+  "base_location": "To be provided by FFC Team",
+  "make": "Suzuki",
+  "model": "2024",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "AQP-106": {
+  "employee_name": "Umair Islam",
+  "designation": "AM-NGN",
+  "department": "Sona Agri Hub Rahimyar Khan",
+  "base_location": "NGNT Bahawalnagar",
+  "make": "Changan Alsvin",
+  "model": "2025",
+  "p_no": "5554",
+  "category": "Management Cars"
+ },
+ "ARH24-978": {
+  "employee_name": "Noman Ali Tahir",
+  "designation": "DM-SAP/CRM",
+  "department": "SAP CRM",
+  "base_location": "CRM Project",
+  "make": "Honda City",
+  "model": "2024",
+  "p_no": "3543",
+  "category": "Management Cars"
+ },
+ "ARM25-432": {
+  "employee_name": "Mumtaz Hussain",
+  "designation": "M-F(SA)",
+  "department": "Finance",
+  "base_location": "Lahore",
+  "make": "Honda City",
+  "model": "2025",
+  "p_no": "1567",
+  "category": "Management Cars"
+ },
+ "ARY26-907": {
+  "employee_name": "Shahzad Kashif",
+  "designation": "Section Manager",
+  "department": "Information & Communication Technology",
+  "base_location": "Lahore",
+  "make": "Kia Sportage",
+  "model": "2026",
+  "p_no": "1259",
+  "category": "Management Cars"
+ },
+ "ASF-514": {
+  "employee_name": "Ali Abbas Zaidi",
+  "designation": "Deputy manager",
+  "department": "Supply chain",
+  "base_location": "Lahore",
+  "make": "Toyota Yaris",
+  "model": "2021",
+  "p_no": "4612",
+  "category": "Management Cars"
+ },
+ "ASG-529": {
+  "employee_name": "Zubair Murtaza",
+  "designation": "UM-F(GA)",
+  "department": "General Accounting",
+  "base_location": "Fin Lhr",
+  "make": "KIA Sportage",
+  "model": "2024",
+  "p_no": "1288",
+  "category": "Management Cars"
+ },
+ "ASH-828": {
+  "employee_name": "Shafiq Ahmad Maqsood",
+  "designation": "SE-SLS",
+  "department": "SR Mianwali",
+  "base_location": "SR Mianwali",
+  "make": "KIA spotage",
+  "model": "2024",
+  "p_no": "5790",
+  "category": "Management Cars"
+ },
+ "ASK24-195": {
+  "employee_name": "Bakht Jamal",
+  "designation": "M-SLS",
+  "department": "SR Multan",
+  "base_location": "SR Multan",
+  "make": "HEV H6",
+  "model": "2024",
+  "p_no": "932",
+  "category": "Management Cars"
+ },
+ "ASW24-101": {
+  "employee_name": "Col. Shehryar Saeed Mirza (Retd)",
+  "designation": "M-Proc",
+  "department": "Procurement",
+  "base_location": "Lahore",
+  "make": "Hyundai tuscon",
+  "model": "2024",
+  "p_no": "6920",
+  "category": "Management Cars"
+ },
+ "ASY-83": {
+  "employee_name": "Muhammad Ahsan Irshad",
+  "designation": "DM-SLS",
+  "department": "DM-SLS-MARDAN",
+  "base_location": "MARDAN",
+  "make": "Hyundai Elantra",
+  "model": "2024",
+  "p_no": "5117",
+  "category": "Management Cars"
+ },
+ "ATE-759": {
+  "employee_name": "Omer Jamil",
+  "designation": "AM-Sales",
+  "department": "Sales CML",
+  "base_location": "Sahiwal",
+  "make": "Toyota cross",
+  "model": "2020",
+  "p_no": "2758",
+  "category": "Management Cars"
+ },
+ "ATK-629": {
+  "employee_name": "Rafi Ullah",
+  "designation": "Senior Exe",
+  "department": "senior exe sales",
+  "base_location": "Khaweal",
+  "make": "Toyota Yaris 2024",
+  "model": "2024",
+  "p_no": "6921",
+  "category": "Management Cars"
+ },
+ "ATK-918": {
+  "employee_name": "Hanif Ur Rehman",
+  "designation": "SE-NGN",
+  "department": "Sona Agri Hub Mardan",
+  "base_location": "Sona Agri Hub Mardan",
+  "make": "Toyota yaris",
+  "model": "2024",
+  "p_no": "6922",
+  "category": "Management Cars"
+ },
+ "ATK24-876": {
+  "employee_name": "Shahzeb",
+  "designation": "EX-SLS",
+  "department": "SR Nawabshah",
+  "base_location": "SD Shahdadpur",
+  "make": "Toyota Yaris",
+  "model": "2024",
+  "p_no": "7526",
+  "category": "Management Cars"
+ },
+ "ATT-090": {
+  "employee_name": "Lt Col. Muhammad Naseer (Retd)",
+  "designation": "UM-A",
+  "department": "Admin",
+  "base_location": "Admin",
+  "make": "Honda City",
+  "model": "2024",
+  "p_no": "7075",
+  "category": "Management Cars"
+ },
+ "ATW24-089": {
+  "employee_name": "Zubair Farooq",
+  "designation": "AM-SLS",
+  "department": "SR Bahawalpur",
+  "base_location": "SD Haroonabad",
+  "make": "ALTIS GRANDE",
+  "model": "2024",
+  "p_no": "6960",
+  "category": "Management Cars"
+ },
+ "ATX-126": {
+  "employee_name": "Faizan Ur Rehman Siddiqui",
+  "designation": "COO-Sona Centre",
+  "department": "Sona Centre",
+  "base_location": "Lahore",
+  "make": "Hyundai Santa FE",
+  "model": "2024",
+  "p_no": "7096",
+  "category": "Management Cars"
+ },
+ "ATZ-318": {
+  "employee_name": "Brig Sajid Muzaffar Chaudhary (Retd)",
+  "designation": "SM-A(MKT)",
+  "department": "Admin",
+  "base_location": "Admin",
+  "make": "Haval GWM",
+  "model": "2024",
+  "p_no": "7040",
+  "category": "Management Cars"
+ },
+ "AUK-933": {
+  "employee_name": "Lt Col. Sohail Ali (Retd)",
+  "designation": "UM-MKT(WH)",
+  "department": "Warehousing",
+  "base_location": "Lahore",
+  "make": "Haval Jolion HEV",
+  "model": "2025",
+  "p_no": "7093",
+  "category": "Management Cars"
+ },
+ "AUT-555": {
+  "employee_name": "Col.Asad Ali Shah (Retd)",
+  "designation": "SM HR",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Haval H6",
+  "model": "-",
+  "p_no": "2175",
+  "category": "Management Cars"
+ },
+ "AVE-865": {
+  "employee_name": "Qamar uz Zaman",
+  "designation": "Unit Manager",
+  "department": "Distribution",
+  "base_location": "Lahore",
+  "make": "Hybrid 1600 cc",
+  "model": "2026",
+  "p_no": "933",
+  "category": "Management Cars"
+ },
+ "AVM-189": {
+  "employee_name": "Lt Col. Abid Dastgir (Retd)",
+  "designation": "Unit Manager",
+  "department": "Civil works",
+  "base_location": "Lahore",
+  "make": "Toyota Yaris",
+  "model": "2023",
+  "p_no": "7133",
+  "category": "Management Cars"
+ },
+ "AVS-758": {
+  "employee_name": "Shehryar Ali Qureshi",
+  "designation": "SEM-SAP/CRM",
+  "department": "SAP CRM",
+  "base_location": "CRM Project",
+  "make": "MG HS",
+  "model": "2025",
+  "p_no": "2804",
+  "category": "Management Cars"
+ },
+ "AXF25-593": {
+  "employee_name": "Amna Rahim",
+  "designation": "DM-HSEQ",
+  "department": "HSEQ",
+  "base_location": "Lahore",
+  "make": "Glory 580",
+  "model": "2025",
+  "p_no": "2875",
+  "category": "Management Cars"
+ },
+ "AXQ-951": {
+  "employee_name": "Muhammad Ali Janjua",
+  "designation": "Director Commercial Group",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA ALTIS GRANDE CAR",
+  "model": "2025",
+  "p_no": "506",
+  "category": "Management Cars"
+ },
+ "AXS-374": {
+  "employee_name": "M. Suhail Sair",
+  "designation": "M-SLS",
+  "department": "SR Faisalabad",
+  "base_location": "SR Faisalabad",
+  "make": "Hyundai - Tucson",
+  "model": "2025",
+  "p_no": "838",
+  "category": "Management Cars"
+ },
+ "AYS-531": {
+  "employee_name": "Mamoon Ur Rashid",
+  "designation": "M-PLN& STR",
+  "department": "Planning & Strategy",
+  "base_location": "Lahore",
+  "make": "Hyundai",
+  "model": "2022",
+  "p_no": "893",
+  "category": "Management Cars"
+ },
+ "AZK-870": {
+  "employee_name": "ALI ASIF",
+  "designation": "SEM-IA",
+  "department": "Internal Audit",
+  "base_location": "CML GP LHR",
+  "make": "HYUNDAI ELANTRA",
+  "model": "2022",
+  "p_no": "1656",
+  "category": "Management Cars"
+ },
+ "AZM-677": {
+  "employee_name": "Abeer Ch",
+  "designation": "AM-Sales",
+  "department": "Commercial",
+  "base_location": "Pakpattan",
+  "make": "Yaris",
+  "model": "2023",
+  "p_no": "6705",
+  "category": "Management Cars"
+ },
+ "BAC-105": {
+  "employee_name": "Saad Naeem",
+  "designation": "UM-SAP/CRM",
+  "department": "SAP/CRM",
+  "base_location": "Lahore",
+  "make": "Hyundai",
+  "model": "2020",
+  "p_no": "2988",
+  "category": "Management Cars"
+ },
+ "BAG-756": {
+  "employee_name": "Shehr Yar Khan",
+  "designation": "AM-SLS",
+  "department": "SR Sargodha",
+  "base_location": "SD Mandi Bahauddin",
+  "make": "Honda city",
+  "model": "2022",
+  "p_no": "6504",
+  "category": "Management Cars"
+ },
+ "BAL26-021": {
+  "employee_name": "Umair Ahmad Khan",
+  "designation": "DM-MKT(BRD)",
+  "department": "Branding",
+  "base_location": "Branding",
+  "make": "Haval Jolion 1.5 Turbo",
+  "model": "2026",
+  "p_no": "6223",
+  "category": "Management Cars"
+ },
+ "BAN-025": {
+  "employee_name": "Hameez Ahmed",
+  "designation": "Deputy Manager",
+  "department": "Advertisement & Media",
+  "base_location": "Lahore",
+  "make": "Changan deepal",
+  "model": "2026",
+  "p_no": "7807",
+  "category": "Management Cars"
+ },
+ "BAX25-690": {
+  "employee_name": "Syed Muhammad Owais Shah",
+  "designation": "EX-NGN",
+  "department": "Sona Agri Hub Mardan",
+  "base_location": "NGNT Peshawar",
+  "make": "Toyota Yaris",
+  "model": "2025",
+  "p_no": "7524",
+  "category": "Management Cars"
+ },
+ "BAY-958": {
+  "employee_name": "To be provided by FFC Team",
+  "designation": "To be provided by FFC Team",
+  "department": "To be provided by FFC Team",
+  "base_location": "To be provided by FFC Team",
+  "make": "Honda Civic",
+  "model": "2023",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "BBA22-113": {
+  "employee_name": "Tajamal Waqas",
+  "designation": "Unit Manager",
+  "department": "Technical Services",
+  "base_location": "Rawalpindi",
+  "make": "Suzuki Swift",
+  "model": "2022",
+  "p_no": "1949",
+  "category": "Management Cars"
+ },
+ "BBJ19-352": {
+  "employee_name": "Muhammad Imran Salamat",
+  "designation": "UM-MKT(A&M)",
+  "department": "Advertisement & Media",
+  "base_location": "Advertisement & Media",
+  "make": "Proton X70",
+  "model": "2023",
+  "p_no": "1278",
+  "category": "Management Cars"
+ },
+ "BBX-237": {
+  "employee_name": "Khurram Shahzad",
+  "designation": "DM-NGN (Business Analyst)",
+  "department": "Coordinator NGN",
+  "base_location": "Coordinator NGN",
+  "make": "Honda city aspire",
+  "model": "2023",
+  "p_no": "3004",
+  "category": "Management Cars"
+ },
+ "BBX-410": {
+  "employee_name": "Hussnain Bashir Farooqi",
+  "designation": "UM-PLN& strategy",
+  "department": "PLN& Strategy",
+  "base_location": "CML GP LHR",
+  "make": "Changan Oshan X7",
+  "model": "2023",
+  "p_no": "2172",
+  "category": "Management Cars"
+ },
+ "BCB25-263": {
+  "employee_name": "Naeem Akhtar",
+  "designation": "SM L&S",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Changan Oshan X7",
+  "model": "2023",
+  "p_no": "817",
+  "category": "Management Cars"
+ },
+ "BCE25-220": {
+  "employee_name": "Tanweer Raza",
+  "designation": "M-NSD",
+  "department": "NSD",
+  "base_location": "CML GP LHR",
+  "make": "ALTIS GRANDE",
+  "model": "2025",
+  "p_no": "7766",
+  "category": "Management Cars"
+ },
+ "BCF-413": {
+  "employee_name": "Taimoor Anis Akram Baig",
+  "designation": "M-HR(SC)",
+  "department": "Sona Centre",
+  "base_location": "Lahore",
+  "make": "KIA Sportage",
+  "model": "2023",
+  "p_no": "1402",
+  "category": "Management Cars"
+ },
+ "BCK-183": {
+  "employee_name": "Muhammad Arfan",
+  "designation": "UM-WH(PRJ)",
+  "department": "WH-PRJ",
+  "base_location": "WH-PRJ",
+  "make": "Hyundai Tucson",
+  "model": "2023",
+  "p_no": "2411",
+  "category": "Management Cars"
+ },
+ "BCV25-806": {
+  "employee_name": "Ali Khan",
+  "designation": "UM-SC",
+  "department": "Sona Center",
+  "base_location": "CML GP LHR",
+  "make": "Hyundai Tucson",
+  "model": "2023",
+  "p_no": "2759",
+  "category": "Management Cars"
+ },
+ "BDD22-530": {
+  "employee_name": "Nasir Ali",
+  "designation": "To be provided by FFC Team",
+  "department": "To be provided by FFC Team",
+  "base_location": "To be provided by FFC Team",
+  "make": "Toyota Yaris",
+  "model": "2022",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "BDF-684": {
+  "employee_name": "Salman Lodhi",
+  "designation": "DM-SLS",
+  "department": "CML GP LHR",
+  "base_location": "Peshawar",
+  "make": "Haval H6",
+  "model": "2026",
+  "p_no": "3206",
+  "category": "Management Cars"
+ },
+ "BDU-310": {
+  "employee_name": "Muhammad Zahid Aziz",
+  "designation": "UM-MKT(AS)",
+  "department": "CML GP LHR",
+  "base_location": "CML GP LHR",
+  "make": "Hyundai Tucson",
+  "model": "2024",
+  "p_no": "716",
+  "category": "Management Cars"
+ },
+ "BDV-253": {
+  "employee_name": "Waqar Salim",
+  "designation": "transferred to sales",
+  "department": "PINDI",
+  "base_location": "PINDI",
+  "make": "Toyota COROLA CROSS",
+  "model": "2024",
+  "p_no": "1277",
+  "category": "Management Cars"
+ },
+ "BE-134": {
+  "employee_name": "Muzhar Farman",
+  "designation": "UM-MR",
+  "department": "PLN& Strategy",
+  "base_location": "CML GP LHR",
+  "make": "Deepal S 05",
+  "model": "2026",
+  "p_no": "1209",
+  "category": "Management Cars"
+ },
+ "BEG-633": {
+  "employee_name": "Ahmad Kamal Qazi",
+  "designation": "SEM-PLN",
+  "department": "PLN& Strategy",
+  "base_location": "CML GP LHR",
+  "make": "Tucson",
+  "model": "2024",
+  "p_no": "2764",
+  "category": "Management Cars"
+ },
+ "BEJ-448": {
+  "employee_name": "Muhammad Imran Aqeel",
+  "designation": "DM-(SLS)",
+  "department": "Sale",
+  "base_location": "SD Sadiqabad",
+  "make": "Haval H6",
+  "model": "2026",
+  "p_no": "1771",
+  "category": "Management Cars"
+ },
+ "BFG-693": {
+  "employee_name": "Zia ur Rahman Khan",
+  "designation": "Unit Manager",
+  "department": "IT Department",
+  "base_location": "Lahore",
+  "make": "Toyota Yaris GLi - Limited Edition",
+  "model": "2025",
+  "p_no": "1289",
+  "category": "Management Cars"
+ },
+ "BFR-153": {
+  "employee_name": "Aamir Saleem",
+  "designation": "SM-WH",
+  "department": "WH",
+  "base_location": "WH",
+  "make": "MG HS PHEV",
+  "model": "2025",
+  "p_no": "7814",
+  "category": "Management Cars"
+ },
+ "BFT-456": {
+  "employee_name": "Mustafa Dildar",
+  "designation": "DM-WH(PRJ)",
+  "department": "WH-PRJ",
+  "base_location": "WH-PRJ",
+  "make": "CHANGAN OSHAN X7 FUTURESENSE",
+  "model": "2025",
+  "p_no": "4556",
+  "category": "Management Cars"
+ },
+ "BHE25-454": {
+  "employee_name": "Imran Sheikh",
+  "designation": "M-(SLS)",
+  "department": "Sale",
+  "base_location": "Lahore Region",
+  "make": "Hyundai tucson",
+  "model": "2025",
+  "p_no": "454",
+  "category": "Management Cars"
+ },
+ "BHR-043": {
+  "employee_name": "Raja Bilal Hayat Janjua",
+  "designation": "Section Manager",
+  "department": "Supply chain",
+  "base_location": "Karachi to Gilgit",
+  "make": "Honda City 1.2LS CVT",
+  "model": "2025",
+  "p_no": "7226",
+  "category": "Management Cars"
+ },
+ "BJ-5799": {
+  "employee_name": "Yousaf Mehboob",
+  "designation": "UM-TS",
+  "department": "Olive TS Lhr",
+  "base_location": "Olive TS Lhr",
+  "make": "KIA Sorento 2.4 AWD",
+  "model": "2021",
+  "p_no": "1321",
+  "category": "Management Cars"
+ },
+ "BK-4269": {
+  "employee_name": "Asad Aleem",
+  "designation": "Security Consultant",
+  "department": "Security Consultant",
+  "base_location": "Karachi",
+  "make": "PEUGEOT 2008",
+  "model": "2022",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "BKH-747": {
+  "employee_name": "Ahsan Ali Zafar",
+  "designation": "SM(SLS)",
+  "department": "Sale",
+  "base_location": "North Zone",
+  "make": "Hyundai tucson",
+  "model": "2025",
+  "p_no": "828",
+  "category": "Management Cars"
+ },
+ "BKH22-513": {
+  "employee_name": "Muhammad Arman Sarwar",
+  "designation": "Unit Manager",
+  "department": "SAP",
+  "base_location": "Lahore",
+  "make": "Toyota Corolla",
+  "model": "2026",
+  "p_no": "1536",
+  "category": "Management Cars"
+ },
+ "BL-2670": {
+  "employee_name": "Zain Haider",
+  "designation": "AM-SLS",
+  "department": "SR Faisalabad",
+  "base_location": "SD Jaranwala",
+  "make": "Hyndai Tucson GLS Sport",
+  "model": "2023",
+  "p_no": "5600",
+  "category": "Management Cars"
+ },
+ "BLW-838": {
+  "employee_name": "Mian Zaka",
+  "designation": "GM NSD",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "Haval",
+  "model": "2020",
+  "p_no": "508",
+  "category": "Management Cars"
+ },
+ "BM-0861": {
+  "employee_name": "To be provided by FFC Team",
+  "designation": "To be provided by FFC Team",
+  "department": "To be provided by FFC Team",
+  "base_location": "To be provided by FFC Team",
+  "make": "Alsvin Changan",
+  "model": "2020",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "BND-776": {
+  "employee_name": "Sardar Taimur",
+  "designation": "DM-SLS",
+  "department": "SR Sargodha",
+  "base_location": "SR Sargodha",
+  "make": "Corrolla",
+  "model": "2023",
+  "p_no": "7370",
+  "category": "Management Cars"
+ },
+ "BPD-826": {
+  "employee_name": "Dr. Midrar Ul Haq",
+  "designation": "SEM-NGN",
+  "department": "NGNT",
+  "base_location": "Lahore",
+  "make": "Toyota Yaris",
+  "model": "2026",
+  "p_no": "1495",
+  "category": "Management Cars"
+ },
+ "BPH-765": {
+  "employee_name": "Haroon Rasheed",
+  "designation": "SEM-SLS",
+  "department": "SR Faisalabad",
+  "base_location": "SD Faisalabad",
+  "make": "TOYOTA",
+  "model": "2025",
+  "p_no": "1276",
+  "category": "Management Cars"
+ },
+ "BQC-190": {
+  "employee_name": "Ali Raza",
+  "designation": "SE-NGN",
+  "department": "NGN",
+  "base_location": "Nawabshah",
+  "make": "TOYOTA Corolla",
+  "model": "2023",
+  "p_no": "6574",
+  "category": "Management Cars"
+ },
+ "BSM-576": {
+  "employee_name": "Wassim Abbas",
+  "designation": "DM-WH(PRJ)",
+  "department": "WH-PRJ",
+  "base_location": "WH-PRJ",
+  "make": "Hyundai Elantra",
+  "model": "2025",
+  "p_no": "3005",
+  "category": "Management Cars"
+ },
+ "BSM26-688": {
+  "employee_name": "Muhammad Inamullah",
+  "designation": "SEM-SLS",
+  "department": "SR Multan",
+  "base_location": "SD Multan",
+  "make": "HAVAL H6 TURBO SUV 1499 CC AT",
+  "model": "2026",
+  "p_no": "1279",
+  "category": "Management Cars"
+ },
+ "BUB-816": {
+  "employee_name": "Ibrahim Naveed",
+  "designation": "AM-SLS",
+  "department": "SR Vehari",
+  "base_location": "SD Mian Channu",
+  "make": "Honda Civic",
+  "model": "2026",
+  "p_no": "6225",
+  "category": "Management Cars"
+ },
+ "BUE-032": {
+  "employee_name": "Muhammad Ahsan Durrani",
+  "designation": "Assistant Manager",
+  "department": "Sales Department",
+  "base_location": "Sahiwal",
+  "make": "Hyundai Tucson",
+  "model": "2024",
+  "p_no": "7798",
+  "category": "Management Cars"
+ },
+ "BUW20-942": {
+  "employee_name": "Ossamah Mehmud",
+  "designation": "AM-SLS",
+  "department": "SR Dera Ghazi Khan",
+  "base_location": "SD Kot Addu",
+  "make": "Oshan x7 Comfort",
+  "model": "2026",
+  "p_no": "5674",
+  "category": "Management Cars"
+ },
+ "BVK-765": {
+  "employee_name": "Ahmed Ali khan",
+  "designation": "SE-SLS",
+  "department": "SR Vehari",
+  "base_location": "SR Vehari",
+  "make": "JAC T9",
+  "model": "2025",
+  "p_no": "5847",
+  "category": "Management Cars"
+ },
+ "BWC-053": {
+  "employee_name": "Muhammad Sohail Khan",
+  "designation": "EX-SLS",
+  "department": "Sales Department",
+  "base_location": "SD Chistian",
+  "make": "Toyota yaris",
+  "model": "2026",
+  "p_no": "7799",
+  "category": "Management Cars"
+ },
+ "BWZ26-295": {
+  "employee_name": "Muhammad Zaheer",
+  "designation": "AM-SLS",
+  "department": "SR Mianwali",
+  "base_location": "SD Dera Ismail Khan",
+  "make": "Honda Civic",
+  "model": "2026",
+  "p_no": "7797",
+  "category": "Management Cars"
+ },
+ "BXS-534": {
+  "employee_name": "Muhammad Rafi",
+  "designation": "AM-MKt",
+  "department": "Marketing",
+  "base_location": "SLS",
+  "make": "Haval Jolion",
+  "model": "2024",
+  "p_no": "Not Available",
+  "category": "Management Cars"
+ },
+ "BZJ-719": {
+  "employee_name": "Imran Khaliq",
+  "designation": "Unit Manager",
+  "department": "Commercial SONA Center",
+  "base_location": "Lahore",
+  "make": "Chery Tigo",
+  "model": "2026",
+  "p_no": "961",
+  "category": "Management Cars"
+ },
+ "DBK-817": {
+  "employee_name": "Hina Sultana",
+  "designation": "AM-F",
+  "department": "Finance",
+  "base_location": "CML GP LHR",
+  "make": "Suzuki Swift",
+  "model": "2026",
+  "p_no": "7435",
+  "category": "Management Cars"
+ },
+ "DCE-990": {
+  "employee_name": "Muhammad Ali Sheikh",
+  "designation": "AM-SLS",
+  "department": "SR Sargodha",
+  "base_location": "SD Hafizabad",
+  "make": "Suzuki",
+  "model": "2025",
+  "p_no": "5789",
+  "category": "Management Cars"
+ },
+ "DDC-914": {
+  "employee_name": "AFTAB NASEEM",
+  "designation": "SM-NGN",
+  "department": "NGN",
+  "base_location": "NGN",
+  "make": "CHERY T9",
+  "model": "2026",
+  "p_no": "856",
+  "category": "Management Cars"
+ },
+ "DDT-737": {
+  "employee_name": "Samhan khan",
+  "designation": "AM-Sales",
+  "department": "SR Vehari",
+  "base_location": "CML",
+  "make": "Toyota Yaris",
+  "model": "2026",
+  "p_no": "6347",
+  "category": "Management Cars"
+ },
+ "DFF-416": {
+  "employee_name": "Maqsood Ahmed",
+  "designation": "AM-Sales",
+  "department": "CML",
+  "base_location": "Bahawalnagar",
+  "make": "Oshan x7 Comfort",
+  "model": "2026",
+  "p_no": "6353",
+  "category": "Management Cars"
+ },
+ "ICT-BEV-847": {
+  "employee_name": "MAQBOOL HUSSAIN",
+  "designation": "M-ICT",
+  "department": "IS Lhr",
+  "base_location": "IS Lhr",
+  "make": "Haval H6",
+  "model": "2024",
+  "p_no": "847",
+  "category": "Management Cars"
+ },
+ "LEA-20-3526": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN IM VAN",
+  "model": "2020",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEA-20-3532": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN IM VAN",
+  "model": "2020",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEB-15-2378": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA HI-ACE VAN",
+  "model": "2015",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEB-19-8940": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN IM VAN",
+  "model": "2019",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEE-17-7421": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN DLI VAN",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEF-17-6642": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "HONDA CIVIC 1.8 VTEC ORIEL NAV CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEF-19-3688": {
+  "employee_name": "Muhammad Ali Janjua",
+  "designation": "Director Commercial Group",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA ALTIS GRANDE CAR",
+  "model": "2019",
+  "p_no": "506",
+  "category": "Management Cars"
+ },
+ "LEF-19-6269": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA XLI CAR",
+  "model": "2019",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEF-19-6273": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA XLI CAR",
+  "model": "2019",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-17-2249": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA GLI CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-17-2251": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA GLI CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-17-2253": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA GLI CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-17-2258": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA GLI CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-17-2259": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA COROLLA GLI CAR",
+  "model": "2017",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-18-1802": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN IM VAN",
+  "model": "2018",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-18-1804": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI BOLAN IM VAN",
+  "model": "2018",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LEH-18-7635": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA HIACE STD ROOF DUAL VAN",
+  "model": "2018",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LES-12-4924": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "TOYOTA HILUX UP SPEC",
+  "model": "2012",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ },
+ "LET-13-541": {
+  "employee_name": "Nabeel Siddique Raja SEM-PL",
+  "designation": "Admin Pool Car",
+  "department": "SONA Tower",
+  "base_location": "SONA Tower",
+  "make": "SUZUKI RAVI PICK UP",
+  "model": "2013",
+  "p_no": "Company Car",
+  "category": "Pool Car"
+ }
+}

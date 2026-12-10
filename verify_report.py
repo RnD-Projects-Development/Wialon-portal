@@ -101,7 +101,7 @@ def telemetry(s, uid, time_from, time_to):
 
 def run_engine(rows, name):
     stream = [{"t": t, "pos": {"s": sp, "y": y or 0.0, "x": x or 0.0}, "p": {"io_239": ign}}
-              for (t, sp, ign, y, x, _odo) in rows]
+              for (t, sp, ign, y, x, _odo, _belt) in rows]
     return fatigue_engine.analyze_telemetry_stream(stream, vehicle_name=name)["violations"]
 
 

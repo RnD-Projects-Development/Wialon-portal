@@ -1,0 +1,34 @@
+{
+  "unilever": [
+    {
+      "name": "fatigue-calculated-on-server",
+      "type": "FATIGUE_DRIVING",
+      "verdict": "GENUINE",
+      "why": "Fatigue Driving is calculated on our own server from the vehicle's telemetry and the configured limits, not raised by a Wialon notification."
+    },
+    {
+      "name": "night-driving-genuine",
+      "type": "NIGHT_DRIVING",
+      "verdict": "GENUINE",
+      "why": "Night Driving is genuine by default, as decided by the portal's owner."
+    },
+    {
+      "name": "overspeed-motorway-genuine",
+      "type": "OVERSPEED_MOTORWAY",
+      "verdict": "GENUINE",
+      "why": "Overspeed-Motorway is genuine by default, as decided by the portal's owner."
+    },
+    {
+      "name": "delay-seatbelt-conditions",
+      "type": "DELAY_DRIVER_SEAT_BELT",
+      "check": "seatbelt_conditions",
+      "why": "Wialon's Delay Driver Seat Belt alert, checked against the vehicle's telemetry: GENUINE when it falls in a stretch of ignition on, belt disconnected and 20 km/h or more lasting 5 minutes (delay_seatbelt.py rules), FALSE when not, as decided by the portal's owner (2026-12-03)."
+    },
+    {
+      "name": "seatbelt-disconnected-conditions",
+      "type": "SEAT_BELT_DISCONNECTED",
+      "check": "seatbelt_conditions",
+      "why": "Wialon's Driver Seat Belt Disconnected alert, checked against the vehicle's telemetry: GENUINE when the belt stays disconnected through 5 minutes at 20 km/h or more and the ignition is then switched off at rest still disconnected (seatbelt_off_stop.py rules), FALSE when not, as decided by the portal's owner (2026-12-03)."
+    }
+  ]
+}

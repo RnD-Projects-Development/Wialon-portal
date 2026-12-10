@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Vehicles{% endblock %}
+{% block body_class %}sheet-page{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h4 class="mb-0 fw-bold">Vehicle master</h4>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if is_admin %}
+    <button class="btn btn-sm btn-brand" data-bs-toggle="modal" data-bs-target="#uploadModal"><i class="bi bi-upload"></i> Upload CSV / Excel</button>
+    <button class="btn btn-sm btn-ink" id="btnAdd"><i class="bi bi-plus-lg"></i> Add vehicle</button>
+    {% endif %}
+    <a class="btn btn-sm btn-soft" href="{{ url_for('vehicles_export') }}"><i class="bi bi-download"></i> Export CSV</a>
+    <a class="btn btn-sm btn-soft" href="{{ url_for('vehicles_template') }}"><i class="bi bi-file-earmark-text"></i> Template</a>
+  </div>
+</div>
+
+<div class="card table-card table-flow">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span>Registered vehicles</span>
+    <div class="d-flex gap-2">
+      <select id="fltDept" class="form-select form-select-sm w-auto"><option value="">All departments</option>{% for d in departments %}<option>{{ d }}</option>{% endfor %}</select>
+      <select id="fltCat" class="form-select form-select-sm w-auto"><option value="">All categories</option>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
+      <input id="fltSearch" class="form-control form-control-sm" placeholder="Search…" style="width:200px">
+    </div>
+  </div>
+  <div class="table-flow-wrap">
+    <table class="table table-sm table-hover mb-0 sheet-table" id="vehTable">
+      <thead><tr>
+        <th>Reg No</th><th>Employee</th><th>Designation</th><th>Department</th><th>Base location</th>
+        <th>Make</th><th>Model</th><th>P.No.</th><th>Category</th><th>Report group</th><th>Status</th><th>Updated</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for v in vehicles %}
+      <tr data-v='{{ v|tojson|forceescape }}' data-dept="{{ v.department }}" data-cat="{{ v.category }}" class="{% if not v.active %}table-secondary text-muted{% endif %}">
+        <td class="fw-semibold">{{ v.reg_no }}</td><td>{{ v.employee_name }}</td><td>{{ v.designation }}</td><td>{{ v.department }}</td>
+        <td>{{ v.base_location }}</td><td>{{ v.make }}</td><td>{{ v.model }}</td><td>{{ v.p_no }}</td>
+        <td>{{ v.category }}</td>
+        <td>{% if v.fleet_group == 'management' %}<span class="badge text-bg-dark">Management</span>{% else %}<span class="badge text-bg-secondary">Staff / Pool</span>{% endif %}</td>
+        <td>{% if v.active %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-light border">inactive</span>{% endif %}</td>
+        <td class="text-muted">{{ v.updated_at[:10] }}</td>
+        <td class="text-end text-nowrap">
+          {% if is_admin %}
+          <button class="btn btn-sm btn-soft btn-icon btn-edit" title="Edit"><i class="bi bi-pencil"></i></button>
+          <form method="post" action="{{ url_for('vehicle_delete', vid=v.id) }}" class="d-inline" onsubmit="return confirm('Remove {{ v.reg_no }} from the vehicle master?')">
+            <button class="btn btn-sm btn-soft-danger btn-icon" title="Delete"><i class="bi bi-trash"></i></button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# ------------------------------------------------------------ Edit modal #}
+<div class="modal fade" id="editModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post" action="{{ url_for('vehicle_save') }}" id="editForm">
+    <input type="hidden" name="original_reg_no" id="f_original">
+    <div class="modal-header"><h6 class="modal-title" id="editTitle">Edit vehicle</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-md-4"><label class="form-label small">Registration No *</label><input class="form-control" name="reg_no" id="f_reg_no" required></div>
+      <div class="col-md-8"><label class="form-label small">Employee name</label><input class="form-control" name="employee_name" id="f_employee_name"></div>
+      <div class="col-md-4"><label class="form-label small">Designation</label><input class="form-control" name="designation" id="f_designation"></div>
+      <div class="col-md-4"><label class="form-label small">Department</label><input class="form-control" name="department" id="f_department" list="deptList"></div>
+      <div class="col-md-4"><label class="form-label small">Base location</label><input class="form-control" name="base_location" id="f_base_location"></div>
+      <div class="col-md-4"><label class="form-label small">Make</label><input class="form-control" name="make" id="f_make"></div>
+      <div class="col-md-2"><label class="form-label small">Model (year)</label><input class="form-control" name="model" id="f_model"></div>
+      <div class="col-md-2"><label class="form-label small">P.No.</label><input class="form-control" name="p_no" id="f_p_no"></div>
+      <div class="col-md-2"><label class="form-label small">Category</label>
+        <select class="form-select" name="category" id="f_category"><option>Management Cars</option><option>Pool Car</option><option>Staff Car</option><option>Other</option></select></div>
+      <div class="col-md-2"><label class="form-label small">Status</label>
+        <select class="form-select" name="active" id="f_active"><option value="1">Active</option><option value="0">Inactive</option></select></div>
+    </div></div>
+    <div class="modal-footer"><button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Save</button></div>
+  </form>
+</div></div></div>
+<datalist id="deptList">{% for d in departments %}<option value="{{ d }}">{% endfor %}</datalist>
+
+{# ---------------------------------------------------------- Upload modal #}
+<div class="modal fade" id="uploadModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('vehicles_upload') }}" enctype="multipart/form-data">
+    <div class="modal-header"><h6 class="modal-title">Upload vehicle master</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted mb-2">Accepts the <a href="{{ url_for('vehicles_template') }}">CSV template</a> (headed) or the existing FFC workbook (reads its <em>Metadata</em> sheet). Rows are matched on registration number.</p>
+      <input type="file" name="file" class="form-control mb-3" accept=".csv,.xlsx" required>
+      <div class="form-check"><input class="form-check-input" type="radio" name="mode" value="upsert" id="mUpsert" checked><label class="form-check-label" for="mUpsert"><b>Merge</b> – add new, update existing, keep the rest</label></div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="mode" value="replace" id="mReplace"><label class="form-check-label" for="mReplace"><b>Replace</b> – vehicles missing from the file are marked inactive</label></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-brand" type="submit">Upload</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const modal = new bootstrap.Modal(document.getElementById("editModal"));
+  const fields = ["reg_no", "employee_name", "designation", "department", "base_location", "make", "model", "p_no", "category"];
+  function open(v) {
+    document.getElementById("editTitle").textContent = v ? `Edit ${v.reg_no}` : "Add vehicle";
+    document.getElementById("f_original").value = v ? v.reg_no : "";
+    fields.forEach(f => {
+      const el = document.getElementById("f_" + f), val = v ? (v[f] ?? "") : "";
+      if (el.tagName === "SELECT" && val && ![...el.options].some(o => o.value === val)) el.add(new Option(val, val));
+      el.value = val;
+    });
+    if (!v) document.getElementById("f_category").value = "Management Cars";
+    document.getElementById("f_active").value = v ? String(v.active) : "1";
+    modal.show();
+  }
+  const btnAdd = document.getElementById("btnAdd"); if (btnAdd) btnAdd.addEventListener("click", () => open(null));
+  document.querySelectorAll(".btn-edit").forEach(b => b.addEventListener("click", e => open(JSON.parse(e.currentTarget.closest("tr").dataset.v))));
+
+  const rows = [...document.querySelectorAll("#vehTable tbody tr")];
+  const s = document.getElementById("fltSearch"), d = document.getElementById("fltDept"), c = document.getElementById("fltCat");
+  function filter() {
+    const q = s.value.trim().toLowerCase();
+    rows.forEach(tr => {
+      const ok = (!q || tr.textContent.toLowerCase().includes(q)) && (!d.value || tr.dataset.dept === d.value) && (!c.value || tr.dataset.cat === c.value);
+      tr.style.display = ok ? "" : "none";
+    });
+  }
+  [s, d, c].forEach(el => el.addEventListener("input", filter));
+})();
+</script>
+{% endblock %}

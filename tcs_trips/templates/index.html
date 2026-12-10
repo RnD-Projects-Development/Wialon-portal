@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("tcs-theme")||"dark");}catch(e){}</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<title>{{ s.customer_name }} — {{ s.report_title }} | TPL Trakker</title>
+<style>
+:root, [data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f1013; --surface:#15161a; --card:#1b1c21; --card-2:#202127; --border:#2a2c33; --border-2:#363842;
+  --text:#f1f0ec; --text-2:#aeb0ba; --muted:#777a86;
+  --brand:#e8343a; --brand-2:#b9262b;
+  --s1:#ef4b50; --s2:#2f8fcf; --s3:#c48118; --s4:#8a7ad6;
+  --good:#3cb46e; --warn:#c48118; --serious:#e0702a; --crit:#ef4b50;
+  --grid:#24262d; --axis:#363842;
+  --radius:10px; --font:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+
+[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f4f4f2; --surface:#ffffff; --card:#ffffff; --card-2:#f1f1ee; --border:#e2e1dc; --border-2:#cfcec8;
+  --text:#141414; --text-2:#4d4d4a; --muted:#7a7a76;
+  --s1:#d9363c; --s2:#2a78d6; --s3:#b8730a; --s4:#6250d6;
+  --good:#1f8f4e; --warn:#b8730a; --serious:#c75a1a; --crit:#d9363c;
+  --grid:#ebebe7; --axis:#cfcec8;
+  --warn-text:#8a5508; --serious-text:#a6480f; --crit-text:#b8262c;
+}
+[data-theme="dark"], :root{ --warn-text:#e2a040; --serious-text:#f08a4a; --crit-text:#ff6b70; }
+[data-theme="light"] .hdr{background:#fff}
+[data-theme="light"] .tt{background:#fff;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.15)}
+[data-theme="light"] .tl .ev::before{border-color:#fff}
+[data-theme="light"] .detail td{background:#f7f7f4 !important}
+[data-theme="light"] .hm .c:hover{outline-color:#141414}
+
+[data-theme="trakker"]{
+  color-scheme:light;
+  --bg:#f3f3f1; --surface:#ffffff; --card:#ffffff; --card-2:#f2f2f0; --border:#e1e1dd; --border-2:#cbcbc6;
+  --text:#1c1c1c; --text-2:#4f4f4d; --muted:#7c7c79;
+  --brand:#a72c32; --brand-2:#8d2228;
+  --s1:#c0333a; --s2:#2a78d6; --s3:#b8730a; --s4:#6250d6;
+  --good:#1f8f4e; --warn:#b8730a; --serious:#c75a1a; --crit:#c0333a;
+  --grid:#ebebe7; --axis:#cbcbc6;
+  --warn-text:#8a5508; --serious-text:#a6480f; --crit-text:#9e262c;
+}
+[data-theme="trakker"] .hdr{background:linear-gradient(90deg,#a72c32,#8d2228);border-bottom:3px solid #6f1a1f}
+[data-theme="trakker"] .hdr .title h1,[data-theme="trakker"] .hdr .sub,[data-theme="trakker"] .hdr .sub b,[data-theme="trakker"] .hdr .gear{color:#fff}
+[data-theme="trakker"] .hdr .badge{border-color:rgba(255,255,255,.5);color:#fff}
+[data-theme="trakker"] .hdr .gear:hover{text-decoration:underline}
+[data-theme="trakker"] .logo-img{background:#fff;border-radius:8px;padding:5px 10px}
+[data-theme="trakker"] .logo .sep{background:rgba(255,255,255,.4)}
+[data-theme="trakker"] .logo .name,[data-theme="trakker"] .logo .name small{color:#fff}
+[data-theme="trakker"] .tab.active{border-bottom-color:#a72c32}
+[data-theme="trakker"] .tt{background:#fff;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.15)}
+[data-theme="trakker"] .tl .ev::before{border-color:#fff}
+[data-theme="trakker"] .detail td{background:#f7f6f4 !important}
+[data-theme="trakker"] .hm .c:hover{outline-color:#1c1c1c}
+[data-theme="trakker"] .card.accent{border-top-color:#a72c32}
+[data-theme="trakker"] .kpi .val{color:#a72c32}
+*{box-sizing:border-box}
+html{scroll-padding-top:64px}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.45}
+a{color:var(--s2)}
+.wrap{max-width:1380px;margin:0 auto;padding:0 24px 48px}
+/* header */
+.hdr{border-bottom:3px solid var(--brand);background:linear-gradient(180deg,#17181c,#0f1013);margin-bottom:20px}
+.hdr .wrap{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;gap:20px;flex-wrap:wrap}
+.hdr .title{flex:1 1 520px}
+.logo{display:flex;align-items:center;gap:12px}
+.logo-img{height:44px;max-width:190px;object-fit:contain;padding:2px 0}.logo-img.cust{height:40px;max-width:150px}.logo .sep{width:1px;height:34px;background:var(--border-2);margin:0 4px}.cust-name{font-size:15px}.gear{color:var(--muted);text-decoration:none;font-size:12px}.gear:hover{color:var(--text)}
+.logo .mark{width:40px;height:40px;border-radius:8px;background:var(--brand);display:grid;place-items:center;font-weight:800;color:#fff;font-size:15px;letter-spacing:.5px}
+.logo .name{font-weight:700;font-size:17px;letter-spacing:.3px}
+.logo .name small{display:block;font-weight:400;font-size:11px;color:var(--text-2);letter-spacing:1.4px;text-transform:uppercase}
+.title{text-align:right}
+.title h1{margin:0;font-size:22px;font-weight:700}
+.title .sub{color:var(--text-2);font-size:13px;margin-top:2px}
+.title .sub b{color:var(--text)}.title .meta{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:6px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.4px;border:1px solid var(--border-2);color:var(--text-2);margin-left:8px;vertical-align:middle}
+/* tabs */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:4px 0 18px;overflow-x:auto;position:sticky;top:0;z-index:20;background:var(--bg);box-shadow:0 8px 12px -10px rgba(0,0,0,.5)}
+.tab{background:none;border:0;border-radius:0;font-family:var(--font);padding:10px 16px;cursor:pointer;color:var(--text-2);border-bottom:2px solid transparent;font-weight:600;font-size:13px;white-space:nowrap;user-select:none}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--text);border-bottom-color:var(--brand)}
+.more{position:relative;margin-left:auto}.more .menu{display:none;position:absolute;right:0;top:100%;background:var(--card);border:1px solid var(--border-2);border-radius:8px;min-width:180px;padding:6px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.35)}.more.open .menu{display:block}.more .menu button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--text);padding:8px 10px;border-radius:6px;cursor:pointer;font-size:13px;font-family:var(--font)}.more .menu button:hover,.more .menu button.active{background:var(--card-2)}
+[data-view="management"] .tab[data-more]:not(.active){display:none}[data-view="operator"] .more{display:none}
+.panel{display:none}.panel.active{display:block}
+/* filters */
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:18px}
+.f{display:flex;flex-direction:column;gap:4px}
+.f label{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600}
+.f select,.f input{background:var(--card-2);color:var(--text);border:1px solid var(--border-2);border-radius:6px;padding:7px 10px;font-size:13px;font-family:var(--font);min-width:130px;max-width:230px;text-overflow:ellipsis}
+.f select:focus,.f input:focus{outline:2px solid var(--brand);outline-offset:1px}
+.btn{background:var(--card-2);border:1px solid var(--border-2);color:var(--text);padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--border-2);border-radius:6px;overflow:hidden}.seg button{background:var(--card-2);border:0;color:var(--text-2);padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;font-family:var(--font)}.seg button+button{border-left:1px solid var(--border-2)}.seg button.on{background:var(--brand);color:#fff}.seg button:hover:not(.on){color:var(--text)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:-8px 0 14px}.chips:empty{display:none}.chip{display:inline-flex;align-items:center;gap:6px;background:var(--card-2);border:1px solid var(--border-2);border-radius:999px;padding:3px 8px 3px 10px;font-size:12px;color:var(--text)}.chip b{color:var(--muted);font-weight:500}.chip button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}.chip button:hover{color:var(--brand)}
+.fsum{margin-left:auto;color:var(--text-2);font-size:12px;align-self:center}.toolbar{display:flex;gap:6px;align-self:center}
+.morefilters{display:contents}.morefilters.collapsed .f:not(.status){display:none}[data-view="operator"] .mgmt-only{display:none}#moreFiltersBtn.on{border-color:var(--brand);color:var(--text)}
+.filter-summary{display:none;color:var(--text-2);font-size:11px;margin:0 0 10px}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}.btn:focus-visible,.tab:focus-visible,th:focus-visible,tr.row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--brand);color:#fff;padding:8px 12px;border-radius:6px;z-index:100}.skip:focus{left:12px}
+.empty{padding:36px 16px;text-align:center;color:var(--muted);font-size:13px;border:1px dashed var(--border-2);border-radius:8px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* grid */
+.grid{display:grid;gap:14px;margin-bottom:14px}.grid>*{min-width:0}
+.g6{grid-template-columns:repeat(6,1fr)} .g4{grid-template-columns:repeat(4,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:repeat(2,1fr)}
+@media(max-width:1100px){ #p-roundtrips .g2{grid-template-columns:1fr} #p-map .grid{grid-template-columns:1fr !important}.g6{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr 1fr}}
+@media(max-width:720px){.g6,.g4,.g3,.g2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px;transition:border-color .15s,box-shadow .15s}.card:hover{border-color:var(--border-2)}
+.skel{position:relative;overflow:hidden;background:var(--card-2);border-radius:6px;min-height:14px}.skel::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent);animation:sh 1.2s infinite}@keyframes sh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.loading .kpi .val,.loading .kpi .delta{color:transparent;background:var(--card-2);border-radius:6px}
+.card h3{margin:0 0 2px;font-size:14px;font-weight:700}
+.card .desc{color:var(--muted);font-size:12px;margin-bottom:12px}
+.card.accent{border-top:3px solid var(--brand)}
+/* kpi */
+.findings{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px 18px}.findings li{display:grid;grid-template-columns:8px 1fr;gap:10px;align-items:start;font-size:13px;line-height:1.4}.findings li i{width:8px;height:8px;border-radius:50%;margin-top:6px;display:block}.findings b{color:var(--text)}.findings .m{color:var(--muted);font-size:12px}
+.vcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.vcard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--card-2);cursor:pointer;transition:border-color .15s,transform .15s}.vcard:hover{border-color:var(--brand);transform:translateY(-1px)}
+.vcard .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.vcard .plate{font-family:var(--mono);font-weight:700;font-size:15px}.vcard .drv{color:var(--text-2);font-size:12px}
+.vcard .state{margin:10px 0 6px;font-size:13px}.vcard .state b{color:var(--text)}.vcard .sub2{font-size:12px;color:var(--muted)}
+.vcard .flags{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.state-dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:-1px}
+.rtcard{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:14px 16px;margin-bottom:12px}
+.rtcard .hd{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.rtcard .hd .t{font-weight:700;font-size:14px}.rtcard .hd .m{color:var(--text-2);font-size:12.5px}
+.chain{display:flex;align-items:stretch;overflow-x:auto;padding:6px 0 4px;gap:0}
+.node{display:flex;flex-direction:column;align-items:center;min-width:120px;text-align:center;font-size:12px}
+.node .ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:15px;background:var(--card-2);border:2px solid var(--border-2);color:var(--text)}
+.node.pump .ic{border-color:var(--s3);background:rgba(196,129,24,.15)}.node.home .ic{border-color:var(--brand);background:rgba(232,52,58,.15)}
+.node .nm{margin-top:6px;font-weight:600;max-width:130px;line-height:1.25}.node .tm{color:var(--muted);font-family:var(--mono);font-size:11px;margin-top:2px}
+.edge{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:96px;padding-top:12px;font-size:11px;color:var(--text-2)}
+.edge .bar{width:100%;height:4px;border-radius:2px;background:var(--border-2);position:relative}.edge .bar::after{content:'';position:absolute;right:-2px;top:-4px;border:6px solid transparent;border-left:8px solid var(--border-2)}
+.edge.good .bar{background:var(--good)}.edge.good .bar::after{border-left-color:var(--good)}.edge.warn .bar{background:var(--warn)}.edge.warn .bar::after{border-left-color:var(--warn)}.edge.crit .bar{background:var(--crit)}.edge.crit .bar::after{border-left-color:var(--crit)}
+.edge .lb{margin-top:5px;white-space:nowrap}.edge .ex{color:var(--crit-text);font-weight:600}
+.howto{display:flex;flex-direction:column;gap:6px}.howto .steps{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--text-2)}.howto .steps b{color:var(--text)}
+.alertrow{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px}.alertrow:last-child{border-bottom:0}.alertrow .who{font-family:var(--mono);font-weight:700}.alertrow .act{color:var(--muted);font-size:12px;display:flex;align-items:center}.alertrow.done{opacity:.6}
+[data-view="operator"] .tab[data-role="management"],[data-view="management"] .tab[data-role="operator"]{display:none}
+[data-view="operator"] .f.mgmt{display:none}
+.kpi{padding:14px 16px}
+.kpi .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);font-weight:600}
+.kpi .val{font-size:28px;font-weight:700;letter-spacing:-.5px;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.kpi .val small{font-size:14px;color:var(--text-2);font-weight:500;margin-left:2px}
+.kpi .delta{font-size:12px;color:var(--text-2)}
+.kpi .delta.good{color:var(--good)} .kpi .delta.bad{color:var(--crit)} .kpi .delta.warn{color:var(--warn)}
+.kpi .spark{margin-top:6px;height:28px}
+.kpi .dl{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;margin-top:4px}.kpi .dl i{font-style:normal;font-weight:500;color:var(--muted)}.kpi .dl.up{color:var(--good)}.kpi .dl.down{color:var(--crit-text)}.kpi .dl.flat{color:var(--muted)}
+/* legend */
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-2);margin:6px 0 2px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+/* charts */
+svg{display:block;overflow:visible}
+svg text{font-family:var(--font);fill:var(--text-2);font-size:11px}
+.gridline{stroke:var(--grid);stroke-width:1}
+.axisline{stroke:var(--axis);stroke-width:1}
+.bar{transition:opacity .15s}
+.bar:hover{opacity:.85}
+.tt{position:fixed;z-index:50;pointer-events:none;background:#0b0c0f;border:1px solid var(--border-2);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:300px;display:none;line-height:1.4}
+.tt b{color:#fff}.tt .k{color:var(--muted)}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--border-2);white-space:nowrap;cursor:pointer;user-select:none}
+th.sorted{color:var(--text)}
+td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top;font-variant-numeric:tabular-nums}
+tr.row:hover td{background:var(--card-2)}tbody tr.row:nth-child(4n+3) td{background:rgba(127,127,127,.04)}tr.row[aria-expanded="true"] td{background:var(--card-2)}table.rt tr.leg{cursor:pointer}table.rt tr.leg:hover td{background:var(--card-2)}table.legs th{font-size:10px}
+tr.row[aria-expanded] td:first-child::before{content:'›';display:inline-block;color:var(--muted);margin-right:6px;transition:transform .15s}tr.row[aria-expanded="true"] td:first-child::before{transform:rotate(90deg);color:var(--brand)}
+tr.row{cursor:pointer}
+td.num,th.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.pill i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.pill.good{color:var(--good);border-color:rgba(60,180,110,.35);background:rgba(60,180,110,.1)}.pill.good i{background:var(--good)}
+.pill.warn{color:var(--warn-text);border-color:rgba(196,129,24,.4);background:rgba(196,129,24,.12)}.pill.warn i{background:var(--warn)}
+.pill.serious{color:var(--serious-text);border-color:rgba(224,112,42,.4);background:rgba(224,112,42,.12)}.pill.serious i{background:var(--serious)}
+.pill.crit{color:var(--crit-text);border-color:rgba(239,75,80,.4);background:rgba(239,75,80,.12)}.pill.crit i{background:var(--crit)}
+.pill.neutral{color:var(--text-2);border-color:var(--border-2);background:var(--card-2)}.pill.neutral i{background:var(--muted)}
+.mono{font-family:var(--mono);font-size:12px}td.mono{white-space:nowrap}@media(max-width:720px){td.mono{white-space:normal}}
+.pager{display:flex;align-items:center;gap:10px;justify-content:flex-end;padding-top:10px;color:var(--text-2);font-size:12px}
+.pager .btn{padding:5px 10px}
+.detail td{background:#131418 !important;padding:14px 16px}
+.tl{display:flex;flex-direction:column;gap:0;position:relative;padding-left:20px;border-left:2px solid var(--border-2);margin:4px 0 4px 8px}
+.tl .ev{position:relative;padding:4px 0 10px}
+.tl .ev::before{content:"";position:absolute;left:-26px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--s2);border:2px solid var(--card)}
+.tl .ev.fence::before{background:var(--brand)}
+.tl .ev.stop::before{background:var(--warn)}
+.tl .ev.ex::before{background:var(--crit)}.tl .ev.fuel::before{background:var(--s3);border-radius:2px}
+.tl .ev .t{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.tl .ev .d{font-size:12.5px}
+.cols{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px}
+.kv .k{color:var(--muted)}
+/* heatmap */
+.hm{display:grid;gap:2px}
+.hm .c{aspect-ratio:1.6;border-radius:4px;display:grid;place-items:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text);cursor:default;transition:outline .1s}
+.hm .c:hover{outline:2px solid #fff}
+.hm .h{font-size:10px;overflow:hidden;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:grid;place-items:center;font-weight:600}
+/* logic */
+.rule{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.rule:last-child{border-bottom:none}
+.rule .n{width:40px;height:40px;border-radius:8px;background:var(--card-2);border:1px solid var(--border-2);display:grid;place-items:center;font-weight:700;color:var(--brand);font-size:14px}
+.rule h4{margin:0 0 3px;font-size:13.5px}
+.rule p{margin:0;color:var(--text-2);font-size:12.5px}
+.param{display:inline-block;font-family:var(--mono);font-size:11.5px;background:var(--card-2);border:1px solid var(--border-2);padding:1px 6px;border-radius:4px;color:var(--text);margin:2px 2px 0 0}
+.note{background:rgba(232,52,58,.08);border:1px solid rgba(232,52,58,.35);border-radius:8px;padding:10px 14px;font-size:12.5px;color:var(--text-2);margin-bottom:16px}
+.note b{color:var(--text)}
+.foot{border-top:1px solid var(--border);margin-top:28px;padding-top:14px;color:var(--muted);font-size:11.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.toggle{font-size:12px;color:var(--text-2);cursor:pointer;user-select:none}
+.toggle:hover{color:var(--text)}
+.sr{position:absolute;left:-9999px}
+.tbl-wrap{overflow-x:auto}
+@media(max-width:720px){
+  .hdr .wrap{padding:12px 16px}.title h1{font-size:17px}.title{text-align:left}.wrap{padding:0 12px 32px}
+  .filters{gap:8px}.f select,.f input{min-width:0;width:100%}.f{flex:1 1 45%}.toolbar{flex-wrap:wrap}
+  .kpi .val{font-size:22px}
+  table.cards thead{display:none}table.cards tr.row{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;padding:10px 6px;border-bottom:1px solid var(--border-2)}
+  table.cards tr.row td{display:block;border:0;padding:2px 0;text-align:left}table.cards tr.row td::before{content:attr(data-l);display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  table.cards tr.row td.num{text-align:left}table.cards tr.detail td{display:block;padding:10px 4px}.cols{grid-template-columns:1fr}
+  .hm .c{font-size:10px}
+}
+@media print{
+  :root,[data-theme="dark"]{--bg:#fff;--surface:#fff;--card:#fff;--card-2:#f3f3f0;--border:#d6d6d2;--border-2:#bdbdb8;--text:#111;--text-2:#444;--muted:#666;--grid:#e4e4e0;--axis:#bdbdb8;
+    --s1:#d9363c;--s2:#2a78d6;--s3:#b8730a;--s4:#6250d6;--good:#1f8f4e;--warn:#b8730a;--serious:#c75a1a;--crit:#d9363c;--warn-text:#8a5508;--serious-text:#a6480f;--crit-text:#b8262c}
+  body{font-size:11px;background:#fff}.wrap{max-width:none;padding:0 6mm}
+  .filters,.tabs,.toolbar,.note,.gear,.pager,.btn{display:none !important}
+  .hdr{background:#fff !important;border-bottom:2px solid var(--brand)}.logo-img{background:transparent}
+  .panel{display:block !important;page-break-before:always}.panel:first-of-type{page-break-before:auto}
+  .panel::before{content:attr(data-title);display:block;font-size:15px;font-weight:700;margin:0 0 10px;color:#111}
+  .card{break-inside:avoid;box-shadow:none}.grid{break-inside:avoid}
+  tr.detail{display:none}#map{height:420px}
+  .filter-summary{display:block !important}
+  @page{size:A4 landscape;margin:10mm}
+  .print-title{display:block !important;font-size:18px;margin:0 0 10px}
+}
+.print-title{display:none}
+</style>
+<style>{{ dp_styles|safe }}
+.filters.dates-off .f-dates{display:none}
+.frange .drp-trigger{min-height:34px}
+.map-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+</style>
+</head>
+<body>
+{% set nav_active = "trips" %}{% set nav_right %}<span class="badge pn-period" id="periodBadge" title="{{ s.customer_name }} — {{ s.report_title }}"></span><span id="dataChip" class="badge pn-chip" style="display:none"></span><div class="seg" id="viewSeg" role="group" aria-label="View"><button type="button" data-v="operator">Station operator</button><button type="button" data-v="management">Management</button></div>{% endset %}{% include "_portal_nav.html" %}
+<h1 class="print-title">{{ s.customer_name }} — {{ s.report_title }}</h1>
+<a class="skip" href="#main">Skip to content</a>
+</div></div>
+
+<div class="wrap">
+{% if s.sample_data == "1" %}<div class="note" id="sampleNote"><b>Sample dataset.</b> Fences, lanes, vehicles and GPS positions are synthetic; trips, dwell and exceptions are derived from them by the fence engine. Import live positions and switch this notice off in Settings.</div>{% endif %}
+
+<div class="filters" id="filters">
+  <div class="f"><label>Round trip from</label><div class="seg" id="anchorSeg" title="Where a round trip starts and ends"><button type="button" data-a="pump"><span class="fa-solid fa-gas-pump" aria-hidden="true"></span> Home pump</button><button type="button" data-a="office"><span class="fa-solid fa-building" aria-hidden="true"></span> Designated office</button></div></div>
+  <div class="f f-dates"><label>Period</label><div class="seg" id="quick"><button type="button" data-d="7" class="on">7d</button><button type="button" data-d="14">14d</button><button type="button" data-d="30">30d</button></div></div>
+  <div class="f f-dates"><label>Dates</label><div id="fRange" class="frange"></div><input type="hidden" id="fFrom"><input type="hidden" id="fTo"></div>
+  <div class="f" id="fStationWrap"><label>Station / region</label><select id="fStation"><option value="">All stations</option></select></div>
+  <div class="morefilters" id="moreFilters">
+  <div class="f mgmt"><label>Origin fence</label><select id="fOrigin"><option value="">All</option></select></div>
+  <div class="f mgmt"><label>Destination fence</label><select id="fDest"><option value="">All</option></select></div>
+  <div class="f"><label>Vehicle</label><select id="fVehicle"><option value="">All</option></select></div>
+  <div class="f mgmt status"><label>Trip status</label><select id="fStatus"><option value="">All</option><option>On Time</option><option>Delayed</option><option>SLA Breach</option><option>Local</option><option>Open / Outside Fence</option></select></div>
+  <div class="f mgmt"><label>Fuel station</label><select id="fFuel"><option value="">All</option><option value="__any">Any pump leg</option><option value="__none">No pump</option></select></div>
+  <div class="f mgmt"><label>Exception</label><select id="fEx"><option value="">Any</option><option value="__any">Has exception</option><option value="__none">Clean trips</option><option value="__fuel">Touches a fuel pump</option><option>Unauthorized Stop</option><option>Overspeed</option><option>SLA Breach</option><option>Route Deviation</option><option>Late Departure</option><option>Trip Not Closed</option></select></div>
+  </div>
+  <button class="btn mgmt-only" id="moreFiltersBtn" type="button" aria-expanded="false">More filters</button>
+  <button class="btn" id="fReset" type="button">Reset</button>
+  <div class="f mgmt-only"><label>Saved views</label><div style="display:flex;gap:6px"><select id="savedViews"><option value="">— pick —</option></select><button class="btn" id="saveView" type="button" style="margin:0;padding:7px 10px" title="Save current filters as a view" aria-label="Save current filters as a view"><span class="fa-solid fa-plus" aria-hidden="true"></span></button><button class="btn" id="delView" type="button" style="margin:0;padding:7px 10px" title="Delete selected view" aria-label="Delete selected view"><span class="fa-solid fa-trash" aria-hidden="true"></span></button></div></div>
+  <div class="fsum" id="fsum"></div>
+  <div class="toolbar">
+    <button class="btn" id="btnTheme" type="button" title="Switch theme"><span class="fa-solid fa-moon" aria-hidden="true"></span> Dark</button>
+    <button class="btn" id="btnXlsx" type="button" title="Download Excel with current filters"><span class="fa-solid fa-file-excel" aria-hidden="true"></span> Excel</button>
+    <button class="btn" id="btnPrint" type="button" title="Print or save as PDF"><span class="fa-solid fa-print" aria-hidden="true"></span> Print / PDF</button>
+  </div>
+</div>
+
+<div class="tabs" id="tabs" role="tablist" aria-label="Report sections">
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-board" id="tab-board" data-p="board" data-role="operator">Fleet board</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-rtcards" id="tab-rtcards" data-p="rtcards" data-role="operator">Round trips</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-uploads" id="tab-uploads" data-p="uploads" data-role="operator">Uploads</button>
+  <button class="tab active" role="tab" aria-selected="true" aria-controls="p-overview" id="tab-overview" data-p="overview" data-role="management">Overview</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-map" id="tab-map" data-p="map" data-role="both" data-more="1">Map</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-lanes" id="tab-lanes" data-p="lanes" data-role="management">Lanes &amp; SLA</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-dwell" id="tab-dwell" data-p="dwell" data-role="management" data-more="1">Hub Dwell</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-exceptions" id="tab-exceptions" data-p="exceptions" data-role="management">Exceptions</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-roundtrips" id="tab-roundtrips" data-p="roundtrips" data-role="management">Round Trips</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-trips" id="tab-trips" data-p="trips" data-role="management" data-more="1">Trip Log</button>
+  <button class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="p-logic" id="tab-logic" data-p="logic" data-role="management" data-more="1">Fence Logic</button>
+  <div class="more" id="moreWrap"><button class="tab" type="button" id="moreBtn" aria-haspopup="true" aria-expanded="false">More ▾</button><div class="menu" id="moreMenu" role="menu"></div></div>
+</div>
+<div class="filter-summary" id="filterSummary"></div>
+<div class="chips" id="chips"></div>
+
+<!-- OVERVIEW -->
+<main id="main">
+<!-- OPERATOR: FLEET BOARD -->
+<div class="panel" id="p-board" role="tabpanel" aria-labelledby="tab-board" data-title="Fleet board">
+  <div class="grid g4" id="boardKpis"></div>
+  <div class="card" style="margin-bottom:14px"><h3>Needs attention</h3><div class="desc">Vehicles that need a call or a check right now</div><div id="boardAlerts"></div></div>
+  <div class="card"><h3>Vehicles</h3><div class="desc">Where each vehicle is now, which round trip it is on and how it is doing. Click a vehicle to see its round trips.</div><div class="vcards" id="boardCards"></div></div>
+</div>
+
+<!-- OPERATOR: ROUND TRIP CARDS -->
+<div class="panel" id="p-rtcards" role="tabpanel" aria-labelledby="tab-rtcards" data-title="Round trips">
+  <div class="card accent" style="margin-bottom:14px"><div class="howto"><div><b>How a round trip works</b> <span style="color:var(--muted);font-weight:400">— home base = <span id="anchorWord">home pump</span>, change it with "Round trip from" above</span></div><div class="steps"><span>Home base <b>EXIT</b> = round trip starts</span><span>→</span><span>every office / pump the vehicle enters = one <b>leg</b></span><span>→</span><span>Home base <b>ENTRY</b> = round trip completed</span></div></div></div>
+  <div class="legend" style="margin:0 0 10px"><span><i class="sw" style="background:var(--good)"></i>Leg on time</span><span><i class="sw" style="background:var(--warn)"></i>Delayed</span><span><i class="sw" style="background:var(--crit)"></i>SLA breach</span><span><i class="sw" style="background:var(--muted)"></i>Local hop (no SLA)</span></div>
+  <div id="rtCards"></div>
+</div>
+
+<!-- OPERATOR: UPLOADS -->
+<div class="panel" id="p-uploads" role="tabpanel" aria-labelledby="tab-uploads" data-title="Uploads">
+  <div class="grid g2" id="uploadGrid"></div>
+</div>
+
+<div class="panel active" id="p-overview" role="tabpanel" aria-labelledby="tab-overview" data-title="Overview">
+  <div class="grid g6" id="kpis"><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div><div class="card kpi"><div class="lbl skel" style="width:60%;height:12px"></div><div class="val skel" style="height:30px;width:50%;margin:8px 0"></div><div class="delta skel" style="width:80%;height:12px"></div></div></div>
+  <div class="grid g2" id="weekly" style="margin-bottom:14px"><div class="card"><h3>Top vehicles to review</h3><div class="desc">Most exceptions in the period — driver coaching list</div><div id="wkVeh"></div></div><div class="card"><h3>Lanes to review</h3><div class="desc">Lowest on-time share (≥5 trips)</div><div id="wkLane"></div></div></div>
+  <div class="card accent" id="insights" style="margin-bottom:14px"><h3>Key findings</h3><div class="desc">Auto-generated from the filtered period — what needs attention first</div><ul class="findings" id="findings"></ul></div>
+  <div class="grid g3">
+    <div class="card" style="grid-column:span 2"><h3>Trips per day by outcome</h3><div class="desc">A trip = origin fence exit → destination fence entry. Outcome measured against lane SLA.</div><div id="chDaily"></div></div>
+    <div class="card"><h3>Trip outcome mix</h3><div class="desc">Share of trips in period</div><div id="chMix"></div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Network view — hub fences &amp; lanes</h3><div class="desc">Circle = geofence at its real location · Line width = trip volume · Line colour = lane SLA adherence. Hover for detail.</div><div id="chNet"></div></div>
+    <div class="card"><h3>Top lanes by volume</h3><div class="desc">Trips in period, with on-time share</div><div id="chTopLanes"></div></div>
+  </div>
+</div>
+
+
+<!-- MAP -->
+<div class="panel" id="p-map" role="tabpanel" aria-labelledby="tab-map" data-title="Map">
+  <div class="grid" style="grid-template-columns:1fr 340px">
+    <div class="card"><h3>Fences, corridors &amp; trip tracks</h3><div class="desc">Circles = configured geofences · Lines = lanes (width = volume, colour = on-time %) · Select a trip to draw its GPS track with stops and exceptions.</div>
+      <div id="map" style="height:560px;border-radius:8px;overflow:hidden;background:var(--card-2)" role="region" aria-label="Map of fences and lanes"></div></div>
+    <div class="card"><h3>Trip on map</h3><div class="desc">Pick a trip (or click a lane line) to see its track</div>
+      <div class="f"><label for="mapTrip">Trip</label><select id="mapTrip"><option value="">— none —</option></select></div>
+      <div id="mapTripInfo" style="margin-top:12px;font-size:12.5px;color:var(--text-2)">No trip selected.</div>
+      <div class="legend" style="margin-top:14px;flex-direction:column;gap:6px"><span><i class="sw" style="background:var(--s2)"></i>GPS track</span><span><i class="sw" style="background:var(--warn);border-radius:50%"></i>Unauthorized stop</span><span><i class="sw" style="background:var(--crit);border-radius:50%"></i>Exception</span><span><i class="sw" style="background:var(--s1)"></i>Office / hub fence (large = active in selection)</span><span><i class="sw" style="background:var(--s3)"></i>Fuel station fence (approved stop)</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- LANES -->
+<div class="panel" id="p-lanes" role="tabpanel" aria-labelledby="tab-lanes" data-title="Lanes & SLA">
+  <div class="grid g2">
+    <div class="card"><h3>Transit time vs SLA by lane</h3><div class="desc">Dot = average actual TAT (fence-exit → fence-entry) · Tick = SLA · Band = P10–P90 range. Hours.</div><div id="chTat"></div></div>
+    <div class="card"><h3>Origin → Destination matrix</h3><div class="desc">Cell = trips · shade = volume · hover for on-time % and TAT.</div><div id="chMatrix"></div></div>
+  </div>
+  <div class="card"><h3>Lane performance table</h3><div class="desc">Fence-to-fence SLA / TAT scorecard</div><div id="tblLanes"></div></div>
+</div>
+
+<!-- DWELL -->
+<div class="panel" id="p-dwell" role="tabpanel" aria-labelledby="tab-dwell" data-title="Hub Dwell">
+  <div class="grid g2">
+    <div class="card"><h3>Average dwell inside fence by hub</h3><div class="desc">Entry → exit, hours. Planned turnaround = 4.0 h.</div><div id="chDwell"></div></div>
+    <div class="card"><h3>Dwell distribution</h3><div class="desc">Count of fence visits by dwell bucket</div><div id="chDwellDist"></div></div>
+  </div>
+  <div class="card"><h3>Hub scorecard</h3><div class="desc">Fence visits, dwell statistics and turnaround compliance</div><div id="tblHubs"></div></div>
+</div>
+
+<!-- EXCEPTIONS -->
+<div class="panel" id="p-exceptions" role="tabpanel" aria-labelledby="tab-exceptions" data-title="Exceptions">
+  <div class="grid g3">
+    <div class="card"><h3>Exceptions by type</h3><div class="desc">Count in period</div><div id="chExType"></div></div>
+    <div class="card"><h3>Exceptions per day</h3><div class="desc">All types</div><div id="chExDaily"></div></div>
+    <div class="card"><h3>Severity split</h3><div class="desc">Share of all exceptions</div><div id="chExSev"></div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Top vehicles by exceptions</h3><div class="desc">Driver coaching candidates</div><div id="chExVeh"></div></div>
+    <div class="card"><h3>Top lanes by exceptions per trip</h3><div class="desc">Corridor risk</div><div id="chExLane"></div></div>
+  </div>
+  <div class="card"><h3>Exception register</h3><div class="desc">Click a trip ID to open its timeline in the Trip Log</div><div id="tblEx"></div></div>
+</div>
+
+
+<!-- ROUND TRIPS -->
+<div class="panel" id="p-roundtrips" role="tabpanel" aria-labelledby="tab-roundtrips" data-title="Round Trips">
+  <div class="grid g6" id="rtKpis"></div>
+  <div class="card" style="margin-bottom:14px"><h3>Round trips</h3><div class="desc">Vehicle-wise: the round trip starts when the vehicle <b>exits its home base</b> (home pump or designated office — pick above) and is completed when it <b>re-enters the same home base</b>. Every fence exit → fence entry in between (offices and pumps alike) is a leg, listed inline. Home pump comes from the vehicle list (city / region).</div><div id="tblRt"></div></div>
+  <div class="grid g2">
+    <div id="uploadCards">
+      <div class="card" style="margin-bottom:14px"><h3>Vehicle list — Excel upload (city / home pump)</h3><div class="desc">Vehicle-wise: Plate, Driver, Type, City / Region, Home pump (optional — otherwise the fuel fence of that city is used). This decides where each vehicle's round trips start and end.</div>
+        <form id="vehForm" class="f" style="gap:8px">
+          <input type="file" id="vehFile" accept=".xlsx,.csv" style="color:var(--text-2);font-size:12.5px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit" style="margin:0">Upload &amp; rebuild round trips</button><a class="btn" href="{{ s.base }}/vehicles/template.xlsx" style="margin:0;text-decoration:none"><span class="fa-solid fa-download" aria-hidden="true"></span> Template</a></div>
+          <div id="vehMsg" style="font-size:12.5px;color:var(--text-2)"></div>
+        </form>
+        <div id="vehHome" style="margin-top:10px"></div>
+      </div>
+      <div class="card" style="margin-bottom:14px"><h3>Fuel transactions — Excel upload</h3><div class="desc">Vehicle-wise litres &amp; amount. Columns: Vehicle (plate), Date, Time (optional), Station (optional), Liters, Amount. Matched to the round trip that starts at that fuelling (home pump exit).</div>
+        <form id="fuelForm" class="f" style="gap:8px">
+          <input type="file" id="fuelFile" accept=".xlsx,.csv" style="color:var(--text-2);font-size:12.5px">
+          <label class="chk" style="margin:0;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--text-2);display:flex;align-items:center;gap:6px"><input type="checkbox" id="fuelReplace"> Replace existing transactions</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit" style="margin:0">Upload &amp; match</button><a class="btn" href="{{ s.base }}/fuel/template.xlsx" style="margin:0;text-decoration:none"><span class="fa-solid fa-download" aria-hidden="true"></span> Template</a><button class="btn" type="button" id="fuelClear" style="margin:0">Clear all</button></div>
+          <div id="fuelMsg" style="font-size:12.5px;color:var(--text-2)"></div>
+        </form>
+      </div>
+    </div>
+    <div class="card"><h3>Vehicle-wise fuel summary</h3><div class="desc">Round trips, km, litres, amount, efficiency — from uploaded transactions</div><div id="tblVehFuel"></div></div>
+  </div>
+</div>
+
+<!-- TRIPS -->
+<div class="panel" id="p-trips" role="tabpanel" aria-labelledby="tab-trips" data-title="Trip Log">
+  <div class="card"><h3>Trip log</h3><div class="desc">Click a row to expand the fence event timeline. Click a column to sort.</div><div id="tblTrips"></div></div>
+</div>
+
+<!-- LOGIC -->
+<div class="panel" id="p-logic" role="tabpanel" aria-labelledby="tab-logic" data-title="Fence Logic">
+  <div class="grid g2">
+    <div class="card accent"><h3>How a fence-based trip is built</h3><div class="desc">Trips are reconstructed from raw GPS positions and the TCS geofence set — no driver input, no manual trip sheets.</div>
+      <div id="rules"></div>
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:14px"><h3>Configured fences</h3><div class="desc">Hub &amp; station geofences used for trip stitching</div><div id="tblFences"></div></div>
+      <div class="card"><h3>Lane SLA configuration</h3><div class="desc">Planned fence-to-fence TAT per corridor</div><div id="tblSla"></div></div>
+    </div>
+  </div>
+  <div class="card"><h3>Parameters</h3><div class="desc">All thresholds are configurable per customer; values below are the defaults used in this report.</div><div id="params"></div></div>
+</div>
+
+</main>
+<div class="foot" style="display:none"><div>© TPL Trakker Limited · Confidential — prepared for {{ s.customer_name }} · Generated <span id="genDate"></span></div><div>Source: TPL Trakker telematics platform · Fence engine (Flask + SQLite) <span id="runInfo"></span></div></div>
+</div>
+<div class="tt" id="tt"></div>
+
+<script>{{ dp_script|safe }}</script>
+<script>
+const BASE={{ s.base|tojson }};   // "/tcs/trips": the report is mounted inside the portal
+let D=null;
+let HUB={},LANE={};
+const THEMES={
+  dark:{s1:'#ef4b50',s2:'#2f8fcf',s3:'#c48118',s4:'#8a7ad6',good:'#3cb46e',warn:'#c48118',serious:'#e0702a',crit:'#ef4b50',muted:'#777a86',text:'#f1f0ec',text2:'#aeb0ba',surface:'#15161a',cell:'#191a1f',warnT:'#e2a040',critT:'#ff6b70',s5:'#6fa8dc',s6:'#b48ead'},
+  trakker:{s1:'#c0333a',s2:'#2a78d6',s3:'#b8730a',s4:'#6250d6',good:'#1f8f4e',warn:'#b8730a',serious:'#c75a1a',crit:'#c0333a',muted:'#7c7c79',text:'#1c1c1c',text2:'#4f4f4d',surface:'#ffffff',cell:'#f2f2f0',warnT:'#8a5508',critT:'#9e262c',s5:'#2e6fb0',s6:'#8a5f9c'},
+  light:{s1:'#d9363c',s2:'#2a78d6',s3:'#b8730a',s4:'#6250d6',good:'#1f8f4e',warn:'#b8730a',serious:'#c75a1a',crit:'#d9363c',muted:'#7a7a76',text:'#141414',text2:'#4d4d4a',surface:'#ffffff',cell:'#f1f1ee',warnT:'#8a5508',critT:'#b8262c',s5:'#2e6fb0',s6:'#8a5f9c'}};
+const THEME_ORDER=['dark','light','trakker']; const THEME_LABEL={dark:'<span class="fa-solid fa-moon" aria-hidden="true"></span> Dark',light:'<span class="fa-solid fa-sun" aria-hidden="true"></span> Light',trakker:'<span class="fa-solid fa-palette" aria-hidden="true"></span> Trakker'};
+let THEME=(()=>{ try{ const v=localStorage.getItem('tcs-theme'); return THEME_ORDER.includes(v)?v:'dark'; }catch(e){ return 'dark'; } })();
+let C=THEMES[THEME];
+function applyTheme(th){ THEME=th; C=THEMES[th]; document.documentElement.setAttribute('data-theme',th); try{localStorage.setItem('tcs-theme',th);}catch(e){} const b=$('btnTheme'); if(b){ b.innerHTML=THEME_LABEL[th]; b.title='Theme: '+th+' — click to switch'; } Object.assign(STATUS_C,{'On Time':C.good,'Delayed':C.warn,'SLA Breach':C.crit,'Open / Outside Fence':C.muted}); Object.assign(SEV_C,{Warning:C.warn,Serious:C.serious,Critical:C.crit}); Object.assign(EX_C,{'Unauthorized Stop':C.s3,'Overspeed':C.s1,'SLA Breach':C.s2,'Route Deviation':C.s4,'Late Departure':C.s5,'Trip Not Closed':C.s6}); if(D) { render(); if(MAP) drawMapBase(filtered()); } }
+const STATUS_C = {'On Time':C.good,'Delayed':C.warn,'SLA Breach':C.crit,'Open / Outside Fence':C.muted};
+const SEV_C = {Warning:C.warn,Serious:C.serious,Critical:C.crit};
+const EXTYPES = ['Unauthorized Stop','Overspeed','SLA Breach','Route Deviation','Late Departure','Trip Not Closed'];
+const EX_C = {'Unauthorized Stop':C.s3,'Overspeed':C.s1,'SLA Breach':C.s2,'Route Deviation':C.s4,'Late Departure':C.s5,'Trip Not Closed':C.s6};
+const fmt = n => (n==null||Number.isNaN(n))?'–':Number(n).toLocaleString('en-PK');
+const f1 = n => (n==null||Number.isNaN(n))?'–':(Math.round(n*10)/10).toFixed(1);
+const pct = n => Math.round(n)+'%';
+const dayOf = iso => iso.slice(0,10);
+const hhmm = iso => iso.slice(11,16);
+const dmy = iso => { const d=new Date(iso); return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}); };
+// Navbar "data as of" chip: short text so the navbar stays on one line; full detail in the tooltip.
+const navChip = (c,extra) => { const r=D.last_run, at=r.ran_at.replace('T',' ').slice(0,16), today=new Date().toISOString().slice(0,10);
+  c.textContent='As of '+(at.slice(0,10)===today ? at.slice(11) : dmy(r.ran_at.slice(0,10)+'T00:00')+' '+at.slice(11));
+  c.title='Data as of '+at+' · '+fmt(r.positions)+' positions'+extra; };
+const dtf = iso => dmy(iso)+' '+hhmm(iso);
+const rtLabel = r => { const v=D.vehicles.find(x=>x.id===r.vehicle_id)||{}; return `${v.plate||r.vehicle_id} · ${dtf(r.start_ts)}`; };
+const rtLabelById = id => { const r=(D.roundTrips||[]).find(x=>x.id===id)||(D.openRoundTrips||[]).find(x=>x.id===id); return r?rtLabel(r):'round trip'; };
+const short = c => c==null?'?':String(c).replace(/^TCS-/,'').replace(/^FUEL-/,'Pump ');
+const isTripFence = h => h && h.type!=='Fuel' && h.type!=='Rest';
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mean = a => a.length? a.reduce((x,y)=>x+y,0)/a.length : 0;
+const quant = (a,q)=>{ if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y); const i=(s.length-1)*q; const lo=Math.floor(i),hi=Math.ceil(i); return s[lo]+(s[hi]-s[lo])*(i-lo); };
+const dateRange = (a,b)=>{ const out=[]; let d=new Date(a+'T12:00:00'); const e=new Date(b+'T12:00:00'); const p=n=>String(n).padStart(2,'0'); while(d<=e){ out.push(d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())); d.setDate(d.getDate()+1);} return out; };
+
+// ---- tooltip
+const tt = document.getElementById('tt');
+function showTT(e,html){ tt.innerHTML=html; tt.style.display='block'; moveTT(e); }
+function moveTT(e){ const w=tt.offsetWidth,h=tt.offsetHeight; let x=e.clientX+14,y=e.clientY+14; if(x+w>innerWidth-8)x=e.clientX-w-14; if(y+h>innerHeight-8)y=e.clientY-h-14; tt.style.left=x+'px'; tt.style.top=y+'px'; }
+function hideTT(){ tt.style.display='none'; }
+function bindTT(el,html){ el.addEventListener('mouseenter',e=>showTT(e,typeof html==='function'?html():html)); el.addEventListener('mousemove',moveTT); el.addEventListener('mouseleave',hideTT); }
+
+// ---- filters
+const F = {from:'',to:'',origin:'',dest:'',vehicle:'',status:'',ex:'',fuel:'',station:''};
+const DEFAULT_DAYS = 7;   // the report opens on the last 7 days; 7d / 14d / 30d shortcuts, no "All"
+function lastDays(n){ const t=new Date(D.period.to+'T12:00'); t.setDate(t.getDate()-(n-1)); const p=x=>String(x).padStart(2,'0'); return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`; }
+function defaultPeriod(){ F.from=lastDays(DEFAULT_DAYS); F.to=D.period.to; }
+let VIEW=(()=>{ try{ return localStorage.getItem('tcs-view')||'operator'; }catch(e){ return 'operator'; } })();
+const stationVehicles=()=>F.station?new Set(D.vehicles.filter(v=>(v.region||'')===F.station).map(v=>v.id)):null;
+const $ = id => document.getElementById(id);
+function initFilters(){
+  $('fFrom').value=F.from; $('fTo').value=F.to; $('fFrom').min=D.period.from; $('fFrom').max=D.period.to; $('fTo').min=D.period.from; $('fTo').max=D.period.to;
+  D.hubs.filter(isTripFence).forEach(h=>{ $('fOrigin').add(new Option(h.name,h.code)); $('fDest').add(new Option(h.name,h.code)); });
+  D.vehicles.forEach(v=>$('fVehicle').add(new Option(v.plate+' · '+v.driver,v.id)));
+  D.hubs.filter(h=>!isTripFence(h)).forEach(h=>$('fFuel').add(new Option(h.name,h.code)));
+  [...new Set(D.vehicles.map(v=>v.region).filter(Boolean))].sort().forEach(r=>$('fStation').add(new Option(r+' ('+D.vehicles.filter(v=>v.region===r).length+' vehicles)',r)));
+  ['fFrom','fTo','fOrigin','fDest','fVehicle','fStatus','fEx','fFuel','fStation'].forEach(id=>$(id).addEventListener('change',()=>{ F.station=$('fStation').value; F.from=$('fFrom').value||D.period.from; F.to=$('fTo').value||D.period.to; if(F.from>F.to){ if(id==='fFrom'){F.to=F.from;$('fTo').value=F.to;} else {F.from=F.to;$('fFrom').value=F.from;} } F.origin=$('fOrigin').value; F.dest=$('fDest').value; F.vehicle=$('fVehicle').value; F.status=$('fStatus').value; F.ex=$('fEx').value; F.fuel=$('fFuel').value; if(window.syncMf) syncMf(); render(); }));
+  if(typeof RangePicker!=='undefined' && $('fRange')){ window.RANGE_PICKER=RangePicker.create($('fRange'),{tone:'dark',daysUrl:BASE+'/api/days',placeholder:'Pick dates',
+      tip:'Pick a day or a range of days with trip data (click the first day, then the last; click a day twice for just that day)',emptyText:'No trip data yet.',
+      onChange:r=>{ F.from=r.from; F.to=r.to; initVals(); render(); }}); RANGE_PICKER.set({from:F.from,to:F.to}); }
+  syncDates();
+  // more filters (collapsed by default, auto-open when one is active)
+  const mf=$('moreFilters'); mf.classList.add('collapsed'); const mfb=$('moreFiltersBtn');
+  const syncMf=()=>{ const n=[F.origin,F.dest,F.fuel,F.ex].filter(Boolean).length; mfb.textContent=(mf.classList.contains('collapsed')?'More filters':'Fewer filters')+(n?` (${n})`:''); mfb.classList.toggle('on',n>0); mfb.setAttribute('aria-expanded',!mf.classList.contains('collapsed')); };
+  mfb.addEventListener('click',()=>{ mf.classList.toggle('collapsed'); syncMf(); }); window.syncMf=syncMf; syncMf();
+  // searchable: convert long selects to type-ahead inputs
+  ['fOrigin','fDest','fVehicle','fFuel'].forEach(id=>makeSearchable(id));
+  // saved views
+  const loadViews=()=>{ try{ return JSON.parse(localStorage.getItem('tcs-views')||'[]'); }catch(e){ return []; } };
+  const renderViews=()=>{ const s=$('savedViews'); s.innerHTML='<option value="">— pick —</option>'+loadViews().map((v,i)=>`<option value="${i}">${esc(v.name)}</option>`).join(''); };
+  renderViews();
+  $('saveView').addEventListener('click',()=>{ const name=prompt('Name this view (e.g. "Karachi SLA breaches")'); if(!name) return; const vs=loadViews(); vs.push({name,F:{...F,from:'',to:''},quick:[...document.querySelectorAll('#quick button')].find(b=>b.classList.contains('on'))?.dataset.d||'custom'}); localStorage.setItem('tcs-views',JSON.stringify(vs)); renderViews(); $('savedViews').value=vs.length-1; });
+  $('delView').addEventListener('click',()=>{ const i=$('savedViews').value; if(i==='') return; const vs=loadViews(); vs.splice(+i,1); localStorage.setItem('tcs-views',JSON.stringify(vs)); renderViews(); });
+  $('savedViews').addEventListener('change',e=>{ const v=loadViews()[+e.target.value]; if(!v) return; Object.assign(F,v.F); F.from=D.period.from; F.to=D.period.to; if(!v.quick||v.quick==='all') v.quick='30'; if(v.quick!=='custom'){ const to=new Date(D.period.to+'T12:00'); const from=new Date(to); from.setDate(from.getDate()-(+v.quick-1)); const p=n=>String(n).padStart(2,'0'); const fs=`${from.getFullYear()}-${p(from.getMonth()+1)}-${p(from.getDate())}`; F.from=fs; } if([F.origin,F.dest,F.fuel,F.ex].some(Boolean)) mf.classList.remove('collapsed'); initVals(); render(); });
+  const syncAnchor=()=>document.querySelectorAll('#anchorSeg button').forEach(b=>b.classList.toggle('on',b.dataset.a===(D.anchor||'pump')));
+  syncAnchor(); window.syncAnchor=syncAnchor;
+  $('anchorSeg').addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b||b.classList.contains('on')) return; const seg=$('anchorSeg'); seg.style.opacity=.5; seg.style.pointerEvents='none';
+    try{ const r=await fetch(BASE+'/api/settings/anchor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({anchor:b.dataset.a})}); if(!r.ok) throw new Error('failed'); const j=await r.json(); let note=$('anchorNote'); if(!note){ seg.insertAdjacentHTML('afterend','<div id="anchorNote" style="font-size:11px;color:var(--muted);margin-top:4px"></div>'); note=$('anchorNote'); } note.textContent=j.pending?'Switches when the trip rebuild now running finishes.':''; await refreshData(); syncAnchor(); }
+    catch(err){ alert('Could not switch: '+err.message); } finally{ seg.style.opacity=''; seg.style.pointerEvents=''; } });
+  $('quick').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; const d=b.dataset.d; if(d==='all'){ F.from=D.period.from; F.to=D.period.to; } else { const to=new Date(D.period.to+'T12:00'); const from=new Date(to); from.setDate(from.getDate()-(+d-1)); const p=n=>String(n).padStart(2,'0'); const fs=`${from.getFullYear()}-${p(from.getMonth()+1)}-${p(from.getDate())}`; F.from=fs; F.to=D.period.to; } initVals(); render(); });
+  $('fReset').addEventListener('click',()=>{ defaultPeriod(); Object.assign(F,{origin:'',dest:'',vehicle:'',status:'',ex:'',fuel:'',station:''}); initVals(); render(); });
+}
+function makeSearchable(id){ const sel=$(id); if(sel.options.length<12||sel.dataset.searchable) return; sel.dataset.searchable='1'; const inp=document.createElement('input'); inp.type='text'; inp.setAttribute('list',id+'List'); inp.placeholder='Type to search…'; inp.autocomplete='off'; inp.id=id+'Input'; inp.setAttribute('aria-label',sel.previousElementSibling?.textContent||id);
+  const dl=document.createElement('datalist'); dl.id=id+'List'; [...sel.options].filter(o=>o.value).forEach(o=>{ const x=document.createElement('option'); x.value=o.textContent; dl.appendChild(x); });
+  sel.style.display='none'; sel.parentNode.appendChild(inp); sel.parentNode.appendChild(dl);
+  const byText=new Map([...sel.options].map(o=>[o.textContent.toLowerCase(),o.value]));
+  inp.addEventListener('change',()=>{ const v=inp.value.trim().toLowerCase(); let code=byText.get(v); if(code===undefined&&v){ const hit=[...byText.entries()].find(([k])=>k.includes(v)); code=hit?hit[1]:''; if(hit) inp.value=[...sel.options].find(o=>o.value===hit[1]).textContent; } if(!v) code=''; if(code===undefined) code=''; sel.value=code; sel.dispatchEvent(new Event('change')); });
+  inp.addEventListener('keydown',e=>{ if(e.key==='Escape'){ inp.value=''; inp.dispatchEvent(new Event('change')); } });
+  sel._syncInput=()=>{ const o=[...sel.options].find(x=>x.value===sel.value); inp.value=sel.value&&o?o.textContent:''; }; }
+function initVals(){ if(window.syncMf) syncMf(); document.querySelectorAll('#quick button').forEach(b=>{ const d=b.dataset.d; let on=false; if(d==='all') on=F.from===D.period.from&&F.to===D.period.to; else { const to=new Date(D.period.to+'T12:00'); const from=new Date(to); from.setDate(from.getDate()-(+d-1)); const p=n=>String(n).padStart(2,'0'); on=F.to===D.period.to&&F.from===`${from.getFullYear()}-${p(from.getMonth()+1)}-${p(from.getDate())}`; } b.classList.toggle('on',on); });
+  $('fFrom').value=F.from; $('fTo').value=F.to; if(window.RANGE_PICKER) RANGE_PICKER.set({from:F.from,to:F.to}); $('fOrigin').value=F.origin; $('fDest').value=F.dest; $('fVehicle').value=F.vehicle; $('fStatus').value=F.status; $('fEx').value=F.ex; $('fFuel').value=F.fuel; $('fStation').value=F.station; ['fOrigin','fDest','fVehicle','fFuel'].forEach(id=>{ const s=$(id); if(s._syncInput) s._syncInput(); }); }
+function filtered(){
+  const sv=stationVehicles();
+  return D.trips.filter(t=>{ if(sv&&!sv.has(t.vehicle)) return false; const d=dayOf(t.start); if(d<F.from||d>F.to) return false; if(F.origin&&t.origin!==F.origin) return false; if(F.dest&&t.dest!==F.dest) return false; if(F.vehicle&&t.vehicle!==F.vehicle) return false; if(F.status&&t.status!==F.status) return false;
+    if(F.ex==='__any'&&!t.exceptions.length) return false; if(F.ex==='__none'&&t.exceptions.length) return false; const pumpLeg=[t.origin,t.dest].filter(c=>HUB[c]&&HUB[c].type==='Fuel'); if(F.ex==='__fuel'&&!pumpLeg.length) return false;
+    if(F.fuel==='__any'&&!pumpLeg.length) return false; if(F.fuel==='__none'&&pumpLeg.length) return false; if(F.fuel&&!F.fuel.startsWith('__')&&!pumpLeg.includes(F.fuel)) return false; if(F.ex&&!F.ex.startsWith('__')&&!t.exceptions.some(e=>e.type===F.ex)) return false; return true; });
+}
+
+// ---- svg helpers
+const NS='http://www.w3.org/2000/svg';
+function el(n,a={},txt){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); if(txt!=null) e.textContent=txt; return e; }
+function svgRoot(w,h){ const s=el('svg',{viewBox:`0 0 ${w} ${h}`,width:'100%',height:h,role:'img'}); return s; }
+function niceMax(v){ if(v<=0) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))); const n=v/p; const m = n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10; return m*p; }
+function roundTopPath(x,y,w,h,r){ r=Math.min(r,w/2,h); if(h<=0) return ''; return `M${x},${y+h} L${x},${y+r} Q${x},${y} ${x+r},${y} L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h} Z`; }
+function roundRightPath(x,y,w,h,r){ r=Math.min(r,h/2,w); if(w<=0) return ''; return `M${x},${y} L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h-r} Q${x+w},${y+h} ${x+w-r},${y+h} L${x},${y+h} Z`; }
+function legend(container,items){ const l=document.createElement('div'); l.className='legend'; items.forEach(([lab,col])=>{ l.insertAdjacentHTML('beforeend',`<span><i class="sw" style="background:${col}"></i>${esc(lab)}</span>`); }); container.appendChild(l); }
+
+// stacked daily bars
+function stackedBars(container,days,series,opts={}){
+  container.innerHTML=''; if(!days.length){ container.innerHTML='<div class="empty">No data for the current filters.</div>'; return; } const W=opts.w||760,H=opts.h||230,ml=40,mr=10,mt=14,mb=28; const iw=W-ml-mr, ih=H-mt-mb;
+  const totals=days.map((d,i)=>series.reduce((s,sr)=>s+sr.values[i],0)); const max=niceMax(Math.max(...totals,1));
+  const s=svgRoot(W,H); const ticks=4;
+  for(let k=0;k<=ticks;k++){ const v=max*k/ticks, y=mt+ih-ih*k/ticks; s.appendChild(el('line',{x1:ml,x2:W-mr,y1:y,y2:y,class:k?'gridline':'axisline'})); s.appendChild(el('text',{x:ml-6,y:y+4,'text-anchor':'end'},fmt(v))); }
+  const n=days.length, slot=iw/n, bw=Math.min(slot*0.62,34);
+  days.forEach((d,i)=>{ let acc=0; const x=ml+slot*i+(slot-bw)/2;
+    series.forEach((sr,si)=>{ const v=sr.values[i]; if(!v) return; const h=ih*v/max; const top=mt+ih-ih*(acc+v)/max; const last = series.slice(si+1).every(o=>!o.values[i]);
+      const p = last? el('path',{d:roundTopPath(x,top,bw,h,4),fill:sr.color,class:'bar'}) : el('rect',{x,y:top,width:bw,height:Math.max(0,h-2),fill:sr.color,class:'bar'});
+      bindTT(p,()=>`<b>${dmy(d)}</b><br>${series.map(o=>`<span class="k">${esc(o.name)}:</span> ${o.values[i]}`).join('<br>')}<br><span class="k">Total:</span> ${totals[i]}`); s.appendChild(p); acc+=v; });
+    if(n<=16||i%Math.ceil(n/12)===0) s.appendChild(el('text',{x:x+bw/2,y:H-8,'text-anchor':'middle'},d.slice(8)+'/'+d.slice(5,7)));
+    const hit=el('rect',{x:ml+slot*i,y:mt,width:slot,height:ih,fill:'transparent'}); bindTT(hit,()=>`<b>${dmy(d)}</b><br>${series.map(o=>`<span class="k">${esc(o.name)}:</span> ${o.values[i]}`).join('<br>')}<br><span class="k">Total:</span> ${totals[i]}`); s.appendChild(hit);
+  });
+  container.appendChild(s); legend(container,series.map(sr=>[sr.name,sr.color]));
+}
+// horizontal bars (single series) with optional label
+function hBars(container,rows,opts={}){
+  container.innerHTML=''; if(!rows.length){ container.innerHTML='<div class="empty">No data for the current filters.</div>'; return; } const W=opts.w||560, rowH=opts.rowH||26, ml=opts.ml||120, mr=opts.mr||60, mt=6, mb=22; const H=mt+mb+rows.length*rowH; const iw=W-ml-mr;
+  const max=niceMax(Math.max(...rows.map(r=>r.value),opts.max||0,0.001)); const s=svgRoot(W,H);
+  for(let k=0;k<=4;k++){ const x=ml+iw*k/4; s.appendChild(el('line',{x1:x,x2:x,y1:mt,y2:H-mb,class:k?'gridline':'axisline'})); s.appendChild(el('text',{x,y:H-6,'text-anchor':'middle'},opts.fmt?opts.fmt(max*k/4):fmt(max*k/4))); }
+  rows.forEach((r,i)=>{ const y=mt+i*rowH+5, h=rowH-10, w=iw*r.value/max; s.appendChild(el('text',{x:ml-8,y:y+h/2+4,'text-anchor':'end',fill:C.text},r.label));
+    const p=el('path',{d:roundRightPath(ml,y,w,h,4),fill:r.color||C.s1,class:'bar'}); bindTT(p,()=>r.tip||`<b>${esc(r.label)}</b><br>${esc(r.valueLabel||r.value)}`); s.appendChild(p);
+    if(r.marker!=null){ const mx=ml+iw*r.marker/max; s.appendChild(el('line',{x1:mx,x2:mx,y1:y-3,y2:y+h+3,stroke:C.text,'stroke-width':2})); }
+    s.appendChild(el('text',{x:ml+w+6,y:y+h/2+4,fill:C.text2},r.valueLabel!=null?r.valueLabel:fmt(r.value)));
+  });
+  container.appendChild(s); if(opts.legend) legend(container,opts.legend);
+}
+// segmented bar (part-to-whole)
+function segBar(container,parts,opts={}){
+  container.innerHTML=''; const total=parts.reduce((s,p)=>s+p.value,0)||1; const W=opts.w||320,H=opts.h||26; const s=svgRoot(W,H); let x=0;
+  parts.forEach((p,i)=>{ const w=W*p.value/total; if(w<=0) return; const r=el('rect',{x,y:0,width:Math.max(0,w-(i<parts.length-1?2:0)),height:H,fill:p.color,rx:4,class:'bar'}); bindTT(r,`<b>${esc(p.name)}</b><br>${fmt(p.value)} · ${pct(p.value/total*100)}`); s.appendChild(r); x+=w; });
+  container.appendChild(s);
+  const l=document.createElement('div'); l.className='legend'; l.style.flexDirection='column'; l.style.gap='6px'; l.style.marginTop='12px';
+  parts.forEach(p=>l.insertAdjacentHTML('beforeend',`<span style="justify-content:space-between;width:100%"><span style="display:inline-flex;gap:6px;align-items:center"><i class="sw" style="background:${p.color}"></i>${esc(p.name)}</span><span style="color:var(--text);font-variant-numeric:tabular-nums"><b>${fmt(p.value)}</b> <span style="color:var(--muted)">${pct(p.value/total*100)}</span></span></span>`)); container.appendChild(l);
+}
+// line chart
+function lineChart(container,days,values,opts={}){
+  container.innerHTML=''; if(!days.length){ container.innerHTML='<div class="empty">No data for the current filters.</div>'; return; } const W=opts.w||560,H=opts.h||220,ml=36,mr=12,mt=14,mb=28; const iw=W-ml-mr, ih=H-mt-mb; const max=niceMax(Math.max(...values,1)); const s=svgRoot(W,H);
+  for(let k=0;k<=4;k++){ const y=mt+ih-ih*k/4; s.appendChild(el('line',{x1:ml,x2:W-mr,y1:y,y2:y,class:k?'gridline':'axisline'})); s.appendChild(el('text',{x:ml-6,y:y+4,'text-anchor':'end'},fmt(max*k/4))); }
+  const n=days.length, xs=i=> n>1? ml+iw*i/(n-1) : ml+iw/2, ys=v=>mt+ih-ih*v/max;
+  const d=values.map((v,i)=>(i?'L':'M')+xs(i)+','+ys(v)).join(' ');
+  s.appendChild(el('path',{d:d+` L${xs(n-1)},${mt+ih} L${xs(0)},${mt+ih} Z`,fill:opts.color||C.s1,opacity:.12}));
+  s.appendChild(el('path',{d,fill:'none',stroke:opts.color||C.s1,'stroke-width':2,'stroke-linejoin':'round'}));
+  const cross=el('line',{x1:0,x2:0,y1:mt,y2:mt+ih,stroke:C.text2,'stroke-width':1,opacity:0}); s.appendChild(cross);
+  const dot=el('circle',{r:4.5,fill:opts.color||C.s1,stroke:C.surface,'stroke-width':2,opacity:0}); s.appendChild(dot);
+  const mx=values.indexOf(Math.max(...values)); s.appendChild(el('circle',{cx:xs(mx),cy:ys(values[mx]),r:4,fill:opts.color||C.s1,stroke:C.surface,'stroke-width':2})); s.appendChild(el('text',{x:xs(mx),y:ys(values[mx])-9,'text-anchor':'middle',fill:C.text},fmt(values[mx])));
+  const step=Math.max(1,Math.ceil(n/Math.floor(iw/46))); days.forEach((dd,i)=>{ if(i%step===0) s.appendChild(el('text',{x:xs(i),y:H-8,'text-anchor':'middle'},dd.slice(8)+'/'+dd.slice(5,7))); });
+  const hit=el('rect',{x:ml,y:mt,width:iw,height:ih,fill:'transparent'});
+  hit.addEventListener('mousemove',e=>{ const b=s.getBoundingClientRect(); const px=(e.clientX-b.left)/b.width*W; let i=Math.round((px-ml)/iw*(n-1)); i=Math.max(0,Math.min(n-1,i)); cross.setAttribute('x1',xs(i));cross.setAttribute('x2',xs(i));cross.setAttribute('opacity',1); dot.setAttribute('cx',xs(i));dot.setAttribute('cy',ys(values[i]));dot.setAttribute('opacity',1); showTT(e,`<b>${dmy(days[i])}</b><br><span class="k">${esc(opts.name||'Value')}:</span> ${fmt(values[i])}`); });
+  hit.addEventListener('mouseleave',()=>{cross.setAttribute('opacity',0);dot.setAttribute('opacity',0);hideTT();}); s.appendChild(hit);
+  container.appendChild(s);
+}
+function sparkline(values,color){ if(!values.length) return ''; const W=120,H=28; const max=Math.max(...values,1); const n=values.length; const xs=i=>n>1?i*W/(n-1):W/2, ys=v=>H-2-(H-4)*v/max; const d=values.map((v,i)=>(i?'L':'M')+xs(i)+','+ys(v)).join(' '); return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="overflow:visible"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.5"/><circle cx="${xs(n-1)}" cy="${ys(values[n-1])}" r="2.5" fill="${color}"/></svg>`; }
+
+// ---- analytics
+function laneStats(trips){
+  const m={}; trips.filter(t=>t.dest).forEach(t=>{ const k=t.origin+'→'+t.dest; (m[k]=m[k]||{lane:k,label:short(t.origin)+'→'+short(t.dest),origin:t.origin,dest:t.dest,trips:[],sla:t.sla,km:t.planKm}).trips.push(t); });
+  return Object.values(m).map(l=>{ const tats=l.trips.map(t=>t.tat); const closed=l.trips.filter(t=>t.status!=='Open / Outside Fence'); return {...l,n:l.trips.length,avgTat:mean(tats),p10:quant(tats,.1),p90:quant(tats,.9),onTime:closed.length?l.trips.filter(t=>t.status==='On Time').length/closed.length*100:0,breach:l.trips.filter(t=>t.status==='SLA Breach').length,ex:l.trips.reduce((s,t)=>s+t.exceptions.length,0),km:l.trips.reduce((s,t)=>s+t.km,0),avgSpeed:mean(l.trips.map(t=>t.avgSpeed))}; }).sort((a,b)=>b.n-a.n);
+}
+function hubStats(trips){
+  const ids=new Set(trips.map(t=>t.id)); const dw=D.dwells.filter(d=>{ const day=dayOf(d.entry); return day>=F.from&&day<=F.to&&(!F.vehicle||d.vehicle===F.vehicle)&&(!F.origin||d.fence===F.origin); });
+  const m={}; dw.forEach(d=>{ (m[d.fence]=m[d.fence]||{code:d.fence,visits:[],}).visits.push(d); });
+  return Object.values(m).map(h=>{ const hrs=h.visits.map(v=>v.hours); return {...h,name:HUB[h.code].name,type:HUB[h.code].type,n:h.visits.length,avg:mean(hrs),med:quant(hrs,.5),p90:quant(hrs,.9),max:Math.max(...hrs),over:hrs.filter(x=>x>4).length,vehicles:new Set(h.visits.map(v=>v.vehicle)).size,hrs}; }).sort((a,b)=>b.n-a.n);
+}
+
+// ---- render
+let sortState={key:'start',dir:-1}, page=0, exPage=0, rtPage=0, openTrip=null, openRt=null; const expandedChains=new Set(); const PAGE=25;
+function render(){
+  const T=filtered(); const days=dateRange(F.from,F.to);
+  const nd=$('noData'); if(nd) nd.remove(); if(!D.trips.length) document.querySelector('.filters').insertAdjacentHTML('beforebegin',`<div class="note" id="noData"><b>No trips yet</b> for this period. Trip data is synced from FleetView automatically; the first sync can take a while.</div>`);
+  renderChips();
+  $('fsum').textContent=`${fmt(T.length)} of ${fmt(D.trips.length)} trips · ${dmy(F.from+'T00:00')} – ${dmy(F.to+'T00:00')}`;
+  renderKPIs(T,days); renderOverview(T,days); renderLanes(T); renderDwell(T); renderExceptions(T,days); renderTrips(T); renderRoundTrips(T,days); renderInsights(T,days); renderBoard(T); renderRtCards(T); if(MAP) drawMapBase(T); else if(document.querySelector('#p-map.active')) initMap(); fillMapTrips(T);
+  document.querySelectorAll('.empty-overlay').forEach(x=>x.remove());
+  if(!T.length){ ['chDaily','chMix','chNet','chTopLanes','chTat','chMatrix','chDwell','chDwellDist','chExType','chExDaily','chExSev','chExVeh','chExLane','tblLanes','tblHubs'].forEach(id=>{ const e=$(id); if(e) e.innerHTML='<div class="empty empty-overlay">No data for the current filters.</div>'; }); }
+}
+function renderChips(){
+  const c=$('chips'); const items=[];
+  const nm=code=>HUB[code]?HUB[code].name:code; const vn=id=>{ const v=D.vehicles.find(x=>x.id===id); return v?v.plate+' · '+v.driver:id; };
+  if(F.station) items.push(['station','Station',F.station]);
+  if(F.origin) items.push(['origin','Origin',nm(F.origin)]); if(F.dest) items.push(['dest','Destination',nm(F.dest)]); if(F.vehicle) items.push(['vehicle','Vehicle',vn(F.vehicle)]);
+  if(F.status) items.push(['status','Status',F.status]); if(F.ex) items.push(['ex','Exception',{__any:'Has exception',__none:'Clean trips',__fuel:'Has fuel stop'}[F.ex]||F.ex]);
+  if(F.fuel) items.push(['fuel','Fuel station',{__any:'Any fuel stop',__none:'No fuel stop'}[F.fuel]||nm(F.fuel)]);
+  if(F.from!==lastDays(DEFAULT_DAYS)||F.to!==D.period.to) items.push(['date','Period',dmy(F.from+'T00:00')+' – '+dmy(F.to+'T00:00')]);
+  c.innerHTML=items.map(([k,l,v])=>`<span class="chip"><b>${l}:</b> ${esc(v)}<button type="button" data-k="${k}" aria-label="Remove ${l} filter">×</button></span>`).join('')+(items.length?'<span class="chip" style="border-style:dashed"><button type="button" data-k="all">Clear all</button></span>':'');
+  c.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ const k=b.dataset.k; if(k==='all'){ defaultPeriod(); Object.assign(F,{origin:'',dest:'',vehicle:'',status:'',ex:'',fuel:'',station:''}); } else if(k==='date') defaultPeriod(); else F[k]=''; initVals(); render(); }));
+}
+function prevPeriodTrips(days){
+  const span=days.length; const pf=new Date(F.from+'T12:00'); pf.setDate(pf.getDate()-span); const pt=new Date(F.from+'T12:00'); pt.setDate(pt.getDate()-1);
+  const p=n=>String(n).padStart(2,'0'); const pfs=`${pf.getFullYear()}-${p(pf.getMonth()+1)}-${p(pf.getDate())}`, pts=`${pt.getFullYear()}-${p(pt.getMonth()+1)}-${p(pt.getDate())}`;
+  return D.trips.filter(t=>{ const d=dayOf(t.start); return d>=pfs&&d<=pts&&(!F.origin||t.origin===F.origin)&&(!F.dest||t.dest===F.dest)&&(!F.vehicle||t.vehicle===F.vehicle)&&(!F.status||t.status===F.status); });
+}
+function deltaHtml(cur,prev,opts={}){
+  if(prev==null||!isFinite(prev)||prev===0&&cur===0) return '';
+  const d=opts.pts?cur-prev:(prev?(cur-prev)/prev*100:0); if(!isFinite(d)||Math.abs(d)<0.05) return `<span class="dl flat">● flat vs prior</span>`;
+  const good=opts.lowerBetter?d<0:d>0; return `<span class="dl ${good?'up':'down'}">${d>0?'▲':'▼'} ${opts.pts?f1(Math.abs(d))+' pts':f1(Math.abs(d))+'%'} <i>vs prior ${opts.span}d</i></span>`;
+}
+function renderKPIs(T,days){
+  const closed=T.filter(t=>t.status!=='Open / Outside Fence'&&t.sla); const onTime=closed.filter(t=>t.status==='On Time').length; const ot=closed.length?onTime/closed.length*100:0;
+  const tatIdx=closed.length?mean(closed.map(t=>t.tat/t.sla))*100-100:0; const km=T.reduce((s,t)=>s+t.km,0); const ex=T.reduce((s,t)=>s+t.exceptions.length,0);
+  const hs=hubStats(T); const allDw=hs.flatMap(h=>h.hrs); const dwell=mean(allDw); const veh=new Set(T.map(t=>t.vehicle)).size; const open=T.filter(t=>t.status==='Open / Outside Fence').length;
+  const perDay=days.map(d=>T.filter(t=>dayOf(t.start)===d).length); const exDay=days.map(d=>T.filter(t=>dayOf(t.start)===d).reduce((s,t)=>s+t.exceptions.length,0));
+  const P=prevPeriodTrips(days); const span=days.length; const hasPrev=P.length>=5;
+  const pClosed=P.filter(t=>t.status!=='Open / Outside Fence'&&t.sla); const pOt=pClosed.length?pClosed.filter(t=>t.status==='On Time').length/pClosed.length*100:null;
+  const pTat=pClosed.length?mean(pClosed.map(t=>t.tat/t.sla))*100-100:null; const pEx=P.length?P.reduce((s,t)=>s+t.exceptions.length,0)/P.length*100:null;
+  const k=[
+    {l:'Fence-based trips',v:fmt(T.length),d:`${f1(T.length/Math.max(days.length,1))} / day · ${veh} vehicles`,sp:sparkline(perDay,C.s1),dl:hasPrev?deltaHtml(T.length,P.length,{span}):''},
+    {l:'On-time (within SLA)',v:pct(ot),d:`${fmt(onTime)} of ${fmt(closed.length)} closed trips`,cls:ot>=70?'good':ot>=55?'warn':'bad',dl:hasPrev&&pOt!=null?deltaHtml(ot,pOt,{pts:true,span}):''},
+    {l:'TAT vs SLA',v:(tatIdx>=0?'+':'')+f1(tatIdx)+'<small>%</small>',d:'avg actual ÷ planned transit',cls:tatIdx<=0?'good':tatIdx<=8?'warn':'bad',dl:hasPrev&&pTat!=null?deltaHtml(tatIdx,pTat,{pts:true,lowerBetter:true,span}):''},
+    {l:'Distance covered',v:fmt(Math.round(km/1000))+'<small>k km</small>',d:`${fmt(Math.round(km/Math.max(T.length,1)))} km avg per trip`,dl:hasPrev?deltaHtml(km,P.reduce((s,t)=>s+t.km,0),{span}):''},
+    {l:'Avg hub dwell',v:f1(dwell)+'<small>h</small>',d:`${fmt(allDw.filter(x=>x>4).length)} visits over 4 h plan`,cls:dwell<=2.5?'good':dwell<=3.5?'warn':'bad'},
+    {l:'Exceptions',v:fmt(ex),d:`${f1(ex/Math.max(T.length,1)*100)} per 100 trips · ${open} open trips`,sp:sparkline(exDay,C.s3),dl:hasPrev&&pEx!=null?deltaHtml(ex/Math.max(T.length,1)*100,pEx,{lowerBetter:true,span}):''},
+  ];
+  $('kpis').innerHTML=k.map(x=>`<div class="card kpi"><div class="lbl">${x.l}</div><div class="val">${x.v}</div><div class="delta ${x.cls||''}">${x.d}</div>${x.dl||''}${x.sp?`<div class="spark">${x.sp}</div>`:''}</div>`).join('');
+}
+function renderOverview(T,days){
+  const st=['On Time','Delayed','SLA Breach','Open / Outside Fence'];
+  stackedBars($('chDaily'),days,st.map(s=>({name:s,color:STATUS_C[s],values:days.map(d=>T.filter(t=>dayOf(t.start)===d&&t.status===s).length)})));
+  segBar($('chMix'),st.map(s=>({name:s,color:STATUS_C[s],value:T.filter(t=>t.status===s).length})));
+  renderNetwork(T);
+  const ls=laneStats(T).slice(0,10);
+  hBars($('chTopLanes'),ls.map(l=>({label:l.label,value:l.n,valueLabel:`${l.n} · ${pct(l.onTime)} on-time`,tip:`<b>${l.label}</b> ${esc(HUB[l.origin].name)} → ${esc(HUB[l.dest].name)}<br><span class="k">Trips:</span> ${l.n}<br><span class="k">On-time:</span> ${pct(l.onTime)}<br><span class="k">Avg TAT:</span> ${f1(l.avgTat)} h vs SLA ${f1(l.sla)} h`})),{ml:90,mr:120,rowH:28});
+}
+// Network view on a real map (OpenStreetMap, like the Map tab) - its own Leaflet instance
+let NETMAP=null, NETLAYER=null;
+function renderNetwork(T){
+  const c=$('chNet'); if(!c) return;
+  if(!window.L){ c.innerHTML='<div class="empty">Map library not loaded.</div>'; return; }
+  if(!NETMAP||!c.contains(NETMAP.getContainer())){
+    if(NETMAP){ NETMAP.remove(); NETMAP=null; NETLAYER=null; }
+    c.innerHTML='<div id="netMap" style="height:430px;border-radius:8px;overflow:hidden"></div><div id="netEmpty" class="empty" style="display:none">No lane traffic in the current selection.</div><div id="netLegend"></div>';
+    NETMAP=L.map('netMap',{zoomControl:true,scrollWheelZoom:false,attributionControl:true}); osmTiles().addTo(NETMAP);
+    legend($('netLegend'),[['Major hub (≥4 trips/node avg)',C.s1],['Office / station (outline)','transparent'],['Fuel pump',C.s3],['≥70% on-time',C.good],['55–70%',C.warn],['<55%',C.crit]]);
+    const sw=$('netLegend').querySelectorAll('.sw')[1]; if(sw) sw.style.border='2px solid '+C.s1;
+  }
+  NETMAP.getContainer().classList.toggle('map-dark',THEME==='dark');
+  if(NETLAYER){ NETMAP.removeLayer(NETLAYER); NETLAYER=null; }
+  const active=new Set(T.flatMap(t=>[t.origin,t.dest]).filter(Boolean)); const hubs=D.hubs.filter(h=>active.has(h.code)&&h.lat!=null&&h.lon!=null);
+  $('netEmpty').style.display=hubs.length<2?'':'none';
+  if(hubs.length<2) return;
+  const g=L.layerGroup();
+  const ls=laneStats(T); const pair={}; ls.forEach(l=>{ const k=[l.origin,l.dest].sort().join('-'); (pair[k]=pair[k]||{a:l.origin,b:l.dest,n:0,on:0,closed:0,lanes:[]}); pair[k].n+=l.n; pair[k].on+=l.trips.filter(t=>t.status==='On Time').length; pair[k].closed+=l.trips.filter(t=>t.status!=='Open / Outside Fence').length; pair[k].lanes.push(l); });
+  const maxN=Math.max(...Object.values(pair).map(p=>p.n),1);
+  Object.values(pair).sort((x,y)=>x.n-y.n).forEach(p=>{ const A=HUB[p.a],B=HUB[p.b]; if(!A||!B) return; const ot=p.closed?p.on/p.closed*100:0; const col=ot>=70?C.good:ot>=55?C.warn:C.crit;
+    L.polyline([[A.lat,A.lon],[B.lat,B.lon]],{color:col,weight:1.5+7*p.n/maxN,opacity:.85,lineCap:'round'}).addTo(g)
+     .bindTooltip(`<b>${esc(A.name)} ↔ ${esc(B.name)}</b><br>${p.lanes.map(l=>`${l.label}: ${l.n} trips · ${pct(l.onTime)} on-time · avg TAT ${f1(l.avgTat)} h / SLA ${f1(l.sla)} h`).join('<br>')}`,{sticky:true}); });
+  hubs.forEach(h=>{ const n=T.filter(t=>t.origin===h.code||t.dest===h.code).length; const fuel=!isTripFence(h); const major=!fuel&&(h.type==='Hub'||n>=hubs.length*4);
+    const col=fuel?C.s3:C.s1;
+    const tip=`<b>${esc(h.name)}</b> (${h.type}) · ${h.code}<br>Fence: ${h.geojson?'polygon':'circle · '+h.radius+' m radius'}<br>Trips touching: ${n}<br>Centre: ${h.lat.toFixed(4)}, ${h.lon.toFixed(4)}`;
+    L.circleMarker([h.lat,h.lon],{radius:major?9:fuel?5:7,color:col,weight:2.5,fillColor:major||fuel?col:C.surface,fillOpacity:1}).addTo(g).bindTooltip(tip,{sticky:true});
+    if(major) L.marker([h.lat,h.lon],{interactive:false,icon:L.divIcon({className:'',html:`<div style="font:700 11px system-ui;color:${C.text};background:${C.surface};border:1px solid ${col};border-radius:4px;padding:1px 5px;white-space:nowrap;transform:translate(-50%,10px)">${short(h.code)}</div>`,iconSize:[0,0]})}).addTo(g); });
+  g.addTo(NETMAP); NETLAYER=g;
+  netFit();
+}
+function netFit(){ if(!NETMAP||!NETLAYER) return; NETMAP.invalidateSize(); const pts=[]; NETLAYER.eachLayer(l=>{ if(l.getLatLng) pts.push(l.getLatLng()); }); if(pts.length) NETMAP.fitBounds(L.latLngBounds(pts).pad(.12)); }
+function renderLanes(T){
+  const ls=laneStats(T); const c=$('chTat'); c.innerHTML=''; const rows=ls; const W=560,rowH=24,ml=86,mr=20,mt=6,mb=22; const H=mt+mb+rows.length*rowH; const iw=W-ml-mr;
+  const max=niceMax(Math.max(...rows.map(r=>Math.max(r.p90,r.sla)),1)); const s=svgRoot(W,H);
+  for(let k=0;k<=4;k++){ const x=ml+iw*k/4; s.appendChild(el('line',{x1:x,x2:x,y1:mt,y2:H-mb,class:k?'gridline':'axisline'})); s.appendChild(el('text',{x,y:H-6,'text-anchor':'middle'},f1(max*k/4)+' h')); }
+  rows.forEach((r,i)=>{ const y=mt+i*rowH+rowH/2; const X=v=>ml+iw*v/max; const col=r.avgTat<=r.sla?C.good:r.avgTat<=r.sla*1.1?C.warn:C.crit;
+    s.appendChild(el('text',{x:ml-8,y:y+4,'text-anchor':'end',fill:C.text},r.label));
+    s.appendChild(el('rect',{x:X(r.p10),y:y-5,width:Math.max(0,X(r.p90)-X(r.p10)),height:10,rx:5,fill:col,opacity:.22}));
+    s.appendChild(el('line',{x1:X(r.sla),x2:X(r.sla),y1:y-9,y2:y+9,stroke:C.text,'stroke-width':2}));
+    const d=el('circle',{cx:X(r.avgTat),cy:y,r:5,fill:col,stroke:C.surface,'stroke-width':2}); s.appendChild(d);
+    const hit=el('rect',{x:ml,y:y-rowH/2,width:iw,height:rowH,fill:'transparent'}); bindTT(hit,`<b>${r.label}</b> ${esc(HUB[r.origin].name)} → ${esc(HUB[r.dest].name)} · ${r.km} km<br><span class="k">Trips:</span> ${r.n}<br><span class="k">Avg TAT:</span> ${f1(r.avgTat)} h &nbsp;<span class="k">SLA:</span> ${f1(r.sla)} h (${r.avgTat>r.sla?'+':''}${f1((r.avgTat/r.sla-1)*100)}%)<br><span class="k">P10–P90:</span> ${f1(r.p10)}–${f1(r.p90)} h<br><span class="k">On-time:</span> ${pct(r.onTime)} · <span class="k">Breaches:</span> ${r.breach}`); s.appendChild(hit); });
+  c.appendChild(s); legend(c,[['Avg TAT within SLA',C.good],['Within +10% tolerance',C.warn],['Beyond tolerance',C.crit]]); c.insertAdjacentHTML('beforeend','<div class="legend"><span>▍ SLA marker</span><span>▬ P10–P90 band</span></div>');
+  // matrix
+  const m=$('chMatrix'); m.innerHTML=''; const actv=new Set(ls.flatMap(l=>[l.origin,l.dest])); const codes=D.hubs.filter(h=>actv.has(h.code)).map(h=>h.code); if(!codes.length){ m.innerHTML='<div class="empty">No lanes in the current selection.</div>'; } else { const g=document.createElement('div'); g.className='hm'; g.style.gridTemplateColumns=`44px repeat(${codes.length},1fr)`;
+  g.insertAdjacentHTML('beforeend','<div class="h" style="font-size:9px">O ↓ D →</div>'); codes.forEach(c=>g.insertAdjacentHTML('beforeend',`<div class="h" title="${c}">${short(c)}</div>`));
+  const lm=Object.fromEntries(ls.map(l=>[l.lane,l])); const maxN=Math.max(...ls.map(l=>l.n),1);
+  codes.forEach(o=>{ g.insertAdjacentHTML('beforeend',`<div class="h" title="${o}">${short(o)}</div>`); codes.forEach(d=>{ const l=lm[o+'→'+d]; const cell=document.createElement('div'); cell.className='c';
+    if(!l){ cell.style.background= o===d?'transparent':C.cell; cell.style.color='var(--muted)'; cell.textContent= o===d?'':'–'; }
+    else { const t=l.onTime/100; const r=Math.round(60+(239-60)*t), gg=Math.round(40+(75-40)*t), b=Math.round(45+(80-45)*t); // red ramp by on-time
+      const shade = `rgba(239,75,80,${0.18+0.72*(l.n/maxN)})`; cell.style.background=shade; cell.textContent=l.n; cell.style.color=(l.n/maxN)>0.5?'#fff':'var(--text)';
+      bindTT(cell,`<b>${short(o)} → ${short(d)}</b> ${esc(HUB[o].name)} → ${esc(HUB[d].name)}<br><span class="k">Trips:</span> ${l.n}<br><span class="k">On-time:</span> ${pct(l.onTime)}<br><span class="k">Avg TAT:</span> ${f1(l.avgTat)} h / SLA ${f1(l.sla)} h`); }
+    g.appendChild(cell); }); });
+  m.appendChild(g); m.insertAdjacentHTML('beforeend','<div class="legend"><span><i class="sw" style="background:rgba(239,75,80,.2)"></i>Low volume</span><span><i class="sw" style="background:rgba(239,75,80,.9)"></i>High volume</span><span>Rows = origin fence · Columns = destination fence</span></div>'); }
+  // table
+  $('tblLanes').innerHTML=`<table><thead><tr><th>Lane</th><th>Corridor</th><th class="num">Dist km</th><th class="num">Trips</th><th class="num">SLA h</th><th class="num">Avg TAT h</th><th class="num">Δ vs SLA</th><th class="num">P90 h</th><th class="num">On-time</th><th class="num">Breaches</th><th class="num">Exc / trip</th><th class="num">Avg km/h</th><th>Rating</th></tr></thead><tbody>${ls.map(l=>{ const dlt=(l.avgTat/l.sla-1)*100; const rt=l.onTime>=70?['good','Good']:l.onTime>=55?['warn','Watch']:['crit','Action']; return `<tr><td class="mono" title="${l.lane}">${l.label}</td><td>${esc(HUB[l.origin].name)} → ${esc(HUB[l.dest].name)}</td><td class="num">${l.trips[0].planKm?fmt(l.trips[0].planKm):'–'}${LANE[l.lane]?'':' <span style="color:var(--muted)" title="auto lane: straight-line × road factor">auto</span>'}</td><td class="num">${l.n}</td><td class="num">${f1(l.sla)}</td><td class="num">${f1(l.avgTat)}</td><td class="num" style="color:${dlt<=0?C.good:dlt<=10?C.warnT:C.critT}">${dlt>0?'+':''}${f1(dlt)}%</td><td class="num">${f1(l.p90)}</td><td class="num">${pct(l.onTime)}</td><td class="num">${l.breach}</td><td class="num">${f1(l.ex/l.n)}</td><td class="num">${f1(l.avgSpeed)}</td><td><span class="pill ${rt[0]}"><i></i>${rt[1]}</span></td></tr>`; }).join('')}</tbody></table>`;
+}
+function renderDwell(T){
+  const hs=hubStats(T);
+  hBars($('chDwell'),hs.map(h=>({label:h.code,value:h.avg,marker:4,valueLabel:f1(h.avg)+' h',color:h.avg<=2.5?C.good:h.avg<=4?C.warn:C.crit,tip:`<b>${esc(h.name)}</b><br><span class="k">Visits:</span> ${h.n}<br><span class="k">Avg dwell:</span> ${f1(h.avg)} h · <span class="k">Median:</span> ${f1(h.med)} h<br><span class="k">P90:</span> ${f1(h.p90)} h · <span class="k">Max:</span> ${f1(h.max)} h<br><span class="k">Over 4 h plan:</span> ${h.over} (${pct(h.over/h.n*100)})`})),{ml:50,mr:60,fmt:v=>f1(v)+' h',max:5,legend:[['≤2.5 h',C.good],['2.5–4 h',C.warn],['>4 h plan',C.crit]]});
+  $('chDwell').insertAdjacentHTML('beforeend','<div class="legend"><span>▍ 4.0 h planned turnaround</span></div>');
+  const all=hs.flatMap(h=>h.hrs); const buckets=[['<1 h',0,1],['1–2 h',1,2],['2–3 h',2,3],['3–4 h',3,4],['4–6 h',4,6],['6+ h',6,99]];
+  hBars($('chDwellDist'),buckets.map(([l,a,b])=>({label:l,value:all.filter(x=>x>=a&&x<b).length,color:a>=4?C.crit:C.s1})),{ml:60,mr:50});
+  $('tblHubs').innerHTML=`<table><thead><tr><th>Fence</th><th>Type</th><th class="num">Visits</th><th class="num">Vehicles</th><th class="num">Avg dwell h</th><th class="num">Median h</th><th class="num">P90 h</th><th class="num">Max h</th><th class="num">Over plan</th><th class="num">Turnaround compliance</th><th>Rating</th></tr></thead><tbody>${hs.map(h=>{ const comp=100-h.over/h.n*100; const rt=comp>=85?['good','Good']:comp>=70?['warn','Watch']:['crit','Action']; return `<tr><td><b>${h.code}</b> · ${esc(h.name)}</td><td>${h.type}</td><td class="num">${h.n}</td><td class="num">${h.vehicles}</td><td class="num">${f1(h.avg)}</td><td class="num">${f1(h.med)}</td><td class="num">${f1(h.p90)}</td><td class="num">${f1(h.max)}</td><td class="num">${h.over}</td><td class="num">${pct(comp)}</td><td><span class="pill ${rt[0]}"><i></i>${rt[1]}</span></td></tr>`; }).join('')}</tbody></table>`;
+}
+function renderExceptions(T,days){
+  const ex=T.flatMap(t=>t.exceptions.map(e=>({...e,trip:t.id,plate:t.plate,driver:t.driver,lane:short(t.origin)+'→'+short(t.dest),vehicle:t.vehicle}))).sort((a,b)=>a.at<b.at?1:-1);
+  const byType=EXTYPES.map(k=>({label:k,value:ex.filter(e=>e.type===k).length,color:EX_C[k]})).sort((a,b)=>b.value-a.value);
+  hBars($('chExType'),byType,{w:420,ml:112,mr:36,rowH:30});
+  lineChart($('chExDaily'),days,days.map(d=>T.filter(t=>dayOf(t.start)===d).reduce((s,t)=>s+t.exceptions.length,0)),{color:C.s3,name:'Exceptions',w:420,h:210});
+  segBar($('chExSev'),['Warning','Serious','Critical'].map(s=>({name:s,color:SEV_C[s],value:ex.filter(e=>e.sev===s).length})));
+  const byV={}; ex.forEach(e=>{ (byV[e.vehicle]=byV[e.vehicle]||{plate:e.plate,driver:e.driver,n:0,trips:new Set()}).n++; byV[e.vehicle].trips.add(e.trip); });
+  const vrows=Object.values(byV).sort((a,b)=>b.n-a.n).slice(0,8);
+  hBars($('chExVeh'),vrows.map(v=>({label:v.plate,value:v.n,valueLabel:`${v.n} · ${esc(v.driver)}`,tip:`<b>${v.plate}</b> ${esc(v.driver)}<br><span class="k">Exceptions:</span> ${v.n} across ${v.trips.size} trips`})),{ml:80,mr:150,rowH:26});
+  const ls=laneStats(T).filter(l=>l.n>=3).map(l=>({label:l.label,value:l.ex/l.n,valueLabel:f1(l.ex/l.n)+' / trip',tip:`<b>${l.lane}</b><br>${l.ex} exceptions over ${l.n} trips`})).sort((a,b)=>b.value-a.value).slice(0,8);
+  hBars($('chExLane'),ls,{ml:90,mr:80,rowH:26,fmt:v=>f1(v)});
+  const sevCls={Warning:'warn',Serious:'serious',Critical:'crit'};
+  const EP=30; const epages=Math.max(1,Math.ceil(ex.length/EP)); if(exPage>=epages) exPage=epages-1; const rows=ex.slice(exPage*EP,(exPage+1)*EP);
+  if(!ex.length){ $('tblEx').innerHTML='<div class="empty">No exceptions in the current selection.</div>'; return; }
+  $('tblEx').innerHTML=`<div class="tbl-wrap"><table class="cards"><thead><tr><th scope="col">When</th><th scope="col">Leg</th><th scope="col">Vehicle</th><th scope="col">Driver</th><th scope="col">Lane</th><th scope="col">Type</th><th scope="col">Severity</th><th scope="col">Detail</th></tr></thead><tbody>${rows.map(e=>`<tr class="row" style="cursor:default"><td class="mono" data-l="When">${dtf(e.at)}</td><td data-l="Leg"><a href="#trips" class="tripLink" data-t="${e.trip}" title="Open this leg in the Trip Log">${(()=>{const tt=T.find(x=>x.id===e.trip); return tt?`${short(tt.origin)}→${short(tt.dest)} · ${dtf(tt.start)}`:'open';})()}</a></td><td class="mono" data-l="Vehicle">${e.plate}</td><td data-l="Driver">${esc(e.driver)}</td><td class="mono" data-l="Lane">${e.lane}</td><td data-l="Type"><span class="sw" style="background:${EX_C[e.type]};margin-right:6px;vertical-align:-1px"></span>${e.type}</td><td data-l="Severity"><span class="pill ${sevCls[e.sev]}"><i></i>${e.sev}</span></td><td data-l="Detail" style="color:var(--text-2)">${esc(e.detail)}</td></tr>`).join('')}</tbody></table></div><div class="pager"><span>${fmt(ex.length)} exceptions · page ${exPage+1} of ${epages}</span><button class="btn" id="exPrev" ${exPage===0?'disabled':''}>‹ Prev</button><button class="btn" id="exNext" ${exPage>=epages-1?'disabled':''}>Next ›</button></div>`;
+  $('exPrev').addEventListener('click',()=>{exPage--;renderExceptions(filtered(),dateRange(F.from,F.to));}); $('exNext').addEventListener('click',()=>{exPage++;renderExceptions(filtered(),dateRange(F.from,F.to));});
+  $('tblEx').querySelectorAll('.tripLink').forEach(a=>a.addEventListener('click',ev=>{ ev.preventDefault(); openTrip=a.dataset.t; showPanel('trips'); const T2=filtered(); const sorted=sortTrips(T2); const idx=sorted.findIndex(t=>t.id===openTrip); page=Math.max(0,Math.floor(idx/PAGE)); renderTrips(T2); const r=document.querySelector(`tr[data-id="${openTrip}"]`); if(r) r.scrollIntoView({block:'center',behavior:'smooth'}); }));
+}
+function sortTrips(T){ const k=sortState.key,d=sortState.dir; return [...T].sort((a,b)=>{ let x=a[k],y=b[k]; if(k==='ex'){x=a.exceptions.length;y=b.exceptions.length;} if(k==='rt'){x=a.rt||'';y=b.rt||'';} if(k==='fuel'){x=[a.origin,a.dest].filter(c=>HUB[c]&&HUB[c].type==='Fuel').length;y=[b.origin,b.dest].filter(c=>HUB[c]&&HUB[c].type==='Fuel').length;} if(k==='lane'){x=a.origin+(a.dest||'');y=b.origin+(b.dest||'');} return (x>y?1:x<y?-1:0)*d; }); }
+function renderTrips(T){
+  const sorted=sortTrips(T); const pages=Math.max(1,Math.ceil(sorted.length/PAGE)); if(page>=pages) page=pages-1; const rows=sorted.slice(page*PAGE,(page+1)*PAGE);
+  const cols=[['rt','Round trip'],['start','Start (exit)'],['end','End (entry)'],['lane','Lane'],['plate','Vehicle'],['driver','Driver'],['km','km'],['tat','TAT h'],['sla','SLA h'],['avgSpeed','km/h'],['origDwell','Dwell h'],['fuel','Pump'],['ex','Exc.'],['status','Status']];
+  const stCls={'On Time':'good','Delayed':'warn','SLA Breach':'crit','Open / Outside Fence':'neutral','No Lane':'neutral','Local':'neutral'};
+  if(!sorted.length){ $('tblTrips').innerHTML='<div class="empty">No trips match the current filters. Widen the date range or clear a filter.</div>'; return; }
+  let h=`<div class="tbl-wrap"><table class="cards"><thead><tr>${cols.map(([k,l])=>`<th scope="col" tabindex="0" role="button" data-k="${k}" aria-sort="${sortState.key===k?(sortState.dir>0?'ascending':'descending'):'none'}" class="${['km','tat','sla','avgSpeed','origDwell','ex'].includes(k)?'num':''} ${sortState.key===k?'sorted':''}">${l}${sortState.key===k?(sortState.dir>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach(t=>{ h+=`<tr class="row" tabindex="0" role="button" aria-expanded="${openTrip===t.id}" data-id="${t.id}"><td data-l="Round trip">${t.rt?`<a href="#roundtrips" class="rtLink" data-r="${t.rt}" title="Open the round trip">Leg ${t.leg||'?'}</a> <span style="color:var(--muted);font-size:11px">of ${esc(rtLabelById(t.rt).split(' · ')[1]||'')}</span>`:'<span style="color:var(--muted)">–</span>'}</td><td class="mono" data-l="Start">${dtf(t.start)}</td><td class="mono" data-l="End">${dtf(t.end)}</td><td class="mono" data-l="Lane" title="${t.origin}→${t.dest||'?'}">${short(t.origin)}→${short(t.dest)}</td><td class="mono" data-l="Vehicle">${t.plate}</td><td data-l="Driver">${esc(t.driver)}</td><td class="num" data-l="km">${fmt(t.km)}</td><td class="num" data-l="TAT h" style="color:${!t.sla?C.text2:t.tat<=t.sla?C.good:t.tat<=t.sla*1.1?C.warnT:C.critT}">${f1(t.tat)}</td><td class="num" data-l="SLA h">${t.sla?f1(t.sla):'–'}</td><td class="num" data-l="Avg km/h">${f1(t.avgSpeed)}</td><td class="num" data-l="Origin dwell h">${f1(t.origDwell)}</td><td data-l="Pump">${(()=>{const ps=[t.origin,t.dest].filter(c=>HUB[c]&&HUB[c].type==='Fuel'); return ps.length?`<span class="pill warn" title="${ps.map(c=>HUB[c].name).join(' | ')}"><i></i><span class="fa-solid fa-gas-pump" aria-hidden="true"></span> ${ps.map(c=>short(c).replace('Pump ','')).join(', ')}</span>`:'<span style="color:var(--muted)">–</span>';})()}</td><td class="num" data-l="Exceptions">${t.exceptions.length||'–'}</td><td data-l="Status"><span class="pill ${stCls[t.status]}"><i></i>${t.status}</span></td></tr>`;
+    if(openTrip===t.id) h+=`<tr class="detail"><td colspan="14">${tripDetail(t)}</td></tr>`; });
+  h+=`</tbody></table></div><div class="pager"><span>${fmt(sorted.length)} trips · page ${page+1} of ${pages}</span><button class="btn" id="pgPrev" ${page===0?'disabled':''}>‹ Prev</button><button class="btn" id="pgNext" ${page>=pages-1?'disabled':''}>Next ›</button></div>`;
+  const c=$('tblTrips'); c.innerHTML=h;
+  const doSort=th=>{ const k=th.dataset.k; if(sortState.key===k) sortState.dir*=-1; else sortState={key:k,dir:k==='start'||k==='end'?-1:1}; page=0; renderTrips(filtered()); };
+  c.querySelectorAll('th').forEach(th=>{ th.addEventListener('click',()=>doSort(th)); th.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); doSort(th);} }); });
+  const toggle=r=>{ openTrip=openTrip===r.dataset.id?null:r.dataset.id; renderTrips(filtered()); const nr=document.querySelector(`tr[data-id="${r.dataset.id}"]`); if(nr) nr.focus(); };
+  c.querySelectorAll('tr.row').forEach(r=>{ r.addEventListener('click',()=>toggle(r)); r.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(r);} }); });
+  c.querySelectorAll('.rtLink').forEach(a=>a.addEventListener('click',ev=>{ ev.preventDefault(); ev.stopPropagation(); openRt=a.dataset.r; showPanel('roundtrips'); renderRoundTrips(filtered(),dateRange(F.from,F.to)); const r=document.querySelector(`tr[data-rt="${openRt}"]`); if(r) r.scrollIntoView({block:'center'}); }));
+  $('pgPrev').addEventListener('click',()=>{page--;renderTrips(filtered());}); $('pgNext').addEventListener('click',()=>{page++;renderTrips(filtered());});
+}
+function tripDetail(t){
+  const o=HUB[t.origin],d=HUB[t.dest]||{name:'(unknown — trip not closed)',city:'?'}; const dw=D.dwells.find(x=>x.vehicle===t.vehicle&&x.fence===t.origin&&x.exit===t.start);
+  const ev=[]; if(dw) ev.push({c:o.type==='Fuel'?'fuel':'fence',t:dw.entry,d:`<b>${o.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span> Pump':'Fence'} ENTRY</b> — ${esc(o.name)} · dwell starts`});
+  ev.push({c:o.type==='Fuel'?'fuel':'fence',t:t.start,d:`<b>${o.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span> Pump':'Fence'} EXIT</b> — ${esc(o.name)} · <b>leg starts</b>${t.leg===1?' · <b>round trip starts</b>':''}${dw?` (dwell ${f1(dw.hours)} h)`:t.origDwell!=null?` (dwell ${f1(t.origDwell)} h)`:''}`});
+  t.stops.forEach(s=>ev.push(s.kind&&s.kind!=='Unauthorized'?{c:'fuel',t:s.at,d:`<b>${s.kind} stop</b> (approved) — ${esc(HUB[s.fence]?HUB[s.fence].name:s.fence)} · ${s.mins} min`}:{c:'stop',t:s.at,d:`Stationary ${s.mins} min outside any fence · km ${s.km} · ${s.lat}, ${s.lon}`}));
+  t.exceptions.filter(e=>e.type!=='Unauthorized Stop').forEach(e=>ev.push({c:'ex',t:e.at,d:`<b>${e.type}</b> (${e.sev}) — ${esc(e.detail)}`}));
+  if(t.status==='Open / Outside Fence') ev.push({c:'ex',t:t.end,d:`<b>Trip auto-closed</b> — vehicle stationary >2 h outside ${d.name}; destination unconfirmed`}); else ev.push({c:d.type==='Fuel'?'fuel':'fence',t:t.end,d:`<b>${d.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span> Pump':'Fence'} ENTRY</b> — ${esc(d.name)} · <b>leg ends</b>${t.rt&&HUB[t.dest]&&D.vehicles.find(v=>v.id===t.vehicle)?.home_fence===t.dest?' · <b>round trip completed</b>':''}`});
+  ev.sort((a,b)=>a.t<b.t?-1:1);
+  return `<div class="cols"><div><div style="font-weight:700;margin-bottom:8px">Fence event timeline — ${t.plate} · ${esc(t.driver||'')} · ${dtf(t.start)}</div><div class="tl">${ev.map(e=>`<div class="ev ${e.c}"><div class="t">${dtf(e.t)}</div><div class="d">${e.d}</div></div>`).join('')}</div></div>
+  <div><div style="font-weight:700;margin-bottom:8px">Trip summary</div><div class="kv">
+  <span class="k">Corridor</span><span>${esc(o.name)} → ${esc(d.name)} · planned ${t.planKm?fmt(t.planKm)+' km':'n/a'}</span>
+  <span class="k">Odometer</span><span>${t.startOdo!=null?`${fmt(Math.round(t.startOdo))} → ${t.endOdo!=null?fmt(Math.round(t.endOdo)):'…'} km${t.endOdo!=null?` (${fmt(Math.round(t.endOdo-t.startOdo))} km by ODO)`:''}`:'not available (no odometer in positions)'}</span>
+  <span class="k">Actual distance</span><span>${fmt(t.km)} km${t.planKm?` (${t.km>t.planKm?'+':''}${fmt(Math.round(t.km-t.planKm))} km vs plan)`:''}</span>
+  <span class="k">Transit time</span><span>${f1(t.tat)} h${t.sla?` vs SLA ${f1(t.sla)} h (${t.tat>t.sla?'+':''}${f1((t.tat/t.sla-1)*100)}%)`:''}</span>
+  <span class="k">Average speed</span><span>${f1(t.avgSpeed)} km/h</span>
+  <span class="k">Vehicle</span><span>${t.plate} · ${esc(t.vtype)}</span>
+  <span class="k">Driver</span><span>${esc(t.driver)}</span>
+  <span class="k">Departure window</span><span>${t.night?'Night (23:00–05:00)':'Day'}</span>
+  <span class="k">Via (pass-through)</span><span>${t.via&&t.via.length?t.via.join(', '):'None'}</span>
+  <span class="k">Round trip</span><span>${t.rt?`<a href="#roundtrips" class="rtLink" data-r="${t.rt}">${esc(rtLabelById(t.rt))}</a> · leg ${t.leg||'?'}`:'— (no home pump / before first pump visit)'}</span>
+  <span class="k">Unauthorized stops</span><span>${t.stops.filter(s=>!s.kind||s.kind==='Unauthorized').map(s=>s.mins+' min').join(', ')||'None'}</span>
+  <span class="k">Map</span><span><button class="btn" type="button" style="padding:4px 10px;margin:0" onclick="showTripOnMap('${t.id}')">View track on map →</button></span>
+  <span class="k">Exceptions</span><span>${t.exceptions.length? t.exceptions.map(e=>`<span class="pill ${ {Warning:'warn',Serious:'serious',Critical:'crit'}[e.sev] }" style="margin:2px 4px 2px 0"><i></i>${e.type}</span>`).join('') : '<span class="pill good"><i></i>Clean trip</span>'}</span>
+  </div></div></div>`;
+}
+function renderLogic(){
+  const rules=[
+    ['01','Fence entry is confirmed, not instantaneous','A vehicle is "inside" a fence only after <b>3 consecutive positions</b> fall within the polygon/circle, filtering GPS jitter at fence edges. Entry timestamp = first of those positions.'],
+    ['02','Fence exit = trip start','Trip opens when the vehicle has been outside the origin fence for <b>5 minutes</b> and moved <b>&gt;500 m</b> from its boundary. Timestamp = last inside position. The previous entry→exit interval is recorded as <b>dwell</b> at that fence.'],
+    ['03','Next fence entry = trip end','The first confirmed entry into <b>any other</b> configured fence closes the trip. A pass-through (inside &lt;10 min, no stop) is logged as a <b>via</b> point and does not split the trip.'],
+    ['04','Lane &amp; SLA assignment','Origin→destination pair is matched to the lane table; planned TAT and distance come from configuration. <b>On Time</b> ≤ SLA · <b>Delayed</b> ≤ SLA+10% · <b>SLA Breach</b> &gt; SLA+10%.'],
+    ['05','Unauthorized stop detection','Any stationary period (speed &lt;3 km/h) of <b>≥15 min</b> while outside all fences is flagged. Stops inside an approved rest/fuel fence are excluded (if configured).'],
+    ['06','Route deviation','Position <b>&gt;2 km</b> from the approved corridor polyline for ≥10 min raises a deviation; distance is added to actual km.'],
+    ['07','Late departure','Dwell at origin fence beyond the <b>4.0 h</b> planned turnaround flags the next trip as Late Departure.'],
+    ['08','Open / orphan trips','If a vehicle is stationary <b>&gt;2 h</b> outside any fence after exiting its origin, the trip is auto-flagged <b>Trip Not Closed</b> and reported for review. Trips still in transit at report time are excluded.'],
+  ];
+  $('rules').innerHTML=rules.map(r=>`<div class="rule"><div class="n">${r[0]}</div><div><h4>${r[1]}</h4><p>${r[2]}</p></div></div>`).join('');
+  const nOff=D.hubs.filter(isTripFence).length, nFuel=D.hubs.length-nOff; $('tblFences').innerHTML=`<div class="legend" style="margin-bottom:8px"><span><b>${nOff}</b>&nbsp;trip fences (offices / hubs)</span><span><b>${nFuel}</b>&nbsp;approved-stop fences (fuel)</span><span>Names exactly as on the TPL Trakker platform · code prefix TCS- / FUEL- tells the type</span></div><div class="tbl-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>Code</th><th>Fence name (platform)</th><th>Type</th><th>Geometry</th><th>Centre</th></tr></thead><tbody>${[...D.hubs].sort((a,b)=>(a.type==='Fuel')-(b.type==='Fuel')||a.code.localeCompare(b.code)).map(h=>`<tr><td class="mono"><b>${h.code}</b></td><td>${esc(h.name)}</td><td><span class="pill ${isTripFence(h)?'crit':'warn'}"><i></i>${h.type}</span></td><td style="color:var(--text-2)">${h.geojson?'Polygon':'Circle · '+h.radius+' m'}</td><td class="mono" style="color:var(--text-2)">${h.lat.toFixed(5)}, ${h.lon.toFixed(5)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('tblSla').innerHTML=`<table><thead><tr><th>Lane</th><th>Corridor</th><th class="num">Distance km</th><th class="num">SLA h</th><th class="num">Implied km/h</th></tr></thead><tbody>${D.lanes.filter(l=>l.origin<l.dest||!D.lanes.some(x=>x.origin===l.dest&&x.dest===l.origin)).map(l=>`<tr><td class="mono">${short(l.origin)} ⇄ ${short(l.dest)}</td><td>${esc(HUB[l.origin]?.name||l.origin)} ⇄ ${esc(HUB[l.dest]?.name||l.dest)}</td><td class="num">${fmt(l.km)}</td><td class="num">${f1(l.sla)}</td><td class="num">${f1(l.km/l.sla)}</td></tr>`).join('')}</tbody></table>`;
+  const params=[['Entry confirmation','3 positions'],['Exit confirmation','5 min / 500 m'],['Pass-through threshold','10 min'],['Stop threshold','15 min @ <3 km/h'],['Corridor tolerance','2 km / 10 min'],['SLA tolerance','+10%'],['Planned turnaround','4.0 h'],['Orphan trip timeout','2 h'],['Speed limit','85 km/h'],['Night window','23:00–05:00'],['Reporting interval','30 s moving / 5 min idle']];
+  const plist = D.params && D.params.length ? D.params.map(p=>[p.description||p.key, `${p.value} ${p.unit||''}`.trim()]) : params;
+  $('params').innerHTML=plist.map(p=>`<span class="param"><span style="color:var(--muted)">${esc(p[0])}:</span> ${esc(p[1])}</span>`).join(' ');
+  if(D.last_run){ const c=$('dataChip'); c.style.display='inline-block'; navChip(c,''); }
+  if(D.last_run) $('runInfo').textContent=`· engine run ${D.last_run.ran_at.replace('T',' ')} (${fmt(D.last_run.positions)} positions → ${D.last_run.trips} trips)`;
+}
+
+// ---- Key findings (rule-based)
+function renderWeekly(T){
+  const byV={}; T.forEach(t=>{ const o=(byV[t.vehicle]=byV[t.vehicle]||{plate:t.plate,driver:t.driver,n:0,legs:0,breach:0,km:0}); o.legs++; o.n+=t.exceptions.length; o.breach+=t.status==='SLA Breach'; o.km+=t.km; });
+  const tv=Object.values(byV).sort((a,b)=>b.n-a.n).slice(0,5);
+  $('wkVeh').innerHTML=tv.length?`<table><thead><tr><th>Vehicle</th><th class="num">Legs</th><th class="num">SLA breaches</th><th class="num">Exceptions</th><th class="num">km</th></tr></thead><tbody>${tv.map(x=>`<tr><td><span class="mono">${x.plate}</span> <span style="color:var(--muted)">${esc(x.driver||'')}</span></td><td class="num">${x.legs}</td><td class="num" style="color:${x.breach?C.critT:'inherit'}">${x.breach}</td><td class="num"><b>${x.n}</b></td><td class="num">${fmt(Math.round(x.km))}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No data.</div>';
+  const ls=laneStats(T).filter(l=>l.n>=5).sort((a,b)=>a.onTime-b.onTime).slice(0,5);
+  $('wkLane').innerHTML=ls.length?`<table><thead><tr><th>Lane</th><th class="num">Trips</th><th class="num">On-time</th><th class="num">Avg TAT</th><th class="num">SLA</th><th class="num">Breaches</th></tr></thead><tbody>${ls.map(l=>`<tr><td><span class="mono">${l.label}</span></td><td class="num">${l.n}</td><td class="num" style="color:${l.onTime<55?C.critT:l.onTime<70?C.warnT:C.good}"><b>${pct(l.onTime)}</b></td><td class="num">${f1(l.avgTat)} h</td><td class="num">${f1(l.sla)} h</td><td class="num">${l.breach}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No lanes with 5+ trips.</div>';
+}
+function renderInsights(T,days){ renderWeekly(T);
+  const out=[]; const add=(col,html,meta)=>out.push(`<li><i style="background:${col}"></i><div>${html}${meta?`<div class="m">${meta}</div>`:''}</div></li>`);
+  if(!T.length){ $('findings').innerHTML='<li><i style="background:var(--muted)"></i><div>No trips in the current selection.</div></li>'; return; }
+  const closed=T.filter(t=>t.status!=='Open / Outside Fence'&&t.sla); const ot=closed.length?closed.filter(t=>t.status==='On Time').length/closed.length*100:0;
+  // previous equal-length period comparison (from full dataset)
+  const span=days.length; const pf=new Date(F.from+'T12:00'); pf.setDate(pf.getDate()-span); const pt=new Date(F.from+'T12:00'); pt.setDate(pt.getDate()-1);
+  const p=n=>String(n).padStart(2,'0'); const pfs=`${pf.getFullYear()}-${p(pf.getMonth()+1)}-${p(pf.getDate())}`, pts=`${pt.getFullYear()}-${p(pt.getMonth()+1)}-${p(pt.getDate())}`;
+  const prev=D.trips.filter(t=>{ const d=dayOf(t.start); return d>=pfs&&d<=pts&&t.status!=='Open / Outside Fence'&&t.sla&&(!F.origin||t.origin===F.origin)&&(!F.dest||t.dest===F.dest)&&(!F.vehicle||t.vehicle===F.vehicle); });
+  if(prev.length>=10){ const pot=prev.filter(t=>t.status==='On Time').length/prev.length*100; const d=ot-pot; add(d>=0?C.good:C.crit,`On-time performance <b>${pct(ot)}</b>, ${d>=0?'up':'down'} <b>${f1(Math.abs(d))} pts</b> vs the previous ${span} days (${pct(pot)}).`,`${fmt(prev.length)} trips in prior period`); }
+  else add(ot>=70?C.good:ot>=55?C.warn:C.crit,`On-time performance is <b>${pct(ot)}</b> across ${fmt(closed.length)} closed trips.`);
+  const ls=laneStats(T).filter(l=>l.n>=5);
+  if(ls.length){ const worst=[...ls].sort((a,b)=>a.onTime-b.onTime)[0]; add(C.crit,`Weakest lane: <b>${worst.label}</b> (${esc(HUB[worst.origin].name)} → ${esc(HUB[worst.dest].name)}) at <b>${pct(worst.onTime)}</b> on-time, avg TAT ${f1(worst.avgTat)} h vs SLA ${f1(worst.sla)} h.`,`${worst.breach} SLA breaches in ${worst.n} trips`);
+    const best=[...ls].sort((a,b)=>b.onTime-a.onTime)[0]; if(best.lane!==worst.lane) add(C.good,`Best lane: <b>${best.label}</b> at <b>${pct(best.onTime)}</b> on-time (${best.n} trips).`); }
+  const ex=T.flatMap(t=>t.exceptions.map(e=>({...e,t}))); const byV={}; ex.forEach(e=>{ (byV[e.t.vehicle]=byV[e.t.vehicle]||{plate:e.t.plate,driver:e.t.driver,n:0,types:{}}).n++; byV[e.t.vehicle].types[e.type]=(byV[e.t.vehicle].types[e.type]||0)+1; });
+  const topV=Object.values(byV).sort((a,b)=>b.n-a.n)[0]; if(topV){ const tt=Object.entries(topV.types).sort((a,b)=>b[1]-a[1])[0]; add(C.serious,`<b>${topV.plate}</b> (${esc(topV.driver)}) has the most exceptions: <b>${topV.n}</b>, mostly ${tt[0]} (${tt[1]}).`,`Driver coaching candidate`); }
+  const stops=ex.filter(e=>e.type==='Unauthorized Stop'); if(stops.length){ const mins=stops.reduce((s,e)=>s+(parseInt(e.detail.match(/(\d+) min/)?.[1]||0)),0); add(C.warn,`<b>${fmt(stops.length)}</b> unauthorized stops added about <b>${f1(mins/60)} h</b> of transit time${stops.length>=T.length*0.3?' — a systemic pattern, not isolated incidents':''}.`); }
+  const hs=hubStats(T).filter(h=>h.n>=5); if(hs.length){ const wh=[...hs].sort((a,b)=>(b.over/b.n)-(a.over/a.n))[0]; add(wh.over/wh.n>0.25?C.crit:C.warn,`Slowest turnaround: <b>${wh.name}</b> — ${pct(wh.over/wh.n*100)} of visits exceed the 4 h plan (avg ${f1(wh.avg)} h, P90 ${f1(wh.p90)} h).`); }
+  const RTs=(D.roundTrips||[]).filter(r=>{ const d=dayOf(r.start_ts); return d>=F.from&&d<=F.to&&(!F.vehicle||r.vehicle_id===F.vehicle); }); const RTc=RTs.filter(r=>r.status==='Closed'); if(RTc.length){ const lg=RTc.filter(r=>r.hours>72); add(C.s3,`<b>${fmt(RTc.length)}</b> round trips completed (home pump → home pump), avg <b>${f1(mean(RTc.map(r=>r.hours)))} h</b> and ${fmt(Math.round(mean(RTc.map(r=>r.km))))} km with ${f1(mean(RTc.map(r=>r.legs)))} legs each${lg.length?`; <b>${lg.length}</b> ran longer than 3 days`:''}.`); }
+  const open=T.filter(t=>t.status==='Open / Outside Fence'); if(open.length) add(C.muted,`<b>${open.length}</b> trip${open.length>1?'s':''} auto-flagged as not closed — vehicles stationary >2 h outside any fence; verify destination and close manually.`);
+  const night=T.filter(t=>t.night).length; if(night/T.length>0.25) add(C.s4,`<b>${pct(night/T.length*100)}</b> of departures are in the night window (23:00–05:00).`);
+  $('findings').innerHTML=out.slice(0,7).join('');
+}
+
+// ---- Map (Leaflet)
+let MAP=null, MAPLAYERS={base:null,trip:null};
+// OpenStreetMap tiles, as on the portal's violation map (no key needed); dark theme darkens them with CSS
+function osmTiles(){ return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}); }
+function mapTheme(){ if(MAP) MAP.getContainer().classList.toggle('map-dark',THEME==='dark'); }
+function initMap(){
+  if(MAP||!window.L||!D) { if(MAP) MAP.invalidateSize(); return; }
+  MAP=L.map('map',{zoomControl:true,attributionControl:true});
+  osmTiles().addTo(MAP);
+  mapTheme();
+  drawMapBase(filtered());
+}
+function drawMapBase(T){
+  if(!MAP) return;
+  mapTheme();
+  if(MAPLAYERS.base) MAP.removeLayer(MAPLAYERS.base);
+  const g=L.layerGroup();
+  const ls=laneStats(T); const pair={}; ls.forEach(l=>{ const k=[l.origin,l.dest].sort().join('-'); (pair[k]=pair[k]||{a:l.origin,b:l.dest,n:0,on:0,closed:0,lanes:[]}); pair[k].n+=l.n; pair[k].on+=l.trips.filter(t=>t.status==='On Time').length; pair[k].closed+=l.trips.filter(t=>t.status!=='Open / Outside Fence').length; pair[k].lanes.push(l); });
+  const maxN=Math.max(...Object.values(pair).map(p=>p.n),1);
+  Object.values(pair).forEach(p=>{ const A=HUB[p.a],B=HUB[p.b]; const ot=p.closed?p.on/p.closed*100:0; const col=ot>=70?C.good:ot>=55?C.warn:C.crit;
+    const ln=L.polyline([[A.lat,A.lon],[B.lat,B.lon]],{color:col,weight:2+6*p.n/maxN,opacity:.8}).addTo(g);
+    ln.bindTooltip(`<b>${esc(A.name)} ↔ ${esc(B.name)}</b><br>${p.lanes.map(l=>`${l.label}: ${l.n} trips · ${pct(l.onTime)} on-time · avg ${f1(l.avgTat)} h / SLA ${f1(l.sla)} h`).join('<br>')}`,{sticky:true});
+    ln.on('click',()=>{ const worst=p.lanes.flatMap(l=>l.trips).filter(t=>t.exceptions.length).sort((a,b)=>b.exceptions.length-a.exceptions.length)[0]||p.lanes[0].trips[0]; if(worst) showTripOnMap(worst.id,false); }); });
+  const active=new Set(T.flatMap(t=>[t.origin,t.dest]).filter(Boolean));
+  D.hubs.forEach(h=>{ const n=T.filter(t=>t.origin===h.code||t.dest===h.code).length; const fuel=!isTripFence(h); const col=fuel?C.s3:C.s1; const on=active.has(h.code);
+    const tip=`<b>${esc(h.name)}</b><br>${h.code} · ${h.type}${h.geojson?' · polygon fence':' · circle '+h.radius+' m'}<br>${fuel?'Approved stop — never splits a trip':n+' trips touching'}`;
+    if(h.geojson){ const ring=JSON.parse(h.geojson).coordinates[0].map(p=>[p[1],p[0]]); L.polygon(ring,{color:col,weight:2,fillColor:col,fillOpacity:.3}).addTo(g).bindTooltip(tip,{sticky:true}); }
+    else L.circle([h.lat,h.lon],{radius:h.radius,color:col,weight:2,fillColor:col,fillOpacity:.25}).addTo(g).bindTooltip(tip,{sticky:true});
+    L.circleMarker([h.lat,h.lon],{radius:on?7:(fuel?4:3),color:C.surface,weight:1.5,fillColor:col,fillOpacity:on?1:.55}).addTo(g).bindTooltip(tip,{sticky:true});
+    if(on) L.marker([h.lat,h.lon],{icon:L.divIcon({className:'',html:`<div style="font:600 11px system-ui;color:${C.text};background:${C.surface};border:1px solid ${col};border-radius:4px;padding:1px 5px;white-space:nowrap;transform:translate(-50%,8px)">${short(h.code)}</div>`,iconSize:[0,0]})}).addTo(g); });
+  g.addTo(MAP); MAPLAYERS.base=g;
+  if(!MAP._fitted){ MAP.fitBounds(L.latLngBounds(D.hubs.map(h=>[h.lat,h.lon])).pad(.15)); MAP._fitted=true; }
+}
+function fillMapTrips(T){ const s=$('mapTrip'); const cur=s.value; s.innerHTML='<option value="">— none —</option>'+T.slice(0,400).map(t=>`<option value="${t.id}">${t.plate} · ${dtf(t.start)} · ${short(t.origin)}→${short(t.dest)}${t.exceptions.length?' · '+t.exceptions.length+' exc':''}</option>`).join(''); if([...s.options].some(o=>o.value===cur)) s.value=cur; }
+$('mapTrip').addEventListener('change',e=>{ if(e.target.value) showTripOnMap(e.target.value,false); else clearTrip(); });
+function clearTrip(){ if(MAPLAYERS.trip){ MAP.removeLayer(MAPLAYERS.trip); MAPLAYERS.trip=null; } $('mapTripInfo').textContent='No trip selected.'; }
+async function showTripOnMap(id,switchTab=true){
+  if(switchTab) showPanel('map'); if(!MAP) initMap();
+  const r=await fetch(BASE+'/api/trips/'+id); if(!r.ok) return; const t=await r.json();
+  if(MAPLAYERS.trip) MAP.removeLayer(MAPLAYERS.trip);
+  const g=L.layerGroup(); const pts=t.track.map(p=>[p.lat,p.lon]);
+  if(pts.length){ L.polyline(pts,{color:C.s2,weight:3,opacity:.9}).addTo(g);
+    t.track.filter(p=>p.speed_kmh>85).forEach(p=>L.circleMarker([p.lat,p.lon],{radius:3,color:C.crit,fillColor:C.crit,fillOpacity:1,weight:0}).addTo(g).bindTooltip(`Overspeed ${p.speed_kmh} km/h · ${hhmm(p.ts)}`)); }
+  t.stops.forEach(s=>{ const ap=s.kind&&s.kind!=='Unauthorized'; L.circleMarker([s.lat,s.lon],{radius:7,color:C.surface,fillColor:ap?C.s3:C.warn,fillOpacity:1,weight:2}).addTo(g).bindTooltip(`<b>${ap?s.kind+' stop (approved)':'Unauthorized stop'} · ${s.mins} min</b><br>${dtf(s.at)} · km ${s.km}`); });
+  t.exceptions.filter(e=>!['Unauthorized Stop','Overspeed'].includes(e.type)).forEach(e=>{ const p=nearestTrack(t.track,e.at); if(p) L.circleMarker([p.lat,p.lon],{radius:7,color:C.surface,fillColor:C.crit,fillOpacity:1,weight:2}).addTo(g).bindTooltip(`<b>${e.type}</b> (${e.sev})<br>${esc(e.detail)}`); });
+  g.addTo(MAP); MAPLAYERS.trip=g; if(pts.length) MAP.fitBounds(L.latLngBounds(pts).pad(.2));
+  $('mapTrip').value=t.id;
+  $('mapTripInfo').innerHTML=`<div class="kv"><span class="k">Leg</span><span><b>${short(t.origin)}→${short(t.dest)}</b></span><span class="k">Vehicle</span><span>${t.plate} · ${esc(t.driver)}</span><span class="k">Start</span><span>${dtf(t.start)}</span><span class="k">End</span><span>${t.end?dtf(t.end):'—'}</span><span class="k">TAT</span><span>${f1(t.tat)} h${t.sla?' / SLA '+f1(t.sla)+' h':''}</span><span class="k">Distance</span><span>${fmt(t.km)} km</span><span class="k">Status</span><span>${t.status}</span><span class="k">Track</span><span>${fmt(t.track.length)} positions</span></div>${t.exceptions.length?`<div style="margin-top:8px">${t.exceptions.map(e=>`<span class="pill ${ {Warning:'warn',Serious:'serious',Critical:'crit'}[e.sev] }" style="margin:2px 4px 2px 0"><i></i>${e.type}</span>`).join('')}</div>`:''}`;
+}
+function nearestTrack(track,at){ let best=null,bd=Infinity; const a=new Date(at).getTime(); track.forEach(p=>{ const d=Math.abs(new Date(p.ts).getTime()-a); if(d<bd){bd=d;best=p;} }); return best; }
+
+// ---- Round trips (fuel fence -> fuel fence) with inline legs
+function legRow(t){
+  const stCls={'On Time':'good','Delayed':'warn','SLA Breach':'crit','Open / Outside Fence':'neutral','No Lane':'neutral','Local':'neutral'};
+  const fs=t.stops.filter(s=>s.kind&&s.kind!=='Unauthorized');
+  return `<tr class="leg" data-id="${t.id}"><td class="mono" data-l="Leg">Leg ${t.leg||'?'}</td><td class="mono" data-l="Start">${dtf(t.start)}</td><td class="mono" data-l="End">${t.end?dtf(t.end):'—'}</td><td class="mono" data-l="Lane" title="${t.origin}→${t.dest||'?'}">${short(t.origin)}→${short(t.dest)}</td><td class="num mono" data-l="ODO" style="font-size:11.5px">${t.startOdo!=null?fmt(Math.round(t.startOdo)):'–'} → ${t.endOdo!=null?fmt(Math.round(t.endOdo)):'–'}</td><td class="num" data-l="km">${fmt(t.km)}</td><td class="num" data-l="TAT h" style="color:${!t.sla?C.text2:t.tat<=t.sla?C.good:t.tat<=t.sla*1.1?C.warnT:C.critT}">${f1(t.tat)}</td><td class="num" data-l="SLA h">${t.sla?f1(t.sla):'–'}</td><td class="num" data-l="Avg km/h">${f1(t.avgSpeed)}</td><td class="num" data-l="Dwell h">${f1(t.origDwell)}</td><td data-l="Stops">${t.stops.filter(s=>!s.kind||s.kind==='Unauthorized').length||'–'}</td><td data-l="Exceptions">${t.exceptions.length?t.exceptions.map(e=>`<span class="pill ${ {Warning:'warn',Serious:'serious',Critical:'crit'}[e.sev] }" style="margin:1px 3px 1px 0"><i></i>${e.type}</span>`).join(''):'<span style="color:var(--muted)">–</span>'}</td><td data-l="Status"><span class="pill ${stCls[t.status]}"><i></i>${t.status}</span></td></tr>`;
+}
+function renderRoundTrips(T,days){
+  const sv=stationVehicles(); const RT=(D.roundTrips||[]).filter(r=>{ if(sv&&!sv.has(r.vehicle_id)) return false; const d=dayOf(r.start_ts); if(d<F.from||d>F.to) return false; if(F.vehicle&&r.vehicle_id!==F.vehicle) return false; return true; });
+  const legsByRt={}; T.forEach(t=>{ if(t.rt) (legsByRt[t.rt]=legsByRt[t.rt]||[]).push(t); });
+  // when origin/dest/status/exception filters are on, keep only round trips that have a matching leg
+  const legFilter=F.origin||F.dest||F.status||F.ex||F.fuel; const R=legFilter?RT.filter(r=>legsByRt[r.id]):RT;
+  const fuelByRt={}; (D.fuel||[]).forEach(f=>{ if(f.round_trip_id) (fuelByRt[f.round_trip_id]=fuelByRt[f.round_trip_id]||{l:0,a:0,n:0}); if(f.round_trip_id){ fuelByRt[f.round_trip_id].l+=f.liters; fuelByRt[f.round_trip_id].a+=f.amount; fuelByRt[f.round_trip_id].n++; } });
+  const closed=R.filter(r=>r.status==='Closed'); const km=R.reduce((s,r)=>s+r.km,0); const L=R.reduce((s,r)=>s+(fuelByRt[r.id]?.l||0),0); const A=R.reduce((s,r)=>s+(fuelByRt[r.id]?.a||0),0);
+  const kmFuel=R.filter(r=>fuelByRt[r.id]).reduce((s,r)=>s+r.km,0);
+  const k=[
+    {l:'Round trips',v:fmt(R.length),d:`${fmt(closed.length)} closed · ${fmt(R.length-closed.length)} open`},
+    {l:'Avg legs / round trip',v:f1(R.length?R.reduce((s,r)=>s+r.legs,0)/R.length:0),d:`${fmt(R.reduce((s,r)=>s+r.legs,0))} legs in total`},
+    {l:'Avg duration',v:f1(closed.length?mean(closed.map(r=>r.hours)):0)+'<small>h</small>',d:'home base exit → home base entry'},
+    {l:'Avg distance',v:fmt(R.length?Math.round(km/R.length):0)+'<small>km</small>',d:`${fmt(Math.round(km/1000))}k km in total`},
+    {l:'Fuel uploaded',v:fmt(Math.round(L))+'<small>L</small>',d:A?`PKR ${fmt(Math.round(A))} · ${fmt(Object.keys(fuelByRt).length)} round trips matched`:'no transactions uploaded yet'},
+    {l:'Efficiency',v:L?f1(kmFuel/L)+'<small>km/L</small>':'–',d:L&&kmFuel?`PKR ${f1(A/kmFuel)} per km (matched trips)`:'upload fuel transactions'},
+  ];
+  $('rtKpis').innerHTML=k.map(x=>`<div class="card kpi"><div class="lbl">${x.l}</div><div class="val">${x.v}</div><div class="delta">${x.d}</div></div>`).join('');
+  // table
+  const PAGE_R=20; const sorted=[...R].sort((a,b)=>a.start_ts<b.start_ts?1:-1); const pages=Math.max(1,Math.ceil(sorted.length/PAGE_R)); if(rtPage>=pages) rtPage=pages-1;
+  if(openRt){ const i=sorted.findIndex(r=>r.id===openRt); if(i>=0) rtPage=Math.floor(i/PAGE_R); }
+  const rows=sorted.slice(rtPage*PAGE_R,(rtPage+1)*PAGE_R);
+  if(!sorted.length){ $('tblRt').innerHTML='<div class="empty">No round trips in the current selection. A round trip needs a home pump for the vehicle (set via the vehicle list) and a visit to it.</div>'; }
+  else {
+    let h=`<div class="tbl-wrap"><table class="cards rt"><thead><tr><th>Vehicle</th><th>Start (home base exit)</th><th>End (home base entry)</th><th class="num">ODO start → end</th><th class="num">Hours</th><th class="num">Legs</th><th class="num">km</th><th class="num">On-time</th><th class="num">Exc.</th><th class="num">Liters</th><th class="num">PKR</th><th class="num">km/L</th><th>Status</th></tr></thead><tbody>`;
+    rows.forEach(r=>{ const fu=fuelByRt[r.id]; const v=D.vehicles.find(x=>x.id===r.vehicle_id)||{}; const legs=(legsByRt[r.id]||[]).sort((a,b)=>a.start<b.start?-1:1); const isOpen=openRt===r.id;
+      h+=`<tr class="row" tabindex="0" role="button" aria-expanded="${isOpen}" data-rt="${r.id}"><td data-l="Vehicle"><span class="mono">${v.plate||r.vehicle_id}</span><div style="color:var(--muted);font-size:11.5px">${esc(v.driver||'')}</div></td><td data-l="Start"><span class="mono">${dtf(r.start_ts)}</span><div style="color:var(--muted);font-size:11.5px">${HUB[r.start_fence]?.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span>':'<span class="fa-solid fa-building" aria-hidden="true"></span>'} ${esc(HUB[r.start_fence]?HUB[r.start_fence].name:r.start_fence||'?')}</div></td><td data-l="End">${r.end_ts?`<span class="mono">${dtf(r.end_ts)}</span><div style="color:var(--muted);font-size:11.5px">${HUB[r.end_fence]?.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span>':'<span class="fa-solid fa-building" aria-hidden="true"></span>'} ${esc(HUB[r.end_fence]?HUB[r.end_fence].name:r.end_fence)}</div>`:'<span style="color:var(--muted)">in progress</span>'}</td><td class="num mono" data-l="ODO" style="font-size:11.5px">${r.start_odo!=null?fmt(Math.round(r.start_odo)):'–'} → ${r.end_odo!=null?fmt(Math.round(r.end_odo)):'…'}</td><td class="num" data-l="Hours">${r.hours!=null?f1(r.hours):'–'}</td><td class="num" data-l="Legs">${r.legs}</td><td class="num" data-l="km">${fmt(Math.round(r.km))}</td><td class="num" data-l="On-time">${r.legs?pct(r.on_time_legs/r.legs*100):'–'}</td><td class="num" data-l="Exceptions">${r.exceptions||'–'}</td><td class="num" data-l="Liters">${fu?fmt(Math.round(fu.l)):'–'}</td><td class="num" data-l="PKR">${fu?fmt(Math.round(fu.a)):'–'}</td><td class="num" data-l="km/L">${fu&&fu.l?f1(r.km/fu.l):'–'}</td><td data-l="Status"><span class="pill ${r.status==='Closed'?'good':'neutral'}"><i></i>${r.status}</span></td></tr>`;
+      if(isOpen){ h+=`<tr class="detail"><td colspan="13"><div style="font-weight:700;margin-bottom:8px">${esc(v.plate||r.vehicle_id)} · round trip started ${dtf(r.start_ts)} — ${legs.length} legs${r.home_fence?` · home office ${esc(HUB[r.home_fence]?HUB[r.home_fence].name:r.home_fence)}`:''}</div>
+        ${legs.length?`<div class="tbl-wrap"><table class="cards legs"><thead><tr><th>Leg</th><th>Start</th><th>End</th><th>Lane</th><th class="num">ODO start → end</th><th class="num">km</th><th class="num">TAT h</th><th class="num">SLA h</th><th class="num">Avg km/h</th><th class="num">Dwell h</th><th>Stops</th><th>Exceptions</th><th>Status</th></tr></thead><tbody>${legs.map(legRow).join('')}</tbody></table></div>`:'<div class="empty">No fence-to-fence legs recorded inside this round trip (vehicle fuelled again before reaching another office).</div>'}
+        ${fu?`<div style="margin-top:10px;font-size:12.5px;color:var(--text-2)">Fuel: <b style="color:var(--text)">${fmt(Math.round(fu.l))} L</b> · PKR ${fmt(Math.round(fu.a))} · ${fu.n} transaction${fu.n>1?'s':''} · ${r.km&&fu.l?f1(r.km/fu.l)+' km/L · PKR '+f1(fu.a/r.km)+'/km':''}</div>`:''}
+        <div style="margin-top:8px"><button class="btn" type="button" style="padding:4px 10px;margin:0" onclick="openTrip='${legs[0]?legs[0].id:''}'; showPanel('trips'); renderTrips(filtered());">Open legs in Trip Log →</button></div></td></tr>`; }
+    });
+    h+=`</tbody></table></div><div class="pager"><span>${fmt(sorted.length)} round trips · page ${rtPage+1} of ${pages}</span><button class="btn" id="rtPrev" ${rtPage===0?'disabled':''}>‹ Prev</button><button class="btn" id="rtNext" ${rtPage>=pages-1?'disabled':''}>Next ›</button></div>`;
+    $('tblRt').innerHTML=h;
+    const toggle=r=>{ openRt=openRt===r.dataset.rt?null:r.dataset.rt; renderRoundTrips(filtered(),days); };
+    $('tblRt').querySelectorAll('tr.row').forEach(r=>{ r.addEventListener('click',e=>{ if(e.target.closest('button,a')) return; toggle(r); }); r.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(r);} }); });
+    $('tblRt').querySelectorAll('tr.leg').forEach(r=>r.addEventListener('click',()=>{ openTrip=r.dataset.id; showPanel('trips'); renderTrips(filtered()); const x=document.querySelector(`tr[data-id="${openTrip}"]`); if(x) x.scrollIntoView({block:'center'}); }));
+    $('rtPrev').addEventListener('click',()=>{rtPage--;openRt=null;renderRoundTrips(filtered(),days);}); $('rtNext').addEventListener('click',()=>{rtPage++;openRt=null;renderRoundTrips(filtered(),days);});
+  }
+  renderVehHome();
+  // vehicle-wise fuel summary
+  const byV={}; R.forEach(r=>{ const o=(byV[r.vehicle_id]=byV[r.vehicle_id]||{rts:0,km:0,l:0,a:0,kmF:0}); o.rts++; o.km+=r.km; const fu=fuelByRt[r.id]; if(fu){ o.l+=fu.l; o.a+=fu.a; o.kmF+=r.km; } });
+  (D.fuel||[]).forEach(f=>{ if(!f.round_trip_id&&(!F.vehicle||f.vehicle_id===F.vehicle)&&(!sv||sv.has(f.vehicle_id))){ const o=(byV[f.vehicle_id]=byV[f.vehicle_id]||{rts:0,km:0,l:0,a:0,kmF:0}); o.unm=(o.unm||0)+1; } });
+  const vr=Object.entries(byV).map(([id,o])=>({id,...o,v:D.vehicles.find(x=>x.id===id)||{}})).sort((a,b)=>b.a-a.a||b.km-a.km);
+  $('tblVehFuel').innerHTML=vr.length?`<div class="tbl-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>Vehicle</th><th class="num">Round trips</th><th class="num">km</th><th class="num">Liters</th><th class="num">PKR</th><th class="num">km/L</th><th class="num">PKR/km</th><th class="num" title="transactions not matched to any round trip">Unmatched</th></tr></thead><tbody>${vr.map(x=>`<tr><td><span class="mono">${x.v.plate||x.id}</span> <span style="color:var(--muted)">${esc(x.v.driver||'')}</span></td><td class="num">${x.rts}</td><td class="num">${fmt(Math.round(x.km))}</td><td class="num">${x.l?fmt(Math.round(x.l)):'–'}</td><td class="num">${x.a?fmt(Math.round(x.a)):'–'}</td><td class="num">${x.l&&x.kmF?f1(x.kmF/x.l):'–'}</td><td class="num">${x.a&&x.kmF?f1(x.a/x.kmF):'–'}</td><td class="num" style="color:${x.unm?'var(--warn-text)':'var(--muted)'}">${x.unm||'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No round trips / fuel data in the current selection.</div>';
+}
+// vehicle list upload
+$('vehForm').addEventListener('submit',async e=>{ e.preventDefault(); const f=$('vehFile').files[0]; const msg=$('vehMsg'); if(!f){ msg.textContent='Choose an .xlsx or .csv file first.'; return; }
+  const fd=new FormData(); fd.append('file',f); fd.append('rerun','1'); msg.textContent='Uploading and rebuilding round trips…';
+  try{ const r=await fetch(BASE+'/vehicles/upload',{method:'POST',body:fd}); const j=await r.json(); if(!r.ok){ msg.innerHTML='<span style="color:var(--crit-text)">'+esc(j.error||'upload failed')+'</span>'; return; }
+    msg.innerHTML=`<span style="color:var(--good)">${fmt(j.upserted)} vehicles saved</span>${j.no_home_pump.length?` · <span style="color:var(--warn-text)">no pump found for: ${esc(j.no_home_pump.slice(0,6).join(', '))}${j.no_home_pump.length>6?'…':''}</span>`:''}${j.errors.length?` · <span style="color:var(--crit-text)">${j.errors.length} rows with errors</span>`:''} · engine re-run`;
+    const d=await (await fetch(BASE+'/api/data')).json(); D=d; HUB=Object.fromEntries(D.hubs.map(h=>[h.code,h])); if(D.fullPeriod){D.period=D.fullPeriod;} render(); }
+  catch(err){ msg.textContent='Upload failed: '+err.message; } });
+function renderVehHome(){ const v=D.vehicles||[]; const withP=v.filter(x=>x.home_fence); const el=$('vehHome'); if(!v.length){ el.innerHTML=''; return; }
+  el.innerHTML=`<div class="legend" style="margin:0 0 6px"><span><b>${withP.length}</b>&nbsp;of ${v.length} vehicles have a home pump</span></div><div class="tbl-wrap" style="max-height:220px;overflow:auto"><table><thead><tr><th>Vehicle</th><th>Driver</th><th>City / Region</th><th>Home pump</th></tr></thead><tbody>${v.map(x=>`<tr><td class="mono">${x.plate}</td><td>${esc(x.driver||'')}</td><td>${esc(x.region||'—')}</td><td>${x.home_fence?`<span class="fa-solid fa-gas-pump" aria-hidden="true"></span> ${esc(HUB[x.home_fence]?HUB[x.home_fence].name:x.home_fence)}`:'<span style="color:var(--warn-text)">not set</span>'}</td></tr>`).join('')}</tbody></table></div>`; }
+// fuel upload
+$('fuelForm').addEventListener('submit',async e=>{ e.preventDefault(); const f=$('fuelFile').files[0]; const msg=$('fuelMsg'); if(!f){ msg.textContent='Choose an .xlsx or .csv file first.'; return; }
+  const fd=new FormData(); fd.append('file',f); if($('fuelReplace').checked) fd.append('replace','1'); msg.textContent='Uploading…';
+  try{ const r=await fetch(BASE+'/fuel/upload',{method:'POST',body:fd}); const j=await r.json(); if(!r.ok){ msg.innerHTML='<span style="color:var(--crit-text)">'+esc(j.error||'upload failed')+'</span>'; return; }
+    msg.innerHTML=`<span style="color:var(--good)">Inserted ${fmt(j.inserted)} transactions</span> · ${fmt(j.matched)} of ${fmt(j.total)} matched to round trips${j.skipped_unknown_vehicle.length?` · <span style="color:var(--warn-text)">unknown vehicles skipped: ${esc(j.skipped_unknown_vehicle.slice(0,8).join(', '))}${j.skipped_unknown_vehicle.length>8?'…':''}</span>`:''}${j.errors.length?` · <span style="color:var(--crit-text)">${j.errors.length} rows with errors</span>`:''}`;
+    const d=await (await fetch(BASE+'/api/data')).json(); D.fuel=d.fuel; D.roundTrips=d.roundTrips; render(); }
+  catch(err){ msg.textContent='Upload failed: '+err.message; } });
+$('fuelClear').addEventListener('click',async()=>{ if(!D.fuel||!D.fuel.length){ $('fuelMsg').textContent='Nothing to clear.'; return; } await fetch(BASE+'/api/fuel',{method:'DELETE'}); D.fuel=[]; $('fuelMsg').textContent='All fuel transactions removed.'; render(); });
+
+// ---- View switch (operator / management)
+let REFRESH=null;
+async function refreshData(){ try{ const r=await fetch(BASE+'/api/data'); if(!r.ok) return; const d=await r.json(); D=d; HUB=Object.fromEntries(D.hubs.map(h=>[h.code,h])); if(D.fullPeriod) D.period=D.fullPeriod; if(window.syncAnchor) syncAnchor(); render(); const c=$('dataChip'); if(c&&D.last_run) navChip(c,' · auto-refresh on'); }catch(e){} }
+function setRefresh(on){ if(REFRESH){ clearInterval(REFRESH); REFRESH=null; } if(on) REFRESH=setInterval(()=>{ if(!document.hidden) refreshData(); },60000); }
+function applyView(v){ VIEW=v; setRefresh(v==='operator'); document.documentElement.setAttribute('data-view',v); try{localStorage.setItem('tcs-view',v);}catch(e){} document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  const active=document.querySelector('.tab.active'); const role=active?active.dataset.role:null; if(!active||(role!=='both'&&role!==v)) showPanel(v==='operator'?'board':'overview'); }
+document.querySelectorAll('#viewSeg button').forEach(b=>b.addEventListener('click',()=>applyView(b.dataset.v)));
+
+// ---- Operator: fleet board
+// per-vehicle lookups built once per data load (was a scan of every trip for every vehicle: ~2 s per render)
+function boardIndex(){ if(D._bix) return D._bix; const first=(arr,k)=>{ const m=new Map(); (arr||[]).forEach(x=>{ if(!m.has(x[k])) m.set(x[k],x); }); return m; };
+  const last=new Map(); D.trips.forEach(t=>{ const c=last.get(t.vehicle); if(!c||t.start>c.start) last.set(t.vehicle,t); });
+  return D._bix={ov:first(D.openVisits,'vehicle'),lp:first(D.lastPos,'vehicle'),ort:first(D.openRoundTrips,'vehicle_id'),last}; }
+function vehicleState(v){
+  const ix=boardIndex(); const ov=ix.ov.get(v.id); const lp=ix.lp.get(v.id); const ort=ix.ort.get(v.id); const last=ix.last.get(v.id);
+  let state, dot, sub;
+  if(ov){ const h=HUB[ov.fence]; const hrs=lp?(new Date(lp.ts)-new Date(ov.entry))/36e5:null; state=`At <b>${esc(h?h.name:ov.fence)}</b>`; dot=h&&h.type==='Fuel'?C.s3:C.s2; sub=`since ${dtf(ov.entry)}${hrs!=null?` · ${f1(hrs)} h`:''}${hrs>4&&h&&h.type!=='Fuel'?' · over 4 h turnaround':''}`; }
+  else if(lp){ const moving=lp.speed>=3; state=moving?`<b>En route</b>${last?` after ${esc(HUB[last.dest]?HUB[last.dest].name:last.dest||'?')}`:''}`:`<b>Stopped outside fences</b>`; dot=moving?C.good:C.warn; sub=`last position ${dtf(lp.ts)} · ${f1(lp.speed)} km/h${lp.odometer!=null?' · ODO: '+fmt(Math.round(lp.odometer)):''}`; }
+  else { state='No data'; dot=C.muted; sub=''; }
+  return {state,dot,sub,ort,last,lp};
+}
+function renderBoard(T){
+  const sv=stationVehicles(); const V=D.vehicles.filter(v=>!sv||sv.has(v.id)).filter(v=>!F.vehicle||v.id===F.vehicle);
+  const today=D.period.to; const todayTrips=T.filter(t=>dayOf(t.start)===today);
+  const st=V.map(v=>({v,...vehicleState(v)}));
+  const byV=new Map(), byR=new Map(); T.forEach(t=>{ (byV.get(t.vehicle)||byV.set(t.vehicle,[]).get(t.vehicle)).push(t); if(t.rt) (byR.get(t.rt)||byR.set(t.rt,[]).get(t.rt)).push(t); }); const vT=id=>byV.get(id)||[];
+  const inFence=st.filter(s=>/^At /.test(s.state)).length, onTrip=st.filter(s=>s.ort).length;
+  const vIds=new Set(V.map(v=>v.id)); const openRt=(D.openRoundTrips||[]).filter(r=>vIds.has(r.vehicle_id));
+  const k=[{l:'Vehicles at this station',v:fmt(V.length),d:`${fmt(V.filter(v=>v.home_fence).length)} with a home pump`},
+           {l:'On a round trip now',v:fmt(onTrip),d:`${fmt(V.length-onTrip)} between round trips`},
+           {l:'Inside a fence now',v:fmt(inFence),d:`${fmt(V.length-inFence)} on the road`},
+           {l:'Legs today',v:fmt(todayTrips.length),d:`${fmt(todayTrips.filter(t=>t.status==='SLA Breach').length)} SLA breaches · ${fmt(todayTrips.reduce((s,t)=>s+t.exceptions.length,0))} exceptions`}];
+  $('boardKpis').innerHTML=k.map(x=>`<div class="card kpi"><div class="lbl">${x.l}</div><div class="val">${x.v}</div><div class="delta">${x.d}</div></div>`).join('');
+  // alerts (key = vehicle|type|day so an acknowledgement lasts for the day)
+  const al=[];
+  st.forEach(s=>{ const v=s.v; const openLeg=vT(v.id).find(t=>t.status==='Open / Outside Fence'&&dayOf(t.start)>=today); if(openLeg) al.push([v,'Trip not closed — vehicle stationary >2 h outside any fence',`Call driver · ${esc(v.driver||'')} · since ${dtf(openLeg.end)}`,'crit','notclosed']);
+    if(/over 4 h turnaround/.test(s.sub)) al.push([v,`Still inside ${esc(HUB[(D.openVisits||[]).find(x=>x.vehicle===v.id).fence]?.name||'fence')} beyond 4 h turnaround`,'Check loading / dispatch','warn','turnaround']);
+    const lb=vT(v.id).filter(t=>dayOf(t.start)===today&&t.status==='SLA Breach'); if(lb.length) al.push([v,`${lb.length} SLA breach${lb.length>1?'es':''} today (${lb.map(l=>short(l.origin)+'→'+short(l.dest)).join(', ')})`,'Review with driver','serious','sla']);
+    if(s.ort&&s.ort.start_ts<new Date(new Date(today+'T00:00')-2*864e5).toISOString().slice(0,16)) al.push([v,`Round trip started ${dtf(s.ort.start_ts)} running for ${f1((new Date(today+'T23:59')-new Date(s.ort.start_ts))/36e5)} h — not back at home base yet`,'Confirm return plan','warn','overdue']);
+    if(!v.home_fence) al.push([v,'No home pump set — round trips cannot be built','Upload vehicle list with city / pump','neutral','setup']); });
+  const sevOrder={crit:0,serious:1,warn:2,neutral:3}; al.sort((a,b)=>sevOrder[a[3]]-sevOrder[b[3]]);
+  const acks=new Map((D.acks||[]).map(x=>[x.key,x.acked_at])); al.forEach(x=>{ x.key=`${x[0].id}|${x[4]}|${today}`; x.ack=acks.get(x.key); });
+  const openAl=al.filter(x=>!x.ack), doneAl=al.filter(x=>x.ack);
+  const sevCls={crit:'crit',serious:'serious',warn:'warn',neutral:'neutral'};
+  const row=(x,done)=>`<div class="alertrow ${done?'done':''}"><span class="pill ${sevCls[x[3]]}"><i></i>${x[3]==='crit'?'Urgent':x[3]==='serious'?'Review':x[3]==='warn'?'Watch':'Setup'}</span><div><span class="who">${x[0].plate}</span> <span style="color:var(--muted)">${esc(x[0].driver||'')}</span> — ${x[1]}${done?` <span style="color:var(--muted);font-size:11.5px">· acknowledged ${dtf(x.ack)}</span>`:''}</div><div class="act">${done?`<button class="btn" data-key="${x.key}" data-undo="1" type="button" style="margin:0;padding:3px 9px;font-size:11.5px">Undo</button>`:`${x[2]} <button class="btn" data-key="${x.key}" type="button" style="margin:0 0 0 8px;padding:3px 9px;font-size:11.5px" title="Mark as handled for today"><span class="fa-solid fa-check" aria-hidden="true"></span> Done</button>`}</div></div>`;
+  $('boardAlerts').innerHTML=(openAl.length?openAl.slice(0,40).map(x=>row(x,false)).join(''):'<div class="empty">Nothing needs attention right now.</div>')+(doneAl.length?`<details style="margin-top:10px"><summary class="toggle">Acknowledged today (${doneAl.length})</summary>${doneAl.map(x=>row(x,true)).join('')}</details>`:'');
+  $('boardAlerts').querySelectorAll('button[data-key]').forEach(b=>b.addEventListener('click',async()=>{ b.disabled=true; const r=await fetch(BASE+'/api/alerts/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:b.dataset.key,undo:!!b.dataset.undo})}); D.acks=await r.json(); renderBoard(filtered()); }));
+  // cards
+  $('boardCards').innerHTML=st.length?st.sort((a,b)=>(b.ort?1:0)-(a.ort?1:0)||a.v.plate.localeCompare(b.v.plate)).map(s=>{ const v=s.v; const rtLegs=s.ort?(byR.get(s.ort.id)||[]):[]; const todayEx=vT(v.id).filter(t=>dayOf(t.start)===today).flatMap(t=>t.exceptions);
+    return `<div class="vcard" data-v="${v.id}" tabindex="0" role="button"><div class="top"><div><div class="plate">${v.plate}</div><div class="drv">${esc(v.driver||'')}${v.type?' · '+esc(v.type):''}</div></div><div style="text-align:right;font-size:11.5px;color:var(--muted)">${esc(v.region||'')}<br>${v.home_fence?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span> '+esc(short(v.home_fence).replace('Pump ','')):'<span style="color:var(--warn-text)">no home pump</span>'}</div></div>
+      <div class="state"><span class="state-dot" style="background:${s.dot}"></span>${s.state}<div class="sub2">${s.sub}</div></div>
+      <div class="sub2">${s.ort?`<b style="color:var(--text)">On a round trip</b> · started ${dtf(s.ort.start_ts)} · ${rtLegs.length} leg${rtLegs.length!==1?'s':''} · ${fmt(Math.round(rtLegs.reduce((a,t)=>a+t.km,0)))} km so far`:(s.last?`Last leg ${short(s.last.origin)}→${short(s.last.dest)} ended ${dtf(s.last.end)}`:'No legs yet')}</div>
+      <div class="flags">${todayEx.length?[...new Set(todayEx.map(e=>e.type))].map(ty=>`<span class="pill ${ {Warning:'warn',Serious:'serious',Critical:'crit'}[todayEx.find(e=>e.type===ty).sev] }"><i></i>${ty}</span>`).join(''):'<span class="pill good"><i></i>Clean today</span>'}</div></div>`; }).join(''):'<div class="empty">No vehicles for this station. Upload the vehicle list under Uploads.</div>';
+  $('boardCards').querySelectorAll('.vcard').forEach(c=>{ const go=()=>{ F.vehicle=c.dataset.v; initVals(); render(); showPanel('rtcards'); }; c.addEventListener('click',go); c.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();go();} }); });
+}
+// ---- Operator: round trip cards with leg chain
+function renderRtCards(T){ const aw=$('anchorWord'); if(aw) aw.textContent=(D.anchor==='office')?'designated office':'home pump';
+  const sv=stationVehicles(); const RT=(D.roundTrips||[]).filter(r=>{ if(sv&&!sv.has(r.vehicle_id)) return false; const d=dayOf(r.start_ts); if(d<F.from||d>F.to) return false; if(F.vehicle&&r.vehicle_id!==F.vehicle) return false; return true; }).sort((a,b)=>a.start_ts<b.start_ts?1:-1);
+  const legsByRt={}; D.trips.forEach(t=>{ if(t.rt) (legsByRt[t.rt]=legsByRt[t.rt]||[]).push(t); });
+  const fuelByRt={}; (D.fuel||[]).forEach(f=>{ if(f.round_trip_id){ const o=(fuelByRt[f.round_trip_id]=fuelByRt[f.round_trip_id]||{l:0,a:0}); o.l+=f.liters; o.a+=f.amount; } });
+  const edgeCls={'On Time':'good','Delayed':'warn','SLA Breach':'crit'};
+  const nodeHtml=(code,time,isHome,label,odo)=>{ const h=HUB[code]; const pump=h&&h.type==='Fuel'; return `<div class="node ${pump?'pump':''} ${isHome?'home':''}"><div class="ic">${pump?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span>':'<span class="fa-solid fa-building" aria-hidden="true"></span>'}</div><div class="nm">${esc(h?h.name.replace(/^TCS /,'').replace(/ OFFICE$/,' Office'):code||'?')}</div><div class="tm">${time?dtf(time):''}${odo!=null?`<br>ODO: ${fmt(Math.round(odo))}`:''}${label?`<br><span style="color:var(--brand);font-weight:600">${label}</span>`:''}</div></div>`; };
+  const show=RT.slice(0,40);
+  $('rtCards').innerHTML=show.length?show.map(r=>{ const v=D.vehicles.find(x=>x.id===r.vehicle_id)||{}; const legs=(legsByRt[r.id]||[]).sort((a,b)=>a.start<b.start?-1:1); const fu=fuelByRt[r.id];
+    let chain=''; const MAXL=8; const expanded=expandedChains.has(r.id); const shown=legs.length>MAXL&&!expanded?[...legs.slice(0,3),null,...legs.slice(-3)]:legs; if(legs.length){ chain+=nodeHtml(legs[0].origin,legs[0].start,true,'START',legs[0].startOdo); shown.forEach((l,i)=>{ if(l===null){ chain+=`<div class="edge"><div class="bar" style="background:repeating-linear-gradient(90deg,var(--border-2) 0 6px,transparent 6px 12px)"></div><div class="lb"><button class="btn" type="button" data-expand="${r.id}" style="margin:0;padding:2px 8px;font-size:11px">+ ${legs.length-6} more legs</button></div></div>`; return; } const isLast=legs.indexOf(l)===legs.length-1; const idx=legs.indexOf(l); const closes=isLast&&r.status==='Closed'&&l.dest===r.end_fence; chain+=`<div class="edge ${edgeCls[l.status]||''}" title="Leg ${l.leg||idx+1}: ${l.status}"><div class="bar"></div><div class="lb">L${l.leg||idx+1} · ${f1(l.tat)} h · ${fmt(Math.round(l.km))} km</div>${l.exceptions.length?`<div class="lb ex">${l.exceptions.length} exception${l.exceptions.length>1?'s':''}</div>`:''}</div>`; chain+=l.dest?nodeHtml(l.dest,l.end,closes,closes?'COMPLETED':'',l.endOdo):`<div class="node"><div class="ic" style="border-style:dashed">?</div><div class="nm" style="color:var(--crit-text)">Not closed</div><div class="tm">${dtf(l.end)}</div></div>`; }); if(r.status==='Open'){ chain+=`<div class="edge"><div class="bar" style="background:repeating-linear-gradient(90deg,var(--border-2) 0 6px,transparent 6px 12px)"></div><div class="lb">in progress…</div></div>`; } }
+    else chain=`<div class="empty" style="width:100%">Round trip started at ${esc(HUB[r.start_fence]?HUB[r.start_fence].name:r.start_fence)} on ${dtf(r.start_ts)} — no leg completed yet.</div>`;
+    const ot=r.legs?Math.round(r.on_time_legs/r.legs*100):null;
+    return `<div class="rtcard"><div class="hd"><div><span class="t">${esc(v.plate||r.vehicle_id)} · ${dtf(r.start_ts)}</span> <span class="pill ${r.status==='Closed'?'good':'neutral'}" style="margin-left:6px"><i></i>${r.status==='Closed'?'Completed':'In progress'}</span><div class="m">${esc(v.driver||'')} · home base ${HUB[r.start_fence]?.type==='Fuel'?'<span class="fa-solid fa-gas-pump" aria-hidden="true"></span>':'<span class="fa-solid fa-building" aria-hidden="true"></span>'} ${esc(HUB[r.start_fence]?HUB[r.start_fence].name:r.start_fence||'?')}</div></div>
+      <div class="m" style="text-align:right">${r.hours!=null?`<b style="color:var(--text)">${f1(r.hours)} h</b> · `:''}${fmt(Math.round(r.km))} km${r.start_odo!=null?` <span style="color:var(--muted)">(ODO: ${fmt(Math.round(r.start_odo))} → ${r.end_odo!=null?fmt(Math.round(r.end_odo)):'…'})</span>`:''} · ${r.legs} legs${ot!=null?` · ${ot}% on time`:''}${r.exceptions?` · <span style="color:var(--crit-text)">${r.exceptions} exceptions</span>`:''}${fu?` · <span class="fa-solid fa-gas-pump" aria-hidden="true"></span> ${fmt(Math.round(fu.l))} L / PKR ${fmt(Math.round(fu.a))}${r.km&&fu.l?` · ${f1(r.km/fu.l)} km/L`:''}`:''}</div></div>
+      <div class="chain">${chain}</div>${expanded?`<div style="text-align:right"><button class="btn" type="button" data-collapse="${r.id}" style="padding:2px 8px;font-size:11px;margin:4px 0 0">− collapse</button></div>`:''}</div>`; }).join('')+(RT.length>40?`<div class="pager">Showing latest 40 of ${fmt(RT.length)} round trips — narrow by vehicle or date</div>`:''):'<div class="empty">No round trips for this selection. A vehicle needs a home base (Uploads → vehicle list: city / pump / office) and must leave it to start one.</div>';
+  $('rtCards').querySelectorAll('[data-expand]').forEach(b=>b.addEventListener('click',()=>{ expandedChains.add(b.dataset.expand); renderRtCards(filtered()); }));
+  $('rtCards').querySelectorAll('[data-collapse]').forEach(b=>b.addEventListener('click',()=>{ expandedChains.delete(b.dataset.collapse); renderRtCards(filtered()); }));
+}
+
+function showPanel(p){ document.querySelectorAll('#moreMenu button').forEach(x=>x.classList.toggle('active',x.dataset.p===p)); const mb=$('moreBtn'); if(mb){ const it=document.querySelector(`.tab[data-more][data-p="${p}"]`); mb.textContent=it?it.textContent+' ▾':'More ▾'; }
+  document.querySelectorAll('.tab[data-p]').forEach(t=>{ const on=t.dataset.p===p; t.classList.toggle('active',on); t.setAttribute('aria-selected',on); t.tabIndex=on?0:-1; }); document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id==='p-'+p)); if(p==='map') setTimeout(initMap,0); if(p==='overview') setTimeout(netFit,0); if(location.hash!=='#'+p) history.replaceState(null,'','#'+p); window.scrollTo({top:0}); syncDates(); }
+function syncDates(){ const a=document.querySelector('.panel.active'); const p=a?a.id.replace(/^p-/,''):''; const f=document.querySelector('.filters'); if(f) f.classList.toggle('dates-off',p==='board'||p==='uploads'); }
+document.querySelectorAll('.tab[data-p]').forEach(t=>t.addEventListener('click',()=>showPanel(t.dataset.p)));
+(function(){ const w=$('moreWrap'), b=$('moreBtn'), m=$('moreMenu'); const items=[...document.querySelectorAll('.tab[data-more]')]; m.innerHTML=items.map(i=>`<button type="button" role="menuitem" data-p="${i.dataset.p}">${i.textContent}</button>`).join('');
+  b.addEventListener('click',e=>{ e.stopPropagation(); w.classList.toggle('open'); b.setAttribute('aria-expanded',w.classList.contains('open')); });
+  m.querySelectorAll('button').forEach(x=>x.addEventListener('click',()=>{ w.classList.remove('open'); showPanel(x.dataset.p); }));
+  document.addEventListener('click',()=>w.classList.remove('open')); })();
+$('tabs').addEventListener('keydown',e=>{ const tabs=[...document.querySelectorAll('.tab[data-p]')].filter(t=>t.offsetParent!==null); const i=tabs.indexOf(document.activeElement); if(i<0) return; let j=null; if(e.key==='ArrowRight') j=(i+1)%tabs.length; if(e.key==='ArrowLeft') j=(i-1+tabs.length)%tabs.length; if(e.key==='Home') j=0; if(e.key==='End') j=tabs.length-1; if(j!=null){ e.preventDefault(); tabs[j].focus(); showPanel(tabs[j].dataset.p); } });
+$('btnTheme').addEventListener('click',()=>applyTheme(THEME_ORDER[(THEME_ORDER.indexOf(THEME)+1)%THEME_ORDER.length]));
+$('btnPrint').addEventListener('click',()=>{ $('filterSummary').textContent='Filters: '+$('fsum').textContent+(F.origin?' · origin '+F.origin:'')+(F.dest?' · dest '+F.dest:'')+(F.vehicle?' · vehicle '+F.vehicle:'')+(F.status?' · '+F.status:'')+(F.ex?' · exception '+F.ex:'')+(F.fuel?' · fuel '+F.fuel:''); window.print(); });
+$('btnXlsx').addEventListener('click',()=>{ const q=new URLSearchParams({from:F.from,to:F.to}); if(F.origin)q.set('origin',F.origin); if(F.dest)q.set('dest',F.dest); if(F.vehicle)q.set('vehicle',F.vehicle); if(F.status)q.set('status',F.status); if(F.ex)q.set('ex',F.ex); if(F.fuel)q.set('fuel',F.fuel); location.href=BASE+'/export/xlsx?'+q.toString(); });
+$('genDate').textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+applyTheme(THEME);
+[...$('uploadCards').children].forEach(c=>{ c.style.marginBottom='0'; $('uploadGrid').appendChild(c); }); $('uploadCards').remove(); document.documentElement.setAttribute('data-view',VIEW);
+fetch(BASE+'/api/data').then(r=>r.json()).then(j=>{ D=j; HUB=Object.fromEntries(D.hubs.map(h=>[h.code,h])); LANE=Object.fromEntries(D.lanes.map(l=>[l.origin+'→'+l.dest,l]));
+  if(D.fullPeriod){D.period=D.fullPeriod;} defaultPeriod(); const h=location.hash.replace('#',''); const ht=document.querySelector(`.tab[data-p="${h}"]`); if(ht&&ht.dataset.role!=='both') VIEW=ht.dataset.role; applyView(VIEW); if(ht) showPanel(h); if(D.fullPeriod){D.period=D.fullPeriod;} { const pb=$('periodBadge'), f=dmy(D.period.from+'T00:00'), t=dmy(D.period.to+'T00:00'); pb.title=f+' – '+t+' '+D.period.to.slice(0,4); pb.textContent = f.slice(3)===t.slice(3) ? f.slice(0,2)+'–'+t : f+' – '+t; } initFilters(); renderLogic(); render(); })
+  .catch(e=>{ document.querySelector('.wrap').insertAdjacentHTML('afterbegin','<div class="note"><b>Could not load report data</b> — '+esc(e.message)+'. Is the server running and the database initialised? <button class="btn" style="margin-left:10px;padding:4px 10px" onclick="location.reload()">Retry</button></div>'); });
+</script>
+</body>
+</html>

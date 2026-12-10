@@ -69,26 +69,35 @@ def from_row(row):
 
 
 class ViolationStore:
-    def __init__(self, client):
+    def __init__(self, client, prefix="", alerts=True):
+        """prefix names a tenant's own tables (tenants.Tenant.table_prefix: "" for Unilever, "sos_" for
+        SOS), so one tenant's archive never reads or writes another's. alerts=False for a tenant that
+        sends no Fatigue Driving emails and so has no alerts table to prune."""
         self.client = client
+        self.prefix = prefix
+        self.violations_table = prefix + VIOLATIONS
+        self.days_table = prefix + DAYS
+        self.reviews_table = prefix + REVIEWS
+        self.alerts_table = (prefix + ALERTS) if alerts else None
+        self.schema_file = f"supabase_{prefix}schema.sql" if prefix else "supabase_violations_schema.sql"
 
     # ------------------------------------------------------------------ status
     def table_problems(self):
         """{table: what is wrong} for each archive table the portal cannot use; empty when ready."""
         if self.client is None:
             return {t: "Supabase is not connected (check SUPABASE_URL and SUPABASE_KEY in .env)"
-                    for t in (VIOLATIONS, DAYS)}
+                    for t in (self.violations_table, self.days_table)}
         problems = {}
-        for table in (VIOLATIONS, DAYS):
+        for table in (self.violations_table, self.days_table):
             try:
                 self.client.table(table).select("*").limit(1).execute()
             except Exception as e:
                 text = str(e)
                 if "PGRST205" in text:
-                    problems[table] = "table does not exist: run supabase_violations_schema.sql"
+                    problems[table] = f"table does not exist: run {self.schema_file}"
                 elif "42501" in text:
-                    problems[table] = ("permission denied: run the two GRANT lines at the end of "
-                                       "supabase_violations_schema.sql")
+                    problems[table] = ("permission denied: run the GRANT lines at the end of "
+                                       f"{self.schema_file}")
                 else:
                     problems[table] = text[:200]
         return problems
@@ -102,21 +111,21 @@ class ViolationStore:
         if self.client is None:
             return "Supabase is not connected"
         try:
-            self.client.table(REVIEWS).select("*").limit(1).execute()
+            self.client.table(self.reviews_table).select("*").limit(1).execute()
             return None
         except Exception as e:
             text = str(e)
             if "PGRST205" in text:
-                return "the reviews table does not exist: run supabase_violations_schema.sql again"
+                return f"the reviews table does not exist: run {self.schema_file} again"
             if "42501" in text:
-                return "permission denied on the reviews table: run the GRANT lines in supabase_violations_schema.sql"
+                return f"permission denied on the reviews table: run the GRANT lines in {self.schema_file}"
             return text[:200]
 
     def load_reviews(self, since_unix):
         """{review_key: 'GENUINE' | 'FALSE'} for violations at or after since_unix."""
         out, start = {}, 0
         while True:
-            res = (self.client.table(REVIEWS).select("vehicle_id,type,time_unix,verdict")
+            res = (self.client.table(self.reviews_table).select("vehicle_id,type,time_unix,verdict")
                    .gte("time_unix", int(since_unix)).order("time_unix").order("vehicle_id").order("type")
                    .range(start, start + PAGE - 1).execute())
             batch = res.data or []
@@ -127,23 +136,37 @@ class ViolationStore:
             start += PAGE
 
     def set_review(self, key, verdict):
-        """Save a verdict for one violation; None clears it back to pending."""
+        """Save a person's verdict for one violation; None clears it back to pending. A person's verdict
+        replaces a rule's."""
         vehicle_id, vtype, time_unix = key
         if verdict is None:
-            (self.client.table(REVIEWS).delete().eq("vehicle_id", vehicle_id)
+            (self.client.table(self.reviews_table).delete().eq("vehicle_id", vehicle_id)
              .eq("type", vtype).eq("time_unix", time_unix).execute())
             return
         if verdict not in VERDICTS:
             raise ValueError(f"verdict must be one of {VERDICTS} or None")
-        self.client.table(REVIEWS).upsert(
+        self.client.table(self.reviews_table).upsert(
             {"vehicle_id": vehicle_id, "type": vtype, "time_unix": time_unix, "verdict": verdict,
              "reviewed_at": datetime.now(fv.PKT).isoformat()},
             on_conflict="vehicle_id,type,time_unix").execute()
 
+    def add_auto_reviews(self, decided):
+        """Save rule verdicts, {review key: (verdict, rule name)}, for violations with no verdict yet. A
+        verdict already stored, a person's or an earlier rule's, is left exactly as it is: the insert
+        skips any key the table already holds, so a person's review can never be overwritten by a rule,
+        even one made a moment before."""
+        now = datetime.now(fv.PKT).isoformat()
+        rows = [{"vehicle_id": k[0], "type": k[1], "time_unix": k[2], "verdict": verdict, "reviewed_at": now}
+                for k, (verdict, _rule) in decided.items()]
+        for i in range(0, len(rows), INSERT_CHUNK):
+            (self.client.table(self.reviews_table)
+             .upsert(rows[i:i + INSERT_CHUNK], on_conflict="vehicle_id,type,time_unix", ignore_duplicates=True)
+             .execute())
+
     # ------------------------------------------------------------------ days
     def days(self, first_day, last_day):
         """{ 'YYYY-MM-DD': day row } for days between first_day and last_day inclusive."""
-        res = (self.client.table(DAYS).select("*")
+        res = (self.client.table(self.days_table).select("*")
                .gte("day", first_day).lte("day", last_day).execute())
         return {r["day"]: r for r in res.data or []}
 
@@ -152,15 +175,15 @@ class ViolationStore:
 
     def mark_day(self, day, status, **fields):
         row = {"day": day, "status": status, "built_at": datetime.now(fv.PKT).isoformat(), **fields}
-        self.client.table(DAYS).upsert(row, on_conflict="day").execute()
+        self.client.table(self.days_table).upsert(row, on_conflict="day").execute()
 
     def save_day(self, day, violations, limits, meta):
         """Replace everything stored for one PKT day with this calculation."""
         self.mark_day(day, "building", limits=limits)
-        self.client.table(VIOLATIONS).delete().eq("day", day).execute()
+        self.client.table(self.violations_table).delete().eq("day", day).execute()
         rows = [to_row(v) for v in violations]
         for i in range(0, len(rows), INSERT_CHUNK):
-            self.client.table(VIOLATIONS).upsert(rows[i:i + INSERT_CHUNK], on_conflict="id").execute()
+            self.client.table(self.violations_table).upsert(rows[i:i + INSERT_CHUNK], on_conflict="id").execute()
         self.mark_day(day, "done", limits=limits, violations=len(rows),
                       fatigue=sum(1 for v in violations if v["type"] == "FATIGUE_DRIVING"),
                       error=None, **meta)
@@ -171,7 +194,7 @@ class ViolationStore:
         also returns the total, and the remaining pages are then fetched side by side: a round trip to
         Supabase costs over half a second, so 30 days (~8 pages) one after another took several."""
         def page(start, count=None):
-            query = (self.client.table(VIOLATIONS).select("*", count=count)
+            query = (self.client.table(self.violations_table).select("*", count=count)
                      .gte("day", first_day).lte("day", last_day))
             if types:
                 query = query.in_("type", list(types))
@@ -204,10 +227,11 @@ class ViolationStore:
         today = datetime.now(fv.PKT).date()
         deleted = {}
         cutoff = (today - timedelta(days=keep_days)).isoformat()
-        deleted[VIOLATIONS] = self._delete_before(VIOLATIONS, cutoff)
-        deleted[DAYS] = self._delete_before(DAYS, cutoff)
-        alert_cutoff = (today - timedelta(days=ALERT_KEEP_DAYS)).isoformat()
-        deleted[ALERTS] = self._delete_before(ALERTS, alert_cutoff, sent_only=True)
+        deleted[self.violations_table] = self._delete_before(self.violations_table, cutoff)
+        deleted[self.days_table] = self._delete_before(self.days_table, cutoff)
+        if self.alerts_table:
+            alert_cutoff = (today - timedelta(days=ALERT_KEEP_DAYS)).isoformat()
+            deleted[self.alerts_table] = self._delete_before(self.alerts_table, alert_cutoff, sent_only=True)
         return deleted
 
     def _delete_before(self, table, cutoff, sent_only=False):

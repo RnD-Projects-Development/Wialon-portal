@@ -1,0 +1,141 @@
+# Wialon portal: staging CI/CD
+# ============================
+# Every push to develop is tested on the staging server and, only if the tests pass, deployed to
+# C:\apps\wialon_api_explorer and restarted (NSSM service "flaskapp", Waitress on 127.0.0.1:8001).
+# "Run workflow" on the Actions tab deploys the current develop without a push.
+#
+# The pipeline replaces code only. These live on the server alone and are never copied over, so a deploy
+# cannot wipe them:
+#   .env, *.pem                    secrets
+#   venv\                          the server's Python environment (packages are installed into it)
+#   logs\, wialon_output\          service logs and live caches
+#   compliance.db                  local SQLite fallback
+#   compliance_config.json,        fatigue limits, edited on the server from the portal's
+#   sos_compliance_config.json     Configurations panel
+# Nothing on the server is deleted: files removed from the repo stay there until removed by hand.
+#
+# Before each deploy the current code is copied to C:\apps\backups\portal\<date-time> (newest 10 kept).
+# Rollback: revert the bad commit on develop and push; or copy the newest backup folder back over
+# C:\apps\wialon_api_explorer and run "nssm restart flaskapp".
+#
+# One-time server setup
+#   1. A self-hosted GitHub Actions runner for this repository on the staging server, with the extra
+#      label "portal" (GitHub: Settings -> Actions -> Runners -> New self-hosted runner -> Windows).
+#      Install it as a service running under an administrator account, so it can control flaskapp
+#      through nssm and write to C:\apps.
+#   2. python and nssm in that account's PATH; restart the runner service after installing either.
+#   3. C:\apps\wialon_api_explorer\venv exists (python -m venv venv) and flaskapp is set up as in the
+#      deployment guide.
+#
+# Avoid deploying between 00:00 and 00:30 PKT: a restart interrupts the nightly archive, which then
+# rebuilds the day it was on.
+
+name: Portal Staging CI/CD
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# one deploy at a time; a push during a deploy waits for it rather than cancelling it half way
+concurrency:
+  group: portal-staging
+  cancel-in-progress: false
+
+env:
+  APP_DIR: C:\apps\wialon_api_explorer
+  BACKUP_ROOT: C:\apps\backups\portal
+  BACKUPS_KEPT: 10
+  CI_VENV: C:\apps\ci\wialon-portal-venv
+  SERVICE: flaskapp
+  HEALTH_URL: http://127.0.0.1:8001/login
+
+defaults:
+  run:
+    shell: powershell
+
+jobs:
+  test-and-deploy:
+    runs-on: [self-hosted, Windows, portal]
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---------- CI: nothing below the tests runs unless they pass ----------
+      - name: Prepare test environment
+        run: |
+          # kept between runs (outside the checkout, which is wiped each time) so packages are not
+          # downloaded on every push
+          if (!(Test-Path "$env:CI_VENV\Scripts\python.exe")) {
+            python -m venv $env:CI_VENV
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          & "$env:CI_VENV\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Check every file compiles
+        run: |
+          & "$env:CI_VENV\Scripts\python.exe" -m compileall -q .
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Run tests
+        # the checkout has no .env, so nothing here reaches Supabase or Wialon
+        run: |
+          & "$env:CI_VENV\Scripts\python.exe" -m unittest -v test_auth test_genuine_api test_auto_review test_seatbelt_check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # ---------- CD ----------
+      - name: Back up the deployed code
+        run: |
+          $dest = Join-Path $env:BACKUP_ROOT (Get-Date -Format "yyyy-MM-dd_HH-mm-ss")
+          robocopy $env:APP_DIR $dest /E /XD venv logs wialon_output __pycache__ .git /XF .env *.pem compliance.db /R:2 /W:2 /NP /NFL /NDL
+          if ($LASTEXITCODE -ge 8) { exit 1 }
+          Get-ChildItem $env:BACKUP_ROOT -Directory | Sort-Object Name -Descending |
+            Select-Object -Skip ([int]$env:BACKUPS_KEPT) | Remove-Item -Recurse -Force
+          "Backed up to $dest"
+          exit 0
+
+      - name: Stop the portal
+        run: nssm stop $env:SERVICE
+        continue-on-error: true    # already stopped is fine
+
+      - name: Copy the new code
+        run: |
+          robocopy . $env:APP_DIR /E `
+            /XD .git .github venv logs wialon_output __pycache__ `
+            /XF .env *.pem compliance.db compliance_config.json sos_compliance_config.json `
+            /R:3 /W:5 /NP
+          if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }
+
+      - name: Install packages into the server venv
+        run: |
+          & "$env:APP_DIR\venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "$env:APP_DIR\requirements.txt"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Start the portal
+        run: nssm start $env:SERVICE
+
+      - name: Health check
+        # the first request also starts the nightly archive and the email worker
+        run: |
+          $deadline = (Get-Date).AddSeconds(120)
+          do {
+            try {
+              $r = Invoke-WebRequest $env:HEALTH_URL -UseBasicParsing -TimeoutSec 15
+              if ($r.StatusCode -eq 200) { "Portal is up ($env:HEALTH_URL answered 200)"; exit 0 }
+            } catch { "Not up yet: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 5
+          } while ((Get-Date) -lt $deadline)
+          "Portal did not answer within 2 minutes"
+          nssm status $env:SERVICE
+          $log = "$env:APP_DIR\logs\portal-error.log"
+          if (Test-Path $log) { Get-Content $log -Tail 50 }
+          exit 1
+
+      # a deploy that failed after stopping the portal must not leave staging down
+      - name: Make sure the portal is running
+        if: failure()
+        run: nssm start $env:SERVICE
+        continue-on-error: true

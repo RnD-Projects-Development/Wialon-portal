@@ -1,0 +1,32 @@
+/* Toolbar pieces that sit around the picker on the Playback / Reports pages:
+   quick-range shortcut buttons and the "From [time] To [time]" group.
+   Design tokens from frontend/src/styles/tokens.css are declared here with
+   their real values so this file works on its own. */
+
+:root {
+  --surface-inset: rgba(0, 0, 0, 0.28);
+  --border-default: rgba(255, 255, 255, 0.12);
+  --brand: #A72C32;
+  --text-primary: #FFFFFF;
+  --text-secondary: #FFFFFF;
+  --text-tertiary: rgba(255, 255, 255, 0.60);
+  --radius-sm: 0.375em;
+  --font-sans: inherit;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --transition-fast: all 0.12s ease;
+}
+
+/* ── Quick-range shortcuts (1H · 6H · 1D · 7D · 30D) ─────────────────────── */
+.dt-shortcuts { display:flex; gap:0.25em; flex-shrink:0; }
+.dt-shortcut-btn { padding:0.3125em 0.625em; background:var(--surface-inset); border:1px solid var(--border-default); border-radius:var(--radius-sm); color:var(--text-secondary); font-size:0.6875em; font-weight:600; cursor:pointer; transition:var(--transition-fast); display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
+.dt-shortcut-btn:hover:not(:disabled) { border-color:var(--brand); color:var(--text-primary); }
+.dt-shortcut-btn:disabled { opacity:.5; cursor:not-allowed; }
+.dt-shortcut-btn.active { background:var(--brand); border-color:var(--brand); color:white; }
+
+/* ── From / To time group ────────────────────────────────────────────────── */
+.dt-date-group { display:flex; align-items:center; gap:0.375em; flex-shrink:0; }
+.dt-date-group label { font-size:0.625em; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:var(--text-tertiary); font-family:var(--font-sans); white-space:nowrap; }
+
+@media (max-width: 768px) {
+  .dt-shortcuts { flex-wrap:wrap; }
+}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Alert Log{% endblock %}
+{% block page_title %}Alert Log{% endblock %}
+{% block page_sub %}Threshold breaches across the fleet — open and historical · <span id="generated">loading…</span>{% endblock %}
+{% block topbar_actions %}
+<div class="more" id="exportMenu"><button class="btn">⤓ Export ▾</button>
+  <div class="menu">
+    <button type="button" data-x="xlsx">Excel workbook<small>Summary by type / tractor + full log</small></button>
+    <button type="button" data-x="csv">CSV<small>Alert log for the selected filters</small></button>
+    <button type="button" data-x="pdf">PDF<small>Print this page</small></button>
+  </div></div>
+{% endblock %}
+
+{% block content %}
+<section class="filters">
+  <div class="filter"><label>Tractor</label><select data-arg="tractor_id"><option value="">All tractors</option></select></div>
+  <div class="filter"><label>Alert type</label><select data-arg="type"><option value="">All types</option><option value="temperature">Engine Temperature</option><option value="oil_pressure">Oil Pressure Lamp</option><option value="coolant_level">Coolant Level Lamp</option><option value="fuel">Low Fuel</option><option value="rpm">RPM Over Limit</option><option value="battery">Battery / Charging</option><option value="speed">Overspeed</option></select></div>
+  <div class="filter"><label>Severity</label><select data-arg="severity"><option value="">All</option><option value="critical">Critical</option><option value="warning">Warning</option></select></div>
+  <div class="filter"><label>State</label><select data-arg="open"><option value="">Open + closed</option><option value="1">Open only</option></select></div>
+  <div class="filter"><label>Range</label><select data-arg="hours"><option value="24">Last 24 h</option><option value="72">Last 3 days</option><option value="168" selected>Last 7 days</option><option value="720">Last 30 days</option></select></div>
+  <div class="status" id="status"></div>
+</section>
+
+<div id="dash" class="loading">
+<div class="strip" style="grid-template-columns:repeat(4,1fr);margin-top:0">
+  <div class="kpi accent-brand"><div class="label">Total Alerts</div><div class="value" id="kTotal">0</div><div class="sub">In selected range</div></div>
+  <div class="kpi accent-critical"><div class="label">Critical</div><div class="value" id="kCrit">0</div><div class="sub">Immediate attention</div></div>
+  <div class="kpi accent-warning"><div class="label">Warning</div><div class="value" id="kWarn">0</div><div class="sub">Monitor</div></div>
+  <div class="kpi"><div class="label">Still Open</div><div class="value" id="kOpen">0</div><div class="sub">Condition persists</div></div>
+</div>
+<div class="grid" style="margin-top:14px">
+  <div class="card span-6"><h3>Alerts per day</h3><div class="hint">Count of alerts raised each day</div><div class="chart"><canvas id="cDay"></canvas></div></div>
+  <div class="card span-3" style="grid-column:span 3"><h3>By type</h3><div class="hint">Share of alerts</div><div class="chart"><canvas id="cType"></canvas></div></div>
+  <div class="card span-3" style="grid-column:span 3"><h3>Top tractors</h3><div class="hint">Most alerts in range</div><div class="chart"><canvas id="cTop"></canvas></div></div>
+  <div class="card span-12" style="min-height:0"><div class="card-head"><div><h3>Alert register</h3><div class="hint" id="regMeta"></div></div></div>
+    <div class="table-wrap" style="max-height:560px"><table><thead><tr><th>Started</th><th>Ended</th><th class="num">Duration</th><th>Tractor</th><th>Site</th><th>Type</th><th>Severity</th><th>Message</th><th class="num">Value</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>
+</div>
+</div>
+<div class="foot">{{ brand.customer_name }} — {{ brand.report_title }} · Powered by TPL Trakker Limited · {{ brand.dept }}</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const charts = {}; let lastData = null;
+function mk(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+const inputs = [...document.querySelectorAll('.filters [data-arg]')];
+function params() { const p = new URLSearchParams(); inputs.forEach(i => { if (i.value) p.set(i.dataset.arg, i.value); }); return p; }
+function render(d) {
+  lastData = d; document.getElementById('dash').classList.remove('loading');
+  document.getElementById('generated').textContent = `${fmtTs(d.from, 'dd MMM HH:mm')} → ${fmtTs(d.to, 'dd MMM HH:mm')}`;
+  countUp(document.getElementById('kTotal'), d.total); countUp(document.getElementById('kCrit'), d.critical); countUp(document.getElementById('kWarn'), d.warning); countUp(document.getElementById('kOpen'), d.open);
+  const days = Object.keys(d.by_day);
+  mk('cDay', { type: 'bar', data: { labels: days.map(x => DT.fromISO(x).toFormat('dd MMM')), datasets: [{ data: Object.values(d.by_day), backgroundColor: alpha(BRAND, .85), borderRadius: 5, maxBarThickness: 36 }] }, options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } } } } });
+  const types = Object.keys(d.by_type);
+  mk('cType', { type: 'doughnut', data: { labels: types.map(t => d.alert_meta[t]?.label || t), datasets: [{ data: types.map(t => d.by_type[t]), backgroundColor: types.map((_, i) => SERIES[i % 6]), borderWidth: 0 }] }, options: { maintainAspectRatio: false, cutout: '65%', plugins: { legend: { position: 'bottom' } } } });
+  mk('cTop', { type: 'bar', data: { labels: d.top_tractors.map(x => x[0]), datasets: [{ data: d.top_tractors.map(x => x[1]), backgroundColor: CRIT, borderRadius: 4, maxBarThickness: 18 }] }, options: { maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } }, y: { grid: { display: false } } } } });
+  document.getElementById('regMeta').textContent = `${d.total} alerts`;
+  document.getElementById('rows').innerHTML = d.alerts.map(a => `<tr><td>${fmtTs(a.started_at, 'dd MMM HH:mm')}</td><td>${a.ended_at ? fmtTs(a.ended_at, 'dd MMM HH:mm') : '<span style="color:var(--crit-text);font-weight:700">open</span>'}</td><td class="num">${a.duration_min == null ? '—' : a.duration_min >= 60 ? (a.duration_min / 60).toFixed(1) + ' h' : fmt(a.duration_min) + ' min'}</td>
+    <td><a href="${window.SR}/tractor/${a.tractor_id}" style="font-weight:700;color:var(--text);text-decoration:none">${a.tractor_id}</a></td><td>${a.site || ''}</td><td><span class="type-badge">${d.alert_meta[a.type]?.icon || ''} ${d.alert_meta[a.type]?.label || a.type}</span></td>
+    <td><span class="sev ${a.severity}">${a.severity}</span></td><td>${a.message}</td><td class="num">${a.value == null ? '' : fmt(a.value, 1)}</td>
+    <td>${a.acknowledged ? '<span class="tiny muted">✓ acknowledged</span>' : `<button class="btn ack" data-ack="${a.id}">Acknowledge</button>`}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No alerts for the selected filters.</td></tr>';
+  document.querySelectorAll('[data-ack]').forEach(b => b.addEventListener('click', async () => { await fetch(`/api/alerts/${b.dataset.ack}/ack`, { method: 'POST' }); load(); }));
+}
+themeListeners.push(() => { if (lastData) render(lastData); });
+async function load() { document.getElementById('status').textContent = 'Loading…'; const r = await fetch('/api/alerts?' + params()); if (r.status === 401) { location.href = '/login'; return; } const d = await r.json(); if (!r.ok) { document.getElementById('status').textContent = '⚠ ' + (d.error || 'request failed'); return; } render(d); document.getElementById('status').textContent = `${d.total} alerts`; }
+inputs.forEach(i => i.addEventListener('change', load));
+exportMenu('exportMenu', x => { const p = params().toString(); if (x === 'xlsx') location.href = window.SR + '/export/alerts.xlsx?' + p; else if (x === 'csv') location.href = window.SR + '/export/alerts.csv?' + p; else printPage(); });
+fetch('/api/tractors').then(r => r.json()).then(list => { const s = document.querySelector('[data-arg=tractor_id]'); s.innerHTML += list.map(t => `<option value="${t.tractor_id}">${t.tractor_id}</option>`).join(''); load(); });
+</script>
+{% endblock %}

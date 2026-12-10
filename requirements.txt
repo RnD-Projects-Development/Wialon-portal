@@ -12,3 +12,13 @@ supabase>=2.29,<3.0
 # archive job and the in-memory payload cache need: see the note at the foot
 # of app.py. Not used by the `python app.py` development server.
 waitress>=3.0,<4.0
+
+# Portal sign-in (auth.py): JWT session cookie and password hashing
+PyJWT>=2.8,<3.0
+passlib>=1.7,<2.0
+
+# FFC Fleet Safety (ffc/, mounted at /fleet-safety): Postgres in Supabase over SUPABASE_DB_URL,
+# and the Trakker API client
+psycopg[binary]>=3.1,<4.0
+psycopg-pool>=3.2,<4.0
+requests>=2.31,<3.0
