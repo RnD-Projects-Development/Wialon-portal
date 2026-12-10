@@ -119,7 +119,7 @@ def latest():
     sb = _supabase()
     if sb is not None:
         try:
-            res = (sb.table(TABLE).select("*").eq("status", "done")
+            res = (sb.table(TABLE).select("*").eq("status", "done").gt("device_count", 0)
                    .order("day", desc=True).limit(1).execute())
             if res.data:
                 return _row_to_snapshot(res.data[0])
@@ -128,15 +128,16 @@ def latest():
 
     with sqlite3.connect(SQLITE_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
-        cur = conn.execute(f"SELECT * FROM {TABLE} WHERE status='done' ORDER BY day DESC LIMIT 1")
+        cur = conn.execute(f"SELECT * FROM {TABLE} WHERE status='done' AND device_count > 0 ORDER BY day DESC LIMIT 1")
         row = cur.fetchone()
         return _row_to_snapshot(dict(row)) if row else None
 
 
 def done_days():
-    """Sorted list of 'YYYY-MM-DD' for stored done snapshots (local SQLite)."""
+    """Sorted list of 'YYYY-MM-DD' for stored done snapshots (local SQLite). An empty snapshot does not
+    count, so start-up catch-up refetches a day that an earlier bad fetch saved with no devices."""
     with sqlite3.connect(SQLITE_DB_PATH) as conn:
-        cur = conn.execute(f"SELECT day FROM {TABLE} WHERE status='done' ORDER BY day")
+        cur = conn.execute(f"SELECT day FROM {TABLE} WHERE status='done' AND device_count > 0 ORDER BY day")
         return [r[0] for r in cur.fetchall()]
 
 

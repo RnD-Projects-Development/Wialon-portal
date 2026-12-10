@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Events{% endblock %}
+{% block body_class %}sheet-page{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h4 class="mb-0 fw-bold">Event explorer</h4>
+    <div class="small text-muted">Raw alerts received from the tracking platform, classified into dashboard categories.</div>
+  </div>
+  {% if is_admin %}<button class="btn btn-sm btn-ink" data-bs-toggle="modal" data-bs-target="#uploadModal"><i class="bi bi-upload"></i> Backfill audit log (CSV / Excel)</button>{% endif %}
+</div>
+
+<form class="filter-bar d-flex flex-wrap align-items-center justify-content-center gap-2 mb-4 mx-auto" style="width:fit-content;max-width:100%" method="get">
+  <input type="hidden" name="group" value="{{ group }}">
+  <span class="badge {% if group == 'management' %}text-bg-dark{% elif group == 'staff' %}text-bg-secondary{% else %}text-bg-light border{% endif %}">{{ fleet_groups[group].label }}</span>
+  <label class="small text-muted mb-0">From</label><input type="date" class="form-control form-control-sm" name="from" value="{{ d_from }}" style="width:150px">
+  <label class="small text-muted mb-0">To</label><input type="date" class="form-control form-control-sm" name="to" value="{{ d_to }}" style="width:150px">
+  <input class="form-control form-control-sm" name="reg_no" value="{{ reg }}" placeholder="Reg no" style="width:140px">
+  <select class="form-select form-select-sm w-auto" name="type">
+    <option value="">All types</option>
+    {% for t in event_types %}<option value="{{ t }}" {% if t == etype %}selected{% endif %}>{{ event_labels[t] }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-sm btn-brand" type="submit"><i class="bi bi-funnel"></i> Filter</button>
+  <a class="btn btn-sm btn-soft" href="{{ url_for('events_page') }}">Reset</a>
+  <span class="ms-auto small text-muted">{{ "{:,}".format(total) }} events</span>
+</form>
+
+<div class="card table-card table-flow">
+  <div class="table-flow-wrap">
+    <table class="table table-sm table-hover mb-0 sheet-table">
+      <thead><tr><th>Time</th><th>Reg No</th><th>Employee</th><th>Department</th><th>Category</th><th>Message</th><th class="num">Speed</th><th>Location</th><th>Source</th></tr></thead>
+      <tbody>
+      {% for e in rows %}
+      <tr>
+        <td class="text-nowrap">{{ e.event_time|replace("T", " ") }}</td>
+        <td class="fw-semibold">{{ e.reg_no }}</td><td>{{ e.employee_name }}</td><td>{{ e.department }}</td>
+        <td><span class="badge badge-type badge-{{ e.event_type }}">{{ event_labels[e.event_type] }}</span></td>
+        <td>{{ e.raw_message }}</td>
+        <td class="num {% if e.speed and e.speed >= 100 %}cell-hot{% endif %}">{{ e.speed|int if e.speed is not none else '' }}</td>
+        <td>{% if e.latitude %}<a target="_blank" rel="noopener" href="https://www.google.com/maps?q={{ e.latitude }},{{ e.longitude }}">{{ "%.4f"|format(e.latitude) }}, {{ "%.4f"|format(e.longitude) }}</a>{% endif %}</td>
+        <td class="text-muted">{{ e.source }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="text-center text-muted py-4">No events match these filters.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% set pages = (total + per - 1) // per %}
+  {% if pages > 1 %}
+  <div class="card-footer d-flex justify-content-between align-items-center small">
+    <span>Page {{ page }} of {{ pages }}</span>
+    <div class="btn-group btn-group-sm">
+      <a class="btn btn-soft {% if page <= 1 %}disabled{% endif %}" href="{{ url_for('events_page', from=d_from, to=d_to, reg_no=reg, type=etype, page=page-1, group=group) }}">‹ Prev</a>
+      <a class="btn btn-soft {% if page >= pages %}disabled{% endif %}" href="{{ url_for('events_page', from=d_from, to=d_to, reg_no=reg, type=etype, page=page+1, group=group) }}">Next ›</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="modal fade" id="uploadModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('events_upload') }}" enctype="multipart/form-data">
+    <div class="modal-header"><h6 class="modal-title">Backfill events from an audit-log export</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted">Live data arrives through <code>POST /api/events</code>. Use this to load history. Columns: <code>device_name, time, message, speed, latitude, longitude</code> (the platform's audit-log export works as-is). Duplicates are ignored.</p>
+      <input type="file" name="file" class="form-control" accept=".csv,.xlsx" required>
+    </div>
+    <div class="modal-footer"><button class="btn btn-brand" type="submit">Upload</button></div>
+  </form>
+</div></div></div>
+{% endblock %}

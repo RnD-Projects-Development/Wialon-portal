@@ -135,6 +135,46 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(other.get("/dashboard").headers["Location"], "/tcs")
         self.assertEqual(other.get("/api/me").get_json()["client"], "tcs")
 
+    def test_account_without_a_portal_never_loops(self):
+        """/login and / once bounced a browser between them forever for an account whose client the running
+        code did not know (an FFC account on code without 'ffc'): signed in, but no home page."""
+        self.store.add("orphan", "orphan123", "unilever")
+        c = make_app().test_client()
+        self.assertEqual(self.login("orphan", "orphan123", client=c).status_code, 200)
+        orphan = next(a for a in self.store.rows.values() if a["username"] == "orphan")
+        orphan["client"] = "retired-client"          # its client is no longer one this code serves
+        auth._account_cache.clear()
+        r = c.get("/")
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/login?no_portal=1"))
+        self.assertIn("portal_session=;", r.headers["Set-Cookie"])        # signed out, not bounced
+        page = c.get("/login?no_portal=1")
+        self.assertEqual(page.status_code, 200)                            # the form, not another redirect
+        self.assertEqual(c.get("/api/summary").status_code, 401)
+        # and it cannot sign in again until it has a portal
+        auth.LIMITER.reset()
+        r = self.login("orphan", "orphan123", client=make_app().test_client())
+        self.assertEqual(r.status_code, 403)
+        self.assertNotIn("Set-Cookie", r.headers)
+
+    def test_login_page_sends_a_signed_in_account_straight_home(self):
+        self.login("tcs_ops", "tcspass1")
+        r = self.client.get("/login")
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/tcs"))
+
+    def test_every_client_loads_the_shared_logo_and_fonts(self):
+        """The TPL logo and the fonts (theme.py) belong to no one client; they once counted as Unilever's,
+        which broke the logo and fonts on the TCS and SOS pages."""
+        self.store.add("ffc_ops", "ffcpass1", "ffc")
+        assets = ("/static/img/tpl-logo.svg", "/static/fonts/gudea-400-latin.woff2",
+                  "/static/fonts/josefin-sans-latin.woff2")
+        for user, pw in (("Hiba.Uni", "secret123"), ("tcs_ops", "tcspass1"), ("tpl_SOS", "sospass1"), ("ffc_ops", "ffcpass1")):
+            c = make_app().test_client()
+            self.assertEqual(self.login(user, pw, client=c).status_code, 200, user)
+            for a in assets:
+                self.assertEqual(c.get(a).status_code, 200, f"{user} {a}")
+        # still not for anyone signed out
+        self.assertEqual(self.client.get(assets[0]).headers["Location"], "/login")
+
     def test_sos_and_unilever_never_see_each_other(self):
         sos = make_app().test_client()
         r = self.login("tpl_sos", "sospass1", client=sos)

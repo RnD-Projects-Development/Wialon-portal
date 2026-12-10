@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="trakker">
+<head>
+<meta charset="utf-8">
+<script>try{var t=localStorage.getItem("agtl-theme");if(["dark","light","trakker","mytrakker"].includes(t))document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ brand.customer_name }} – {{ brand.report_title }} | Login</title>
+<link rel="icon" href="{{ url_for('static', filename='logos/agtl.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='agtl.css') }}">
+</head>
+<body>
+<div class="login">
+  <section class="login-brand">
+    <div class="lb-logos"><div class="lb-logo"><img src="{{ url_for('static', filename=brand.tpl_logo) }}" alt="TPL Trakker"></div><div class="lb-logo"><img src="{{ url_for('static', filename=brand.customer_logo) }}" alt="AGTL"></div></div>
+    <div>
+      <h2>{{ brand.customer_name }}<br>Tractor Telematics Platform</h2>
+      <p>Live engine health and utilisation for every tractor in the fleet — RPM, coolant temperature, oil pressure, battery, ignition and speed — with threshold alerts, historical analytics and exportable reports.</p>
+      <div class="lb-feats"><div>Multi-tractor live fleet view</div><div>Engine &amp; electrical health alerts</div><div>Engine hours &amp; utilisation analytics</div><div>Excel / CSV / PDF reports</div></div>
+    </div>
+    <div class="lb-foot">Powered by TPL Trakker Limited · {{ brand.dept }}</div>
+  </section>
+  <section class="login-form">
+    <form class="login-card" method="post">
+      <h1>Operator Login</h1>
+      <span class="muted">Sign in to the {{ brand.customer_name }} fleet telemetry console.</span>
+      {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+      <label>User ID<input name="username" autocomplete="username" required autofocus></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="btn-primary">Sign in</button>
+      <span class="muted tiny">Secure access · {{ brand.customer_unit }}</span>
+    </form>
+  </section>
+</div>
+</body>
+</html>

@@ -5,6 +5,10 @@ Builds a frozen violation report for any period (1D / 7D / 15D / 30D or a custom
 
   Wialon alert types   read from each unit's violation event history (fast for any period)
   Fatigue Driving      calculated with fatigue_engine from raw telemetry
+  Delay Driver         Wialon's alerts, each checked against the same telemetry by
+  Seat Belt,           seatbelt_conditions; the result (genuine / false) is stored with the alert
+  Seatbelt             and the automatic review marks it
+  Disconnected
 
 Downloading every vehicle's telemetry costs about two minutes per day, so two things keep it quick:
 
@@ -24,7 +28,7 @@ Reports cover whole days ending yesterday, and every such day is kept in Supabas
 all seven violation types, with telemetry, display location and driver already attached. A report is
 then one database read. A background job keeps the archive complete:
 
-  on start-up    calculates any of the last 30 days that is missing, failed, or used other limits
+  on start-up    calculates any of the last 90 days that is missing, failed, or used other limits
   after 00:00    recalculates yesterday and the day before (trackers out of coverage upload late),
                  then fills anything else missing
   limits change  recalculates the stored days with the new limits
@@ -47,8 +51,9 @@ import auto_review
 import fatigue_engine
 import fleet_violations as fv
 import regions
+import seatbelt_conditions
 import violation_store
-from wialon_alerts import SessionPool, load_env
+from wialon_alerts import AlertReader, SessionPool, load_env
 
 LEAD_IN_SEC = 3 * 3600        # history loaded before a period so runs starting earlier are timed correctly
 CANDIDATE_MARGIN_SEC = 600    # shortlist threshold sits this far below the limit
@@ -57,8 +62,9 @@ DAY_SEC = 24 * 3600
 TELEMETRY_LOOKBACK_SEC = 120   # window read around a violation to recover its telemetry reading
 TELEMETRY_LOOKAHEAD_SEC = 60    # ...and past it: telling a false stop needs the driving reading after it
 TELEMETRY_BATCH = 40
-CACHE_VERSION = 8   # seat belt state in each violation's telemetry
-ARCHIVE_DAYS = 30             # whole days the archive keeps complete: the longest shortcut
+CACHE_VERSION = 11  # 9: Delay Driver Seat Belt, 10: Seatbelt Disconnected, both calculated from telemetry,
+                    # 11: both from Wialon again, checked against the telemetry (seatbelt_conditions)
+ARCHIVE_DAYS = 90             # whole days the archive keeps complete (3 months), for custom ranges
 PRUNE_KEEP_DAYS = ARCHIVE_DAYS + 5   # days kept in Supabase. Past the window catch_up() rebuilds, or it
                                      # would download a pruned day again on every run; the five days of
                                      # room are the same REVIEW_HORIZON_SEC leaves
@@ -69,7 +75,7 @@ RETRY_FAILED_SEC = 15 * 60    # a day that failed (Wialon timing out, say) is tr
 LIMIT_KEYS = ("max_continuous_drive_day", "max_continuous_drive_night",
               "min_break_day", "min_break_night", "min_reset_stop")
 WARM_PERIODS = (1, 7, 15, 30)  # the shortcuts, held in memory so even a first click is instant
-REVIEW_HORIZON_SEC = 35 * DAY_SEC   # reviews held in memory: every shortcut's period, with room
+REVIEW_HORIZON_SEC = (ARCHIVE_DAYS + 5) * DAY_SEC   # reviews held in memory: every shortcut's period, with room
 REVIEWS_RETRY_SEC = 60              # how soon to try again when the reviews table cannot be read
 REGIONS_TTL_SEC = 3600              # vehicle regions are re-read from Wialon at most hourly
 
@@ -170,6 +176,7 @@ class ReportService:
         self.reviews_version = 0      # bumped on every review, so cached dashboards know to rebuild
         self.pinned = {}              # (first day, last day) -> the report a cached shortcut payload came from
         self.after_prewarm = None     # called once the shortcuts are held in memory
+        self.live = None              # live_violations.LiveFeed for a live-only tenant: reports come from it
         os.makedirs(cache_dir, exist_ok=True)
 
     # ------------------------------------------------------------------ Wialon helpers
@@ -252,6 +259,20 @@ class ReportService:
         s.call("messages/unload", {})
         return out
 
+    def _report_events(self, s, units, time_from, time_to, drivers):
+        """Alerts of the rules that register no event (fleet_violations.REPORT_ONLY_EVT_NAMES), from
+        Wialon's Notification triggers report over the tenant's group."""
+        rules = {name: name for name in self.evt_name_to_type if name in fv.REPORT_ONLY_EVT_NAMES}
+        if not rules:
+            return []
+        reader = AlertReader(s, report_rules=rules, quiet=True, group_name=self.group_name,
+                             resource_name=self.resource_name)
+        out = []
+        for k, alert in enumerate(reader.report_triggers(time_from, time_to)):
+            if alert["unit_id"] in units:
+                out.append(fv.report_violation(alert, k, drivers, self.evt_name_to_type, self.type_labels))
+        return out
+
     def _telemetry(self, unit_ids, time_from, time_to):
         """Every data message with position for these units, fetched in parallel batches."""
         rows = {}
@@ -332,15 +353,51 @@ class ReportService:
         """This tenant's saved fatigue limits."""
         return fatigue_engine.get_compliance_config(self.config_path)
 
-    def _fatigue(self, unit_ids, units, drivers, window_from, window_to):
-        """Fatigue Driving violations with a mark inside the window (history loaded from before it)."""
+    def _seatbelt_rules(self):
+        """The seat belt violations this tenant calculates from telemetry (fleet_violations.CALCULATED_RULES)."""
+        return fv.calculated_rules(self.type_labels, self.seatbelt_sensor)
+
+    def _checks_on(self):
+        """Whether this tenant's Wialon seat belt alerts are checked against the telemetry."""
+        return seatbelt_conditions.enabled(self.type_labels, self.seatbelt_sensor)
+
+    def _check_alerts(self, checks, rows_by_unit, window_to):
+        """Check each Wialon seat belt alert against its vehicle's telemetry (seatbelt_conditions) and keep
+        the result in its telemetry record, which the archive stores. Seatbelt Disconnected waits for the
+        switch-off, so its vehicles are also read for up to LOOKAHEAD_SEC after the window."""
+        later_to = min(int(time.time()), window_to + seatbelt_conditions.LOOKAHEAD_SEC)
+        later_units = sorted({v["vehicle_id"] for v in checks if v["type"] == seatbelt_conditions.DISCONNECTED})
+        later = self._telemetry(later_units, window_to, later_to) if later_units and later_to > window_to else {}
+        for v in checks:
+            uid = v["vehicle_id"]
+            rows = rows_by_unit.get(uid) or []
+            last = rows[-1][0] if rows else -1
+            rows = rows + [r for r in later.get(uid) or [] if r[0] > last]
+            belt = self._belt(uid)
+            v["telemetry"] = fv.telemetry_at(rows, v["time_unix"], belt) or {}
+            v["telemetry"]["condition_check"] = seatbelt_conditions.check(v, rows, belt)
+
+    def _fatigue(self, unit_ids, units, drivers, window_from, window_to, checks=()):
+        """Fatigue Driving and the calculated seat belt violations with a mark inside the window (history
+        loaded from before it), all from the same telemetry download. checks: Wialon seat belt alerts to
+        check against that telemetry (see _check_alerts)."""
         if not unit_ids:
             return [], 0
         cfg = self.config()
         rows_by_unit = self._telemetry(unit_ids, window_from - LEAD_IN_SEC, window_to)
+        if checks:
+            self._check_alerts(checks, rows_by_unit, window_to)
         violations, messages = [], 0
+        rules = self._seatbelt_rules()
         for uid, rows in rows_by_unit.items():
             messages += len(rows)
+            if rules:
+                belt = self._belt(uid)
+                for record in fv.calculated_violations(rules, uid, rows, belt, units.get(uid, str(uid)),
+                                                       drivers.get(uid, "Unassigned"), self.type_labels):
+                    if window_from <= record["time_unix"] < window_to:
+                        record["telemetry"] = fv.telemetry_at(rows, record["time_unix"], belt)
+                        violations.append(record)
             stream = [{"t": t, "pos": {"s": s, "y": y if y is not None else 0.0, "x": x if x is not None else 0.0},
                        "p": {"io_239": ign}} for (t, s, ign, y, x, _odo, _belt) in rows]
             result = fatigue_engine.analyze_telemetry_stream(
@@ -374,17 +431,29 @@ class ReportService:
             if progress:
                 progress("Reading Wialon alerts")
             events = self._events(s, units, unit_ids, time_from, time_to, drivers)
+            events += self._report_events(s, units, time_from, time_to, drivers)
 
+            # The seat belt rules need driving (Delay Driver Seat Belt 5 minutes at 20 km/h or more,
+            # Seatbelt Disconnected any drive before the switch-off), which is always inside a Wialon trip
+            # (trips split at stops and count movement from 1 km/h): one shortlist at the shortest length
+            # (a minute: shorter moves are yard shunts) covers every calculation.
+            min_trip_sec = max(60, limit_sec - CANDIDATE_MARGIN_SEC)
+            for rule in self._seatbelt_rules():
+                min_trip_sec = min(min_trip_sec, max(60, rule.MIN_TRIP_SEC))
             shortlist = unit_ids
             if group and self._shortlist_ok(s, unit_ids, reset_stop_sec):
                 if progress:
                     progress("Finding vehicles with long trips")
                 shortlist = self._candidates(s, resource, group, units, time_from - LEAD_IN_SEC, time_to,
-                                             max(60, limit_sec - CANDIDATE_MARGIN_SEC))
+                                             min_trip_sec)
 
+        # Wialon's seat belt alerts are checked against the telemetry, so their vehicles are read too
+        checks = [v for v in events if v["type"] in seatbelt_conditions.TYPES
+                  and time_from <= v["time_unix"] < time_to] if self._checks_on() else []
+        shortlist = sorted(set(shortlist) | {v["vehicle_id"] for v in checks})
         if progress:
-            progress(f"Checking fatigue on {len(shortlist)} vehicle(s)")
-        fatigue, messages = self._fatigue(shortlist, units, drivers, time_from, time_to)
+            progress(f"Checking fatigue and seat belts on {len(shortlist)} vehicle(s)")
+        fatigue, messages = self._fatigue(shortlist, units, drivers, time_from, time_to, checks)
 
         violations = [v for v in events if time_from <= v["time_unix"] < time_to] + fatigue
         if progress:
@@ -423,6 +492,8 @@ class ReportService:
     def build_report(self, time_from, time_to, label, progress=None):
         """A frozen report for [time_from, time_to). Whole finished days come from the archive; anything
         else from the local day cache plus a live calculation of partial days."""
+        if self.live:
+            return self.live.report()
         violations = []
         day = day_start(time_from)
         days = []
@@ -557,8 +628,11 @@ class ReportService:
             if added:
                 self.reviews_version += 1
 
-    def vehicle_regions(self):
-        """{unit id: {"region", "raw", "source"}} from each vehicle's Wialon record, re-read hourly."""
+    def vehicle_regions(self, refresh=False):
+        """{unit id: {"region", "raw", "source"}} from each vehicle's Wialon record, re-read hourly.
+        Under a live feed only its thread reads Wialon (refresh=True), so a page never waits on it."""
+        if self.live and not refresh:
+            return self._regions
         if self._regions and time.time() - self._regions_at < REGIONS_TTL_SEC:
             return self._regions
         try:
@@ -648,7 +722,13 @@ class ReportService:
     def current_limits(self):
         """What a stored day was calculated with: the limits, and the calculation's version."""
         cfg = self.config()
-        return {**{k: cfg[k] for k in LIMIT_KEYS}, "engine": fatigue_engine.ENGINE_VERSION}
+        limits = {**{k: cfg[k] for k in LIMIT_KEYS}, "engine": fatigue_engine.ENGINE_VERSION}
+        for rule in self._seatbelt_rules():
+            # a new seat belt rule recalculates the stored days, like new fatigue limits do
+            limits[rule.__name__] = rule.VERSION
+        if self._checks_on():
+            limits[seatbelt_conditions.__name__] = seatbelt_conditions.VERSION
+        return limits
 
     def store_ready(self):
         """True once the Supabase archive tables exist; looked for again every minute until they do."""
@@ -938,6 +1018,8 @@ class ReportService:
 
     def window_ready(self, time_from, time_to):
         """True when [from, to) is whole days that are all archived, so a report needs no calculating."""
+        if self.live:
+            return True
         if time_from != day_start(time_from) or time_to != day_start(time_to) or time_to > time.time():
             return False
         if not self.store_ready():

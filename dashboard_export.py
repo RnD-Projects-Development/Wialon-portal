@@ -255,7 +255,7 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
         ("GENUINE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"GENUINE"))' % rng("H"), "0"),
         ("FALSE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"FALSE"))' % rng("H"), "0"),
         ("PENDING REVIEW", "=$A$6-$C$6-$E$6", "0"),
-        ("GENUINE %", '=IF($C$6+$E$6=0,"not reviewed",$C$6/($C$6+$E$6))', "0%"),
+        ("GENUINE %", '=IF($A$6=0,"no events",$C$6/$A$6)', "0%"),
         ("VEHICLES INVOLVED", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("B"), rng("B"), rng("B")), "0"),
         ("REGIONS", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("J"), rng("J"), rng("J")), "0"),
         ("MAX SPEED (km/h)", "=IFERROR(MAX(%s),0)" % rng("L"), "0"),

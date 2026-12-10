@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Historical Analytics{% endblock %}
+{% block page_title %}Historical Analytics{% endblock %}
+{% block page_sub %}Per-tractor telemetry trends, engine sessions, utilisation and alert history · <span id="generated">select a tractor</span>{% endblock %}
+{% block topbar_actions %}
+<div class="more" id="exportMenu"><button class="btn">⤓ Export ▾</button>
+  <div class="menu">
+    <button type="button" data-x="xlsx">Excel workbook<small>Summary, daily utilisation, telemetry, sessions, alerts</small></button>
+    <button type="button" data-x="csv">CSV<small>Raw telemetry samples for the selected range</small></button>
+    <button type="button" data-x="pdf">PDF<small>Print this report, A4 landscape</small></button>
+  </div></div>
+<button class="btn primary" id="load">⟳ Load</button>
+{% endblock %}
+
+{% block content %}
+<section class="filters">
+  <div class="hsel"><label>Tractor</label><select id="tractor"></select></div>
+  <div class="hsel" style="min-width:0"><label>Range</label><div class="seg" id="range"><button type="button" data-h="6">6 h</button><button type="button" data-h="24" class="active">24 h</button><button type="button" data-h="72">3 days</button><button type="button" data-h="168">7 days</button><button type="button" data-h="custom">Custom</button></div></div>
+  <div class="filter" id="customFrom" style="display:none;flex:0;min-width:200px"><label>From</label><input type="datetime-local" id="from"></div>
+  <div class="filter" id="customTo" style="display:none;flex:0;min-width:200px"><label>To</label><input type="datetime-local" id="to"></div>
+  <div class="status" id="status" style="margin-left:auto"></div>
+</section>
+
+<div id="dash" class="loading">
+<div class="tractor-banner" id="banner">
+  <img src="{{ url_for('static', filename='logos/agtl.png') }}" alt="" style="height:44px">
+  <div><div class="big" id="bId">—</div><div class="muted tiny" id="bMeta"></div></div>
+  <div class="kv"><div>Range<b id="bRange">—</b></div><div>Samples<b id="bN">—</b></div><div>Resolution<b id="bRes">—</b></div></div>
+</div>
+
+<div class="section"><h2>Utilisation summary</h2><span class="meta">Engine hours derived from ignition-on time; distance from odometer</span></div>
+<div class="strip six" style="margin-top:0">
+  <div class="kpi accent-brand"><div class="label">Engine Hours</div><div class="value"><span data-s="engine_hours" data-dec="1">0</span><small>h</small></div><div class="sub">Hour meter now <b data-s="hour_meter" data-dec="1">0</b> h</div></div>
+  <div class="kpi accent-good"><div class="label">Utilisation</div><div class="value"><span data-s="utilisation_pct" data-dec="0">0</span><small>%</small></div><div class="sub">Engine on vs range</div></div>
+  <div class="kpi accent-warning"><div class="label">Idle Time</div><div class="value"><span data-s="idle_pct" data-dec="0">0</span><small>%</small></div><div class="sub"><b data-s="idle_hours" data-dec="1">0</b> h engine on, not moving</div></div>
+  <div class="kpi"><div class="label">Distance</div><div class="value"><span data-s="distance_km" data-dec="1">0</span><small>km</small></div><div class="sub">Avg moving speed <b data-s="avg_speed" data-dec="1">0</b> km/h</div></div>
+  <div class="kpi"><div class="label">Avg / Max RPM</div><div class="value"><span data-s="avg_rpm" data-dec="0">0</span><small>/ <span data-s="max_rpm" data-dec="0">0</span></small></div><div class="sub">Alternator Hz × {{ thresholds.hz_to_rpm }}</div></div>
+  <div class="kpi accent-critical"><div class="label">Alerts in Range</div><div class="value" id="alertCount">0</div><div class="sub" id="alertSub">—</div></div>
+</div>
+<div class="strip six" style="margin-top:10px">
+  <div class="kpi accent-critical"><div class="label">Time in RED Temp Zone</div><div class="value"><span data-s="red_pct" data-dec="1">0</span><small>%</small></div><div class="sub">of engine-on time · peak needle <b id="peakZone">—</b></div></div>
+  <div class="kpi"><div class="label">Oil Pressure Lamp</div><div class="value" id="oilRed">0</div><div class="sub">samples RED while running</div></div>
+  <div class="kpi"><div class="label">Coolant Level Lamp</div><div class="value" id="coolRed">0</div><div class="sub">samples RED while running</div></div>
+  <div class="kpi accent-warning"><div class="label">Fuel Level</div><div class="value"><span id="fuelNow">0</span><small>%</small></div><div class="sub">min <b id="fuelMin">0</b>% · avg <b id="fuelAvg">0</b>%</div></div>
+  <div class="kpi"><div class="label">Battery</div><div class="value"><span data-s="min_batt" data-dec="1">0</span><small>V min</small></div><div class="sub">Avg <b data-s="avg_batt" data-dec="1">0</b> V</div></div>
+  <div class="kpi"><div class="label">Engine Sessions</div><div class="value" id="sessCount">0</div><div class="sub">Avg <b id="sessAvg">0</b> min · <b id="daysActive">0</b> active days</div></div>
+</div>
+
+<div class="section"><h2>Signal trends</h2><span class="thr-note">Zones &amp; limits <i></i>warning <i class="c"></i>critical</span></div>
+<div class="grid">
+  <div class="card span-12" style="min-height:0"><div class="card-head"><div><h3>Ignition &amp; warning lamps timeline</h3><div class="hint">Engine ON/OFF, oil-pressure and coolant-level inputs (RED = 0 V while running)</div></div></div><div class="chart" style="min-height:150px"><canvas id="cIgn"></canvas></div></div>
+  <div class="card span-6"><h3>Engine RPM</h3><div class="hint">Alternator Hz × {{ thresholds.hz_to_rpm }} · dotted = interval max</div><div class="chart tall"><canvas id="cRpm"></canvas></div></div>
+  <div class="card span-6"><h3>Temperature Gauge Needle</h3><div class="hint">Needle position across White / Green / Red zones · 105 °C mark at red start</div><div class="chart tall"><canvas id="cTemp"></canvas></div></div>
+  <div class="card span-6"><h3>Fuel Level (%)</h3><div class="hint">From fuel-gauge voltage · reserve below {{ (thresholds.fuel.reserve * 100)|int }}%</div><div class="chart tall"><canvas id="cFuel"></canvas></div></div>
+  <div class="card span-6"><h3>Battery Voltage (V)</h3><div class="hint">Charging ≈ 13.5–14.5 V · low below {{ thresholds.battery.low_warn }} V</div><div class="chart tall"><canvas id="cBatt"></canvas></div></div>
+  <div class="card span-6"><h3>Speed (km/h)</h3><div class="hint">GPS · overspeed thresholds {{ thresholds.speed.warn }} / {{ thresholds.speed.crit }} km/h</div><div class="chart tall"><canvas id="cSpeed"></canvas></div></div>
+  <div class="card span-6"><h3>Daily Utilisation</h3><div class="hint">Engine hours per day · line = peak temperature needle</div><div class="chart tall"><canvas id="cDaily"></canvas></div></div>
+</div>
+
+<div class="section"><h2>Engine sessions &amp; alerts</h2><span class="meta" id="sessMeta"></span></div>
+<div class="grid">
+  <div class="card span-7" style="grid-column:span 7;min-height:0"><div class="card-head"><div><h3>Engine sessions</h3><div class="hint">Each ignition ON → OFF cycle</div></div></div>
+    <div class="table-wrap" style="max-height:420px"><table class="sess"><thead><tr><th>Start</th><th>End</th><th class="num">Duration</th><th class="num">Avg RPM</th><th>Peak temp</th><th class="num">Max km/h</th><th class="num">Idle %</th><th class="num">km</th><th class="num">Fuel used</th></tr></thead><tbody id="sessions"></tbody></table></div></div>
+  <div class="card span-5" style="grid-column:span 5;min-height:0"><div class="card-head"><div><h3>Alerts in range</h3><div class="hint" id="alertsByType"></div></div></div>
+    <div class="table-wrap" style="max-height:420px"><table><thead><tr><th>Started</th><th>Severity</th><th>Message</th><th class="num">Duration</th></tr></thead><tbody id="alerts"></tbody></table></div></div>
+</div>
+</div>
+<div class="foot">{{ brand.customer_name }} — {{ brand.report_title }} · Powered by TPL Trakker Limited · {{ brand.dept }}</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TH = {{ thresholds|tojson }};
+const INITIAL = {{ (tractor.tractor_id if tractor else '')|tojson }};
+let hours = 24, lastData = null; const charts = {};
+const sel = document.getElementById('tractor');
+
+const zoneOf = p => p == null ? '—' : p >= TH.temp.red_pos ? 'RED' : p >= 0.3 ? 'GREEN' : 'WHITE';
+const thrPlugin = { id: 'thr', beforeDatasetsDraw(ch, _a, o) { if (!o.bands) return; const { ctx, chartArea: a, scales: { y } } = ch; ctx.save();
+  o.bands.forEach(([v1, v2, color, label]) => { const y1 = y.getPixelForValue(Math.min(v2, y.max)), y2 = y.getPixelForValue(Math.max(v1, y.min)); ctx.fillStyle = alpha(color, .13); ctx.fillRect(a.left, y1, a.right - a.left, y2 - y1); ctx.fillStyle = alpha(color, .9); ctx.font = '700 9px ' + Chart.defaults.font.family; ctx.textAlign = 'left'; ctx.fillText(label, a.left + 4, y1 + 10); }); ctx.restore(); },
+  afterDatasetsDraw(ch, _a, o) { if (!o.lines) return; const { ctx, chartArea: a, scales: { y } } = ch; ctx.save();
+  o.lines.forEach(([v, color, label]) => { if (v == null || v < y.min || v > y.max) return; const yy = y.getPixelForValue(v); ctx.strokeStyle = color; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a.left, yy); ctx.lineTo(a.right, yy); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = color; ctx.font = '600 10px ' + Chart.defaults.font.family; ctx.textAlign = 'right'; ctx.fillText(label, a.right - 4, yy - 3); }); ctx.restore(); } };
+
+function mk(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+function line(id, pts, color, opts = {}) {
+  const ds = [{ label: opts.label || '', data: pts, borderColor: color, backgroundColor: alpha(color, .14), borderWidth: 1.6, pointRadius: 0, fill: opts.fill ?? 'origin', tension: .25, stepped: opts.stepped || false }];
+  if (opts.max) ds.push({ label: 'max', data: opts.max, borderColor: alpha(color, .55), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: false, tension: .25 });
+  mk(id, { type: 'line', data: { datasets: ds }, plugins: [thrPlugin],
+    options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, parsing: false, normalized: true,
+      plugins: { legend: { display: false }, thr: { lines: opts.lines || [], bands: opts.bands || null }, tooltip: { callbacks: { label: c => ` ${c.dataset.label || opts.label || ''} ${c.parsed.y == null ? '–' : fmt(c.parsed.y, opts.dec ?? 1)} ${opts.unit || ''}` } } },
+      scales: { x: { type: 'time', time: { tooltipFormat: 'dd MMM HH:mm' }, grid: { color: GRID }, ticks: { maxTicksLimit: 9, maxRotation: 0 } }, y: { min: opts.min, max: opts.ymax, suggestedMax: opts.smax, grid: { color: GRID }, ticks: opts.ticks } } } });
+}
+
+function render(d) {
+  lastData = d; const s = d.stats, t = d.tractor;
+  document.getElementById('dash').classList.remove('loading');
+  document.getElementById('bId').textContent = t.tractor_id; document.getElementById('bMeta').textContent = `${t.model || ''} · ${t.site || ''} · Operator ${t.operator || '—'}`;
+  document.getElementById('bRange').textContent = `${fmtTs(d.from, 'dd MMM HH:mm')} → ${fmtTs(d.to, 'dd MMM HH:mm')}`;
+  document.getElementById('bN').textContent = fmt(s.n); document.getElementById('bRes').textContent = d.bucket ? (d.bucket >= 60 ? d.bucket / 60 + ' min avg' : d.bucket + ' s avg') : 'raw samples';
+  document.getElementById('generated').textContent = `${t.tractor_id} · ${fmtTs(d.from, 'dd MMM')} – ${fmtTs(d.to, 'dd MMM yyyy')}`;
+  document.querySelectorAll('[data-s]').forEach(el => countUp(el, s[el.dataset.s] ?? 0, '', +(el.dataset.dec || 0)));
+  document.getElementById('oilRed').textContent = fmt(s.oil_red_n); document.getElementById('coolRed').textContent = fmt(s.coolant_red_n);
+  const lastRow = d.data[d.data.length - 1] || {};
+  document.getElementById('fuelNow').textContent = lastRow.fuel_pct == null ? '—' : fmt(lastRow.fuel_pct * 100); document.getElementById('fuelMin').textContent = fmt((s.min_fuel || 0) * 100); document.getElementById('fuelAvg').textContent = fmt((s.avg_fuel || 0) * 100);
+  document.getElementById('peakZone').textContent = s.max_temp_pos == null ? '—' : zoneOf(s.max_temp_pos);
+  const crit = d.alerts.filter(a => a.severity === 'critical').length;
+  document.getElementById('alertCount').textContent = d.alerts.length; document.getElementById('alertSub').innerHTML = `<b style="color:var(--crit-text)">${crit}</b> critical · ${d.alerts.length - crit} warning`;
+  document.getElementById('sessCount').textContent = d.sessions.length; document.getElementById('sessAvg').textContent = d.sessions.length ? fmt(d.sessions.reduce((a, x) => a + x.duration_min, 0) / d.sessions.length) : 0;
+  document.getElementById('daysActive').textContent = d.daily.filter(x => x.engine_hours > 0).length;
+  document.getElementById('sessMeta').textContent = `${d.sessions.length} sessions · ${d.alerts.length} alerts`;
+
+  const P = k => d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r[k] }));
+  const th = TH;
+  // ignition + lamps timeline: three stepped bands
+  const lampPts = (k, base) => d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition ? (r[k] ? base + 0.8 : base + 0.8) : null, red: r.ignition && !r[k] }));
+  mk('cIgn', { type: 'line', data: { datasets: [
+      { label: 'Ignition', data: P('ignition').map(p => ({ x: p.x, y: p.y ? 0.8 : 0 })), borderColor: GOOD, backgroundColor: alpha(GOOD, .35), stepped: true, pointRadius: 0, borderWidth: 1, fill: 'origin' },
+      { label: 'Oil lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition && !r.oil_di ? 1.8 : null })), borderColor: CRIT, backgroundColor: alpha(CRIT, .6), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 1 } },
+      { label: 'Coolant lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition && !r.coolant_di ? 2.8 : null })), borderColor: CRIT, backgroundColor: alpha(SERIES[1], .7), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 2 } }] },
+    options: { maintainAspectRatio: false, animation: false, parsing: false, spanGaps: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + c.dataset.label + (c.datasetIndex === 0 ? (c.parsed.y ? ': ON' : ': OFF') : ': RED (0 V)') } } },
+      scales: { x: { type: 'time', grid: { display: false }, ticks: { maxTicksLimit: 12, maxRotation: 0 } }, y: { min: 0, max: 3, ticks: { stepSize: 1, callback: v => ({ 0: 'OFF', 1: 'ON', 2: 'OIL', 3: 'COOL' })[v] || '' }, grid: { color: GRID } } } } });
+  line('cRpm', P('rpm'), SERIES[0], { label: 'RPM', dec: 0, min: 0, smax: 3000, max: d.bucket ? P('rpm_max') : null, lines: [[th.rpm.warn, WARN, 'warn ' + th.rpm.warn], [th.rpm.crit, CRIT, 'crit ' + th.rpm.crit]] });
+  line('cTemp', P('temp_pos'), SERIES[2], { label: 'Needle', unit: '', dec: 2, min: 0, ymax: 1, max: d.bucket ? P('temp_pos_max') : null, bands: [[0, .3, '#e9e9e4', 'WHITE'], [.3, .8, GOOD, 'GREEN'], [.8, 1, CRIT, 'RED']], ticks: { callback: v => v === 0 ? 'C' : v === 1 ? 'H' : v === 0.8 ? '105°' : '' , stepSize: 0.2 } });
+  line('cFuel', d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.fuel_pct == null ? null : r.fuel_pct * 100 })), SERIES[4], { label: 'Fuel', unit: '%', dec: 0, min: 0, ymax: 100, lines: [[th.fuel.reserve * 100, CRIT, 'reserve']] });
+  line('cBatt', P('battery'), SERIES[1], { label: 'Battery', unit: 'V', min: 10.5, ymax: 15, lines: [[th.battery.low_warn, WARN, 'low ' + th.battery.low_warn + ' V'], [th.battery.low_crit, CRIT, 'crit ' + th.battery.low_crit + ' V']] });
+  line('cSpeed', P('speed'), SERIES[3], { label: 'Speed', unit: 'km/h', dec: 0, min: 0, smax: 35, max: d.bucket ? P('speed_max') : null, lines: [[th.speed.warn, WARN, 'warn ' + th.speed.warn], [th.speed.crit, CRIT, 'crit ' + th.speed.crit]] });
+  mk('cDaily', { data: { labels: d.daily.map(x => DT.fromISO(x.day).toFormat('dd MMM')), datasets: [
+      { type: 'bar', label: 'Engine hours', data: d.daily.map(x => x.engine_hours), backgroundColor: alpha(BRAND, .85), borderRadius: 6, maxBarThickness: 40, yAxisID: 'y' },
+      { type: 'line', label: 'Peak temp needle', data: d.daily.map(x => x.max_temp_pos), borderColor: SERIES[2], backgroundColor: SERIES[2], pointRadius: 3, borderWidth: 1.5, yAxisID: 'y2', tension: .3 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, title: { display: true, text: 'hours' }, grid: { color: GRID } }, y2: { position: 'right', min: 0, max: 1, grid: { drawOnChartArea: false }, ticks: { callback: v => v === 0 ? 'C' : v === 1 ? 'H' : v === 0.8 ? '105°' : '' } } } } });
+
+  document.getElementById('sessions').innerHTML = d.sessions.map(x => `<tr><td>${fmtTs(x.start, 'dd MMM HH:mm')}</td><td class="${x.end ? '' : 'open'}">${x.end ? fmtTs(x.end, 'dd MMM HH:mm') : '● running'}</td><td class="num">${x.duration_min >= 60 ? (x.duration_min / 60).toFixed(1) + ' h' : fmt(x.duration_min) + ' min'}</td><td class="num">${fmt(x.avg_rpm)}</td><td><span class="zb ${zoneOf(x.max_temp_pos).toLowerCase()}">${zoneOf(x.max_temp_pos)}</span></td><td class="num ${x.max_speed >= TH.speed.warn ? 'crit' : ''}">${fmt(x.max_speed, 1)}</td><td class="num">${x.idle_pct}%</td><td class="num">${fmt(x.distance_km, 1)}</td><td class="num">${fmt(x.fuel_used_pct, 1)}%</td></tr>`).join('') || '<tr><td colspan="9" class="empty">No engine sessions in range.</td></tr>';
+  document.getElementById('alerts').innerHTML = d.alerts.map(a => `<tr><td>${fmtTs(a.started_at, 'dd MMM HH:mm')}</td><td><span class="sev ${a.severity}">${a.severity}</span></td><td>${a.message}</td><td class="num">${a.duration_min == null ? '<span style="color:var(--crit-text)">open</span>' : fmt(a.duration_min) + ' min'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No alerts in range.</td></tr>';
+  document.getElementById('alertsByType').textContent = Object.entries(d.alerts_by_type).map(([k, n]) => `${d.alert_meta[k]?.label || k}: ${n}`).join(' · ') || 'None';
+}
+themeListeners.push(() => { if (lastData) render(lastData); });
+
+function params() {
+  const p = new URLSearchParams({ tractor_id: sel.value });
+  if (hours === 'custom') { const f = document.getElementById('from').value, t = document.getElementById('to').value; if (!f || !t) return null;
+    p.set('from', DT.fromISO(f).toUTC().toISO({ suppressMilliseconds: true, includeOffset: false })); p.set('to', DT.fromISO(t).toUTC().toISO({ suppressMilliseconds: true, includeOffset: false })); }
+  else p.set('hours', hours);
+  return p;
+}
+async function load() {
+  const p = params(); if (!p) { document.getElementById('status').textContent = 'Select from / to'; return; }
+  document.getElementById('status').textContent = 'Loading…';
+  const r = await fetch('/api/history?' + p); if (r.status === 401) { location.href = '/login'; return; }
+  const d = await r.json(); if (!r.ok) { document.getElementById('status').textContent = '⚠ ' + (d.error || 'request failed'); return; }
+  render(d); document.getElementById('status').textContent = `${fmt(d.stats.n)} samples`;
+  history.replaceState(null, '', window.SR + '/tractor/' + sel.value);
+}
+document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('#range button').forEach(x => x.classList.toggle('active', x === b)); hours = b.dataset.h === 'custom' ? 'custom' : +b.dataset.h;
+  const c = hours === 'custom'; document.getElementById('customFrom').style.display = document.getElementById('customTo').style.display = c ? '' : 'none';
+  if (c && !document.getElementById('to').value) { document.getElementById('to').value = DT.now().toFormat("yyyy-MM-dd'T'HH:mm"); document.getElementById('from').value = DT.now().minus({ days: 1 }).toFormat("yyyy-MM-dd'T'HH:mm"); }
+  if (!c) load(); }));
+sel.addEventListener('change', load);
+document.getElementById('load').addEventListener('click', load);
+exportMenu('exportMenu', x => { const p = params(); if (!p) return; if (x === 'xlsx') location.href = window.SR + '/export/history.xlsx?' + p; else if (x === 'csv') location.href = window.SR + '/export/history.csv?' + p; else printPage(); });
+fetch('/api/tractors').then(r => r.json()).then(list => { sel.innerHTML = list.map(t => `<option value="${t.tractor_id}">${t.tractor_id} — ${t.model || ''} · ${t.site || ''}</option>`).join(''); if (INITIAL) sel.value = INITIAL; load(); });
+</script>
+{% endblock %}

@@ -1,0 +1,910 @@
+{
+  "info": {
+    "name": "Wialon - vehicle messages & reports (portal calls)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Every call is POST {{base_url}}/wialon/ajax.html, form-urlencoded with svc, params (JSON text) and sid.\n1. Paste your token into the collection variable `token`, run Login: it saves `sid` and sets today's window.\n2. Run the Lookups: each saves the first id it finds into unit_id / group_id / resource_id (overwrite by hand).\nTimes are unix seconds. Message reads are stateful per session: load_interval -> get_messages -> unload.\nReport reads are stateful too: cleanup -> exec -> poll status until 4 -> apply -> select rows -> cleanup."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://hst-api.wialon.eu"
+    },
+    {
+      "key": "token",
+      "value": "PASTE_WIALON_TOKEN_HERE"
+    },
+    {
+      "key": "sid",
+      "value": ""
+    },
+    {
+      "key": "unit_id",
+      "value": ""
+    },
+    {
+      "key": "group_id",
+      "value": ""
+    },
+    {
+      "key": "resource_id",
+      "value": ""
+    },
+    {
+      "key": "template_id",
+      "value": ""
+    },
+    {
+      "key": "time_from",
+      "value": ""
+    },
+    {
+      "key": "time_to",
+      "value": ""
+    },
+    {
+      "key": "table_index",
+      "value": "0"
+    },
+    {
+      "key": "last_row",
+      "value": "0"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Session",
+      "item": [
+        {
+          "name": "Login (token/login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "token/login"
+                },
+                {
+                  "key": "params",
+                  "value": "{\"token\": \"{{token}}\"}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "Opens a session; the test script stores eid as {{sid}}. An idle session expires after ~5 min (error 1): just log in again."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.eid) {",
+                  "  pm.collectionVariables.set('sid', r.eid);",
+                  "  console.log('sid saved: ' + r.eid);",
+                  "} else {",
+                  "  console.log('login failed', r);",
+                  "}",
+                  "// default window = today in PKT (UTC+5) up to now, unless time_from/time_to are already set",
+                  "if (!pm.collectionVariables.get('time_from')) {",
+                  "  const now = Math.floor(Date.now() / 1000);",
+                  "  const pkt = now + 5 * 3600;",
+                  "  pm.collectionVariables.set('time_from', String(pkt - (pkt % 86400) - 5 * 3600));",
+                  "  pm.collectionVariables.set('time_to', String(now));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/logout"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Lookups",
+      "item": [
+        {
+          "name": "Units (vehicles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/search_items"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"spec\": {\n    \"itemsType\": \"avl_unit\",\n    \"propName\": \"sys_name\",\n    \"propValueMask\": \"*\",\n    \"sortType\": \"sys_name\"\n  },\n  \"force\": 1,\n  \"flags\": 1,\n  \"from\": 0,\n  \"to\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "flags 1 = id + name. 1025 (0x401) adds the last message/position."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const items = pm.response.json().items || [];",
+                  "console.log(items.map(i => i.id + '  ' + i.nm).join('\\n'));",
+                  "if (items.length && !pm.collectionVariables.get('unit_id')) pm.collectionVariables.set('unit_id', String(items[0].id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unit groups",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/search_items"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"spec\": {\n    \"itemsType\": \"avl_unit_group\",\n    \"propName\": \"sys_name\",\n    \"propValueMask\": \"*\",\n    \"sortType\": \"sys_name\"\n  },\n  \"force\": 1,\n  \"flags\": 1,\n  \"from\": 0,\n  \"to\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "The portal reports on the tenant's group (e.g. 'Unilever'); 'u' lists its unit ids."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const items = pm.response.json().items || [];",
+                  "console.log(items.map(i => i.id + '  ' + i.nm).join('\\n'));",
+                  "if (items.length && !pm.collectionVariables.get('group_id')) pm.collectionVariables.set('group_id', String(items[0].id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resources",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/search_items"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"spec\": {\n    \"itemsType\": \"avl_resource\",\n    \"propName\": \"sys_name\",\n    \"propValueMask\": \"*\",\n    \"sortType\": \"sys_name\"\n  },\n  \"force\": 1,\n  \"flags\": 1,\n  \"from\": 0,\n  \"to\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "Reports run under a resource; the portal picks the tenant's resource by name."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const items = pm.response.json().items || [];",
+                  "console.log(items.map(i => i.id + '  ' + i.nm).join('\\n'));",
+                  "if (items.length && !pm.collectionVariables.get('resource_id')) pm.collectionVariables.set('resource_id', String(items[0].id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resources + saved report templates",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/search_items"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"spec\": {\n    \"itemsType\": \"avl_resource\",\n    \"propName\": \"sys_name\",\n    \"propValueMask\": \"*\",\n    \"sortType\": \"sys_name\"\n  },\n  \"force\": 1,\n  \"flags\": 8193,\n  \"from\": 0,\n  \"to\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "flags 0x2001 adds 'rep': the saved report templates. Put one's id into template_id."
+          }
+        },
+        {
+          "name": "Unit trip detector",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "unit/get_trip_detector"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"itemId\": {{unit_id}}\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "The portal checks minStayTime <= its fatigue reset stop before trusting the Trips report."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Vehicle messages",
+      "item": [
+        {
+          "name": "a. Load data messages (telemetry)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "messages/load_interval"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"itemId\": {{unit_id}},\n  \"timeFrom\": {{time_from}},\n  \"timeTo\": {{time_to}},\n  \"flags\": 1,\n  \"flagsMask\": 65281,\n  \"loadCount\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "flags 0x0001 / mask 0xFF01 = data messages with position. loadCount 0 = load into the session only and return the count."
+          }
+        },
+        {
+          "name": "b. Get loaded messages (filtered fields)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "messages/get_messages"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"indexFrom\": 0,\n  \"indexTo\": 4294967295,\n  \"filter\": \"pos.s,pos.x,pos.y,p.io_239,p.io_16,p.io_1\"\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "Reads what (a) loaded. Filter = speed, lon, lat, ignition (io_239), odometer (io_16), seat belt (io_1): the Unilever params; other tenants use their own. Drop 'filter' to see full messages."
+          }
+        },
+        {
+          "name": "c. Unload",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "messages/unload"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "Frees the session buffer. Always call after (a)/(b)."
+          }
+        },
+        {
+          "name": "Event messages (notification violations)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "messages/load_interval"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"itemId\": {{unit_id}},\n  \"timeFrom\": {{time_from}},\n  \"timeTo\": {{time_to}},\n  \"flags\": 1537,\n  \"flagsMask\": 65281,\n  \"loadCount\": 4294967295\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "flags 0x0601 = event messages written by Wialon notifications, returned directly. Violation name in p.evt_name, text in et. Run Unload afterwards."
+          }
+        },
+        {
+          "name": "Batch: telemetry for one unit in one call",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "core/batch"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"params\": [\n    {\n      \"svc\": \"messages/load_interval\",\n      \"params\": {\n        \"itemId\": {{unit_id}},\n        \"timeFrom\": {{time_from}},\n        \"timeTo\": {{time_to}},\n        \"flags\": 1,\n        \"flagsMask\": 65281,\n        \"loadCount\": 0\n      }\n    },\n    {\n      \"svc\": \"messages/get_messages\",\n      \"params\": {\n        \"indexFrom\": 0,\n        \"indexTo\": 4294967295,\n        \"filter\": \"pos.s,pos.x,pos.y,p.io_239,p.io_16,p.io_1\"\n      }\n    },\n    {\n      \"svc\": \"messages/unload\",\n      \"params\": {}\n    }\n  ],\n  \"flags\": 0\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "How the portal actually sends it: these three calls per unit, many units per batch."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Reports",
+      "item": [
+        {
+          "name": "a. Cleanup previous result",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/cleanup_result"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "b1. Exec Trips report (inline template)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/exec_report"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"reportResourceId\": {{resource_id}},\n  \"reportTemplateId\": 0,\n  \"reportObjectId\": {{group_id}},\n  \"reportObjectSecId\": 0,\n  \"interval\": {\n    \"from\": {{time_from}},\n    \"to\": {{time_to}},\n    \"flags\": 0\n  },\n  \"reportTemplate\": {\n    \"id\": 0,\n    \"n\": \"portal fatigue shortlist\",\n    \"ct\": \"avl_unit_group\",\n    \"p\": \"{}\",\n    \"tbl\": [\n      {\n        \"n\": \"unit_group_trips\",\n        \"l\": \"Trips\",\n        \"c\": \"[\\\"time_begin\\\",\\\"time_end\\\",\\\"duration\\\"]\",\n        \"cl\": \"[\\\"Beginning\\\",\\\"End\\\",\\\"Duration\\\"]\",\n        \"cp\": \"[{\\\"calc_type\\\":5},{\\\"calc_type\\\":6},{\\\"calc_type\\\":1}]\",\n        \"s\": \"\",\n        \"sl\": \"\",\n        \"sp\": \"\",\n        \"filter_order\": [\n          \"duration\"\n        ],\n        \"p\": \"{\\\"duration\\\": {\\\"min\\\": 14400, \\\"flags\\\": 1}}\",\n        \"sch\": {\n          \"f1\": 0,\n          \"f2\": 0,\n          \"t1\": 0,\n          \"t2\": 0,\n          \"m\": 0,\n          \"y\": 0,\n          \"w\": 0,\n          \"fl\": 0\n        },\n        \"f\": 0\n      }\n    ]\n  },\n  \"remoteExec\": 1\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "The portal's fatigue shortlist: trips of at least duration.min seconds (14400 here) for every unit in the group. The template is passed inline, nothing is saved in Wialon. remoteExec 1 = runs async, poll status."
+          }
+        },
+        {
+          "name": "b2. Exec a saved template (e.g. Notification triggers)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/exec_report"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"reportResourceId\": {{resource_id}},\n  \"reportTemplateId\": {{template_id}},\n  \"reportObjectId\": {{group_id}},\n  \"reportObjectSecId\": 0,\n  \"interval\": {\n    \"from\": {{time_from}},\n    \"to\": {{time_to}},\n    \"flags\": 0\n  },\n  \"remoteExec\": 1\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "The alerts path: a template saved on the resource. Use reportObjectId = {{unit_id}} for one vehicle, if the template is a unit template."
+          }
+        },
+        {
+          "name": "c. Poll status (repeat until 4)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/get_report_status"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "status 4 = done. The portal polls every 2-3 s."
+          }
+        },
+        {
+          "name": "d. Apply result (table list)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/apply_report_result"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "Lists the tables and their row counts; the test script sets table_index/last_row from table 0."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const t = (pm.response.json().reportResult || {}).tables || [];",
+                  "t.forEach((x, i) => console.log(i + ': ' + x.name + ' (' + x.label + ') rows=' + x.rows));",
+                  "if (t.length) {",
+                  "  pm.collectionVariables.set('table_index', '0');",
+                  "  pm.collectionVariables.set('last_row', String(Math.max(0, t[0].rows - 1)));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "e. Select rows",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/select_result_rows"
+                },
+                {
+                  "key": "params",
+                  "value": "{\n  \"tableIndex\": {{table_index}},\n  \"config\": {\n    \"type\": \"range\",\n    \"data\": {\n      \"from\": 0,\n      \"to\": {{last_row}},\n      \"level\": 1\n    }\n  }\n}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": "level 1 expands grouped rows: each row's 'r' holds the sub-rows, 'c' the cells."
+          }
+        },
+        {
+          "name": "f. Cleanup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "svc",
+                  "value": "report/cleanup_result"
+                },
+                {
+                  "key": "params",
+                  "value": "{}"
+                },
+                {
+                  "key": "sid",
+                  "value": "{{sid}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/wialon/ajax.html",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "wialon",
+                "ajax.html"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    }
+  ]
+}

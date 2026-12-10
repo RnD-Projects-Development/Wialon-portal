@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block body_class %}sheet-page{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h4 class="fw-bold mb-0">Users</h4>
+  </div>
+</div>
+
+<div class="card table-card table-flow">
+  <div class="table-flow-wrap">
+  <table class="table table-sm table-hover mb-0 sheet-table">
+    <thead><tr><th>Account</th><th>Name</th><th>Role</th><th>Status</th><th>Last login</th><th>Created</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr data-u='{{ {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role}|tojson|forceescape }}' class="{% if not u.active %}text-muted{% endif %}">
+      <td class="fw-semibold">{{ u.username }}{% if u.id == current_user.id %} <span class="badge text-bg-light border">you</span>{% endif %}</td>
+      <td>{{ u.full_name }}</td>
+      <td><span class="badge {% if u.role == 'admin' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{{ u.role }}</span></td>
+      <td>{% if u.active %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-light border">disabled</span>{% endif %}</td>
+      <td class="small text-muted">{{ (u.last_login or '–')|replace('T',' ') }}</td>
+      <td class="small text-muted">{{ u.created_at[:10] }}</td>
+      <td class="text-end text-nowrap">
+        <button class="btn btn-sm btn-soft btn-icon btn-edit-user"><i class="bi bi-pencil"></i></button>
+        {% if u.id != current_user.id %}
+        <form method="post" action="{{ url_for('user_action', uid=u.id, action='toggle') }}" class="d-inline"><button class="btn btn-sm btn-soft btn-icon" title="{{ 'Switch off FFC access' if u.active else 'Switch FFC access back on' }}"><i class="bi {{ 'bi-pause' if u.active else 'bi-play' }}"></i></button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+
+<div class="card table-card table-flow mt-4 mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Daily e-mail</span>
+    {% if mail.problem %}<span class="badge text-bg-danger">not configured</span>
+    {% elif mail.last_error %}<span class="badge text-bg-warning">last attempt failed</span>
+    {% else %}<span class="badge text-bg-success">configured</span>{% endif %}
+  </div>
+  {% if mail.problem or mail.last_error %}
+  <div class="card-body small">
+    {% if mail.problem %}<div class="text-danger fw-semibold mb-1"><i class="bi bi-exclamation-triangle"></i> {{ mail.problem }}</div>{% endif %}
+    {% if mail.last_error %}<div class="text-danger"><i class="bi bi-x-circle"></i> {{ mail.last_error }}</div>{% endif %}
+  </div>
+  {% endif %}
+    {% if mail.log %}
+    <div class="table-flow-wrap">
+    <table class="table table-sm table-hover mb-0 sheet-table">
+      <thead><tr><th>Day</th><th>Group</th><th>Recipient</th><th>Status</th><th>Detail</th><th>At</th></tr></thead>
+      <tbody>
+      {% for r in mail.log %}
+      <tr>
+        <td>{{ r.date_from|fmt_date }}{% if r.date_to != r.date_from %} – {{ r.date_to|fmt_date }}{% endif %}</td>
+        <td>{{ r.label }}</td>
+        <td class="text-truncate" style="max-width:240px">{{ r.recipients }}</td>
+        <td><span class="badge {% if r.status == 'sent' %}text-bg-success{% elif r.status == 'failed' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{{ r.status }}</span></td>
+        <td class="text-muted text-truncate" style="max-width:320px" title="{{ r.detail }}">{{ r.detail }}</td>
+        <td class="text-muted text-nowrap">{{ r.sent_at|replace('T', ' ') }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}<div class="card-body pt-0 small text-muted">No e-mails sent yet.</div>{% endif %}
+</div>
+
+<div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('user_save') }}">
+    <input type="hidden" name="id" id="u_id">
+    <div class="modal-header"><h6 class="modal-title" id="userTitle">User</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body row g-3">
+      <div class="col-md-6"><label class="form-label small">Role</label><select class="form-select" name="role" id="u_role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand">Save</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const modal = new bootstrap.Modal(document.getElementById("userModal"));
+  function open(u) {
+    document.getElementById("userTitle").textContent = `Role – ${u.username}`;
+    document.getElementById("u_id").value = u.id;
+    document.getElementById("u_role").value = u.role;
+    modal.show();
+  }
+  document.querySelectorAll(".btn-edit-user").forEach(b => b.addEventListener("click", e => open(JSON.parse(e.currentTarget.closest("tr").dataset.u))));
+})();
+</script>
+{% endblock %}

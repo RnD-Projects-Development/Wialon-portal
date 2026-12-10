@@ -134,7 +134,7 @@ class GenuineApiTests(unittest.TestCase):
         for args, status in [({"from": "2026-10-23", "to": "2026-10-22"}, 400),
                              ({"to": "2026-10-24"}, 400),                      # today is not finished
                              ({"from": "23-10-2026"}, 400),
-                             ({"from": "2026-09-01", "to": "2026-10-23"}, 400)]:   # longer than the archive
+                             ({"from": "2026-07-01", "to": "2026-10-23"}, 400)]:   # longer than the archive
             with self.assertRaises(genuine_api.ApiError) as e:
                 self.payload(**args)
             self.assertEqual(e.exception.status, status, args)

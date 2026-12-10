@@ -3,7 +3,7 @@ FleetView daily summary (/tcs/summary)
 =======================================
 One row per vehicle per PKT day - the shape of the TCS Daily Dashboard Excel: start/end odometer, km
 travelled, max speed, travelling time, excess idle and a reporting status. The vehicle's vendor / type /
-city are added when the page reads a day, from FleetView's own vehicle details.
+city are added when the page reads a day, from tcs_vehicle_master.json (else FleetView's details).
 
 Built from get_history_messages (every raw packet the vehicle sent that day), one call per vehicle. A
 day is built once it is over - the nightly job builds yesterday - and stored (fleetview_store), so the
@@ -19,7 +19,7 @@ How each figure is derived from the packets (oldest first):
                    gap ending in a short hop is not hours of driving. An estimate, not a trip log.
   Excess idle      stretches where ignition is On and the vehicle did not move, counting only the part
                    of each stretch beyond IDLE_THRESHOLD_MIN. 0 when the unit reports no ignition.
-  Status           'Reporting' when the vehicle sent at least one packet that day, else 'Unit Missed'.
+  Status           'Reporting' when the vehicle sent at least one packet that day, else 'Not Reporting'.
 """
 
 import time
@@ -38,8 +38,14 @@ SPARSE_AVG_KPH = 20           # assumed average speed for timing a sparse gap fr
 IDLE_THRESHOLD_MIN = 10       # idling beyond this in one stretch is "excess"
 WORKERS = 6                   # parallel history calls while building a day
 
+# Other features that read the same packets register here instead of calling FleetView again (the TCS
+# trip report, tcs_trips/feed.py). PACKET_HOOKS: fn(device, day, msgs, sensors) after each vehicle's
+# fetch; DAY_HOOKS: fn(day, rows) once the day is built. A hook's failure never affects the summary.
+PACKET_HOOKS = []
+DAY_HOOKS = []
+
 STATUS_REPORTING = "Reporting"
-STATUS_MISSED = "Unit Missed"
+STATUS_MISSED = "Not Reporting"
 
 
 def _packet_km(msg):
@@ -114,6 +120,11 @@ def summarize(msgs, sensors):
 def _one(device, day):
     try:
         msgs, sensors = fleetview_client.get_history_messages(device["id"], day, "00:00", day, "23:59")
+        for hook in PACKET_HOOKS:
+            try:
+                hook(device, day, msgs, sensors)
+            except Exception as e:  # noqa: BLE001
+                print(f"[FleetView] packet hook failed for {device.get('name')}: {e}")
         row = summarize(msgs, sensors)
         row["error"] = None
     except Exception as e:
@@ -132,7 +143,14 @@ def build_day(day, devices=None):
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         rows = list(ex.map(lambda d: _one(d, day), devices))
+    # one more go, one at a time, for calls that failed (usually a timeout under load)
+    rows = [_one(d, day) if r["error"] else r for d, r in zip(devices, rows)]
     rows.sort(key=lambda r: str(r["name"]).lower())
     failed = sum(1 for r in rows if r["error"])
     print(f"[FleetView] summary {day}: {len(rows)} vehicles in {time.time() - t0:.0f}s ({failed} failed)")
+    for hook in DAY_HOOKS:
+        try:
+            hook(day, rows)
+        except Exception as e:  # noqa: BLE001
+            print(f"[FleetView] day hook failed for {day}: {e}")
     return rows

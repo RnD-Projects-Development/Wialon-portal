@@ -32,7 +32,9 @@ ARCHIVE_DAYS = 30            # snapshots kept; matches the Wialon archive window
 ARCHIVE_DELAY_SEC = 180      # the nightly fetch starts this long after 00:00 PKT
 TICK_SEC = 60               # scheduler tick; clock is polled, not slept-until, so a slept machine still runs it
 RETRY_FAILED_SEC = 15 * 60  # after a failed fetch, try again this soon
-SUMMARY_BACKFILL_DAYS = 7   # finished days the start-up catch-up fills in for /tcs/summary
+SUMMARY_BACKFILL_DAYS = ARCHIVE_DAYS  # finished days the start-up catch-up fills in for /tcs/summary
+MIN_FLEET_SHARE = 0.5      # a snapshot with fewer devices than this share of the last one is a bad fetch
+MAX_FAILED_SHARE = 0.05    # a summary day with more failed history calls than this share is not stored
 
 _lock = threading.Lock()
 _started = False
@@ -86,6 +88,13 @@ def fetch_now():
     try:
         devices = fleetview_client.get_devices()
         rows = fleetview_client.flatten(devices)
+        if not rows:
+            # the fleet is never empty; treat it as a failed fetch so the old snapshot stays and it retries
+            raise RuntimeError("FleetView returned 0 devices")
+        prev = status()["device_count"] or (fleetview_store.latest() or {}).get("device_count") or 0
+        if len(rows) < prev * MIN_FLEET_SHARE:
+            # a half-answered get_devices (some groups missing) must not replace a whole fleet either
+            raise RuntimeError(f"FleetView returned only {len(rows)} devices (last snapshot had {prev})")
         now_ts = int(time.time())
         day = _day_name(now_ts)
         fetched_at = datetime.now(PKT).isoformat(timespec="seconds")
@@ -121,6 +130,11 @@ def build_summary(day):
     _set_warm(summary_building=day)
     try:
         rows = fleetview_summary.build_day(day)
+        failed = sum(1 for r in rows if r.get("error"))
+        if failed > max(5, len(rows) * MAX_FAILED_SHARE):
+            # FleetView was down or throttling: storing this would mark those vehicles 'Not Reporting'
+            # for good, so leave the day unbuilt and let the retry / next catch-up build it again
+            raise RuntimeError(f"{failed} of {len(rows)} history calls failed; day not stored")
         meta = fleetview_store.save_summary(day, rows)
         _set_warm(summary_error=None)
         return meta
@@ -136,10 +150,13 @@ def summary_backfill():
     """Build every missing finished day among the last SUMMARY_BACKFILL_DAYS, newest first."""
     have = set(fleetview_store.summary_days())
     now_ts = int(time.time())
+    failed = []
     for n in range(1, SUMMARY_BACKFILL_DAYS + 1):
         day = _day_name(now_ts - n * DAY_SEC)
-        if day not in have:
-            build_summary(day)
+        if day not in have and "error" in build_summary(day):
+            failed.append(day)
+    if failed:   # a later day's success must not hide an earlier failure from the retry
+        _set_warm(summary_error=f"not built: {', '.join(failed)}")
 
 
 def _seed_from_store():
@@ -183,6 +200,7 @@ def start_scheduler():
         due = next_run()
         _set_warm(next_run=_day_name(due))
         last_error_at = 0
+        last_summary_retry_at = time.time()
         while True:
             try:
                 now = time.time()
@@ -194,6 +212,10 @@ def start_scheduler():
                 elif status()["error"] and now - last_error_at >= RETRY_FAILED_SEC:
                     last_error_at = now
                     fetch_now()
+                elif status()["summary_error"] and now - last_summary_retry_at >= RETRY_FAILED_SEC:
+                    last_summary_retry_at = now
+                    _set_warm(summary_error=None)
+                    summary_backfill()   # builds only the days still missing
             except Exception as e:
                 print(f"[FleetView] scheduler: {e}")
             time.sleep(TICK_SEC)

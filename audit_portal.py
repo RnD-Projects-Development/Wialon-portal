@@ -41,13 +41,15 @@ if sys.stdout.encoding != "utf-8":
 
 PORTAL = "http://localhost:5000"
 PKT = timezone(timedelta(hours=5))
+# Delay Driver Seat Belt and Driver Seat Belt Disconnected are read from Wialon too: the portal only
+# checks them against the telemetry (seatbelt_conditions.py) to mark them genuine or false.
 EVT_TYPES = {                       # Wialon notification name -> portal type
+    "Delay Driver Seat Belt": "DELAY_DRIVER_SEAT_BELT",
+    "Driver Seat Belt Disconnected": "SEAT_BELT_DISCONNECTED",
     "Night Time Driving": "NIGHT_DRIVING",
     "Overspeed-Highway": "OVERSPEED_HIGHWAY",
     "Overspeed-Motorway": "OVERSPEED_MOTORWAY",
     "Seat Belt ('Ignition Off - Seatbelt On')": "SEAT_BELT_IGNITION_OFF",
-    "Driver Seat Belt Disconnected": "SEAT_BELT_DISCONNECTED",
-    "Delay Driver Seat Belt": "DELAY_DRIVER_SEAT_BELT",
     "Overspeed": "OVERSPEED",
 }
 LEAD_IN = 12 * 3600
