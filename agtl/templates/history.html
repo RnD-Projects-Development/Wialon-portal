@@ -95,7 +95,7 @@ function line(id, pts, color, opts = {}) {
 function render(d) {
   lastData = d; const s = d.stats, t = d.tractor;
   document.getElementById('dash').classList.remove('loading');
-  document.getElementById('bId').textContent = t.tractor_id; document.getElementById('bMeta').textContent = `${t.model || ''} · ${t.site || ''} · Operator ${t.operator || '—'}`;
+  document.getElementById('bId').textContent = t.tractor_id; document.getElementById('bMeta').textContent = metaOf(t.model, t.site, t.operator && 'Operator ' + t.operator);
   document.getElementById('bRange').textContent = `${fmtTs(d.from, 'dd MMM HH:mm')} → ${fmtTs(d.to, 'dd MMM HH:mm')}`;
   document.getElementById('bN').textContent = fmt(s.n); document.getElementById('bRes').textContent = d.bucket ? (d.bucket >= 60 ? d.bucket / 60 + ' min avg' : d.bucket + ' s avg') : 'raw samples';
   document.getElementById('generated').textContent = `${t.tractor_id} · ${fmtTs(d.from, 'dd MMM')} – ${fmtTs(d.to, 'dd MMM yyyy')}`;
@@ -158,6 +158,6 @@ document.querySelectorAll('#range button').forEach(b => b.addEventListener('clic
 sel.addEventListener('change', load);
 document.getElementById('load').addEventListener('click', load);
 exportMenu('exportMenu', x => { const p = params(); if (!p) return; if (x === 'xlsx') location.href = window.SR + '/export/history.xlsx?' + p; else if (x === 'csv') location.href = window.SR + '/export/history.csv?' + p; else printPage(); });
-fetch('/api/tractors').then(r => r.json()).then(list => { sel.innerHTML = list.map(t => `<option value="${t.tractor_id}">${t.tractor_id} — ${t.model || ''} · ${t.site || ''}</option>`).join(''); if (INITIAL) sel.value = INITIAL; load(); });
+fetch('/api/tractors').then(r => r.json()).then(list => { sel.innerHTML = list.map(t => `<option value="${t.tractor_id}">${t.tractor_id}${metaOf(t.model, t.site) ? ' — ' + metaOf(t.model, t.site) : ''}</option>`).join(''); if (INITIAL) sel.value = INITIAL; load(); });
 </script>
 {% endblock %}

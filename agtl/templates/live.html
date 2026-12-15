@@ -38,7 +38,8 @@
     <div class="ring"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="bar" id="ringBar" cx="50" cy="50" r="42" stroke-dasharray="0 264"/></svg><div class="pct" id="ringPct">0%</div></div>
     <div class="body"><div class="label">Fleet Health</div><div class="value"><b data-k="healthy">0</b> <small style="font-size:13px;font-weight:600;color:var(--muted)">healthy</small></div><div class="split"><span class="warn"><b data-k="warning">0</b> warning</span><span class="crit"><b data-k="critical">0</b> critical</span></div><div class="stack" id="healthStack"></div></div>
   </div>
-  <div class="kpi">
+  <div class="kpi accent-run">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 4a9 9 0 00-9 9c0 2 .7 3.9 1.8 5.4l1.6-1.2A7 7 0 015 13a7 7 0 0114 0c0 1.6-.5 3-1.4 4.2l1.6 1.2A9 9 0 0012 4zm4.2 4.4l-5 4.1a1.5 1.5 0 102.1 2.1l3.9-5.2-1-1z"/></svg></div>
     <div class="body"><div class="label">Engine Running</div><div class="value" data-k="running">0</div><div class="split"><span><b data-k="moving">0</b> working</span><span><b data-k="idle">0</b> idling</span><span><b data-k="stopped">0</b> off</span></div><div class="bars" id="rpmBars" title="RPM band distribution"></div></div>
   </div>
   <div class="kpi accent-critical">
@@ -76,7 +77,7 @@
 <div class="grid" id="tableWrap">
   <div class="card span-12" style="min-height:0;padding:0">
     <div class="table-wrap nox" style="max-height:560px"><table class="ttable gadgets" id="ftable">
-      <colgroup><col style="width:19%"><col style="width:10%"><col style="width:5%"><col style="width:7%"><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:8.5%"><col style="width:7%"><col style="width:9%"><col style="width:4.5%"></colgroup>
+      <colgroup><col style="width:14%"><col style="width:10%"><col style="width:5%"><col style="width:7.5%"><col style="width:11%"><col style="width:11%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:9%"><col style="width:8.5%"></colgroup>
       <thead><tr>
       <th data-sort="tractor_id">Tractor</th><th data-sort="status">Status</th><th class="c" data-sort="ignition">Ign.</th>
       <th class="c" data-sort="rpm">RPM</th><th class="c" data-sort="temp_pos">Temperature</th><th class="c" data-sort="fuel_pct">Fuel</th><th class="c" title="Oil pressure · Coolant level inputs">Lamps</th>
@@ -122,7 +123,7 @@ const zoneName = t => !t.ignition ? '—' : (t.temp_zone || '').toUpperCase();
 
 /* ---------- instrument cluster (shared by selected panel + all-cluster cards) ---------- */
 function clusterHtml(t, compact) {
-  return `<div class="tc-head"><div><div class="id">${t.tractor_id}</div><div class="meta">${t.model || ''} · ${t.site || ''} · ${t.operator || ''}</div></div><span class="pill"></span></div>
+  return `<div class="tc-head"><div><div class="id">${t.tractor_id}</div><div class="meta">${metaOf(t.model, t.site, t.operator)}</div></div><span class="pill"></span></div>
   <div class="cluster">
     <div class="inst big" data-i="rpm">${W.dialSvg(DIAL.rpm)}<div class="lbl">Engine RPM <span class="hz"></span></div></div>
     <div class="inst big" data-i="speed">${W.dialSvg(DIAL.speed)}<div class="lbl">Speed (GPS)</div></div>
@@ -194,7 +195,7 @@ function renderTable(rows) {
   const sorted = [...rows].sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null ? -1 : y == null ? 1 : x > y ? 1 : x < y ? -1 : 0) * sortDir; });
   tb.innerHTML = sorted.map(t => { const st = stOf(t), off = t.status === 'offline', ign = !!t.ignition && !off;
     const rl = off ? 'off' : rpmLvl(t), sl = off ? 'off' : spdLvl(t), tl = off ? 'off' : tempLvl(t), fl = off ? 'off' : fuelLvl(t), bl = off ? 'off' : battLvl(t);
-    return `<tr data-id="${t.tractor_id}" class="${t.tractor_id === selected ? 'sel' : ''}"><td class="tid">${t.tractor_id}<span class="sub">${t.model || ''} · ${t.site || ''}</span></td>
+    return `<tr data-id="${t.tractor_id}" class="${t.tractor_id === selected ? 'sel' : ''}"><td class="tid">${t.tractor_id}${metaOf(t.model, t.site) ? `<span class="sub">${metaOf(t.model, t.site)}</span>` : ''}</td>
       <td><span class="pill ${st}"><i></i>${STATUS_LABEL[st]}</span></td>
       <td class="c"><span class="ign ${ign ? 'on' : ''}" style="font-size:12px"><span class="led" style="width:9px;height:9px"></span>${ign ? 'ON' : 'OFF'}</span></td>
       <td class="c" title="${ign ? fmt(t.rpm) + ' rpm · ' + fmt(t.alt_hz) + ' Hz' : 'Engine off'}"><span class="gcell">${W.miniDial(ign ? t.rpm : null, MINI_RPM, rl, ign ? fmt(t.rpm) : '—')}</span></td>
