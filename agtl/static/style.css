@@ -57,6 +57,21 @@
   --shadow:0 1px 3px rgba(0,0,0,.08); --shadow-hover:0 2px 8px rgba(0,0,0,.14);
   --radius:4px; --radius-s:3px;
 }
+[data-theme="skillex"]{
+  color-scheme:light;
+  --bg:#f2e6d9; --bg-2:#ecdfd0; --surface:#ffffff; --card:#ffffff; --card-2:#faf4ee; --border:#efe4d8; --border-2:#e3d5c5;
+  --text:#22212a; --text-2:#3e3c47; --muted:#5f5c68;
+  --brand:#a72c32; --brand-2:#8d2228; --brand-glow:rgba(167,44,50,.22);
+  --s1:#8fb573; --s2:#c9cae0; --s3:#f0a56a; --s4:#8f9cf0; --s5:#5f8f4a; --s6:#ef8a76;
+  --good:#6f9a55; --warn:#e3974c; --serious:#e07a45; --crit:#de5b4b;
+  --warn-text:#94561a; --serious-text:#a24a1c; --crit-text:#b03a2b;
+  --grid:#f0ebe4; --axis:#e3d9cd;
+  --side-bg:#ffffff; --side-text:#3e3c47; --side-active:#22212a; --top-bg:rgba(242,230,217,.88);
+  --shadow:0 1px 2px rgba(110,80,50,.04),0 14px 34px -16px rgba(110,80,50,.22);
+  --shadow-hover:0 2px 6px rgba(110,80,50,.06),0 22px 44px -18px rgba(110,80,50,.3);
+  --radius:22px; --radius-s:12px;
+  --font:"Manrope","Nunito","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+}
 [data-theme="mytrakker"] .topbar{color:#fff;border-bottom:0}
 [data-theme="mytrakker"] .topbar .tb-sub,[data-theme="mytrakker"] .topbar .chip{color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.4)}
 [data-theme="mytrakker"] .topbar .live{color:#fff;border-color:rgba(255,255,255,.4)}

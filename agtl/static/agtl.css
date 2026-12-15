@@ -270,3 +270,67 @@
 .md{width:100%;max-width:56px;min-width:44px}
 .mlcd{font-size:11px;padding:2px 6px;letter-spacing:.6px}
 @media (max-width:1500px){.ttable.gadgets .pill{font-size:9.5px} .ttable.gadgets td.tid .sub{font-size:10px} .ttable.gadgets td,.ttable.gadgets th{padding:5px 4px}}
+
+/* ===================== Card design (soft, rounded, tile-in-card) — colours stay with the theme ===================== */
+.card,.kpi,.tcard{border-color:transparent;border-radius:24px;
+  box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.22)}
+.card{padding:20px 22px}
+.kpi{padding:18px 20px}
+.kpi:hover,.card:hover{box-shadow:0 2px 6px rgba(0,0,0,.05),0 20px 40px -20px rgba(0,0,0,.3)}
+.kpi:hover{transform:translateY(-2px)}
+.card h3{font-size:16px;letter-spacing:-.01em}
+/* tractor cluster: light outer card, every instrument on its own white tile */
+.tcard{background:var(--card-2)}
+.tcard::before{left:24px;right:24px;height:3px;border-radius:0 0 3px 3px}
+.tc-head{border-bottom:0;padding:16px 18px 6px}
+.cluster{gap:10px;padding:10px 14px 6px}
+.inst{background:var(--card);border-radius:18px;padding:12px 8px 10px;
+  box-shadow:0 1px 2px rgba(0,0,0,.04),0 6px 16px -10px rgba(0,0,0,.18);transition:transform .15s,box-shadow .15s}
+.inst:hover{transform:translateY(-1px);box-shadow:0 2px 4px rgba(0,0,0,.05),0 10px 22px -12px rgba(0,0,0,.25)}
+.inst .lbl{margin-top:6px}
+.tc-alerts{padding:4px 16px 0}
+.tc-alerts span{border-radius:999px}
+.tc-foot{background:transparent;border-top:0;padding:10px 18px 14px}
+.pill{border-radius:999px}
+
+/* ===================== Skillex theme (optional, theme button): beige canvas, sage + peach accents ===================== */
+[data-theme="skillex"] .topbar{border-bottom:0}
+[data-theme="skillex"] .card h3{font-weight:700}
+[data-theme="skillex"] .kpi .ring .track{stroke:#f1ebe3}
+[data-theme="skillex"] .kpi .ring .bar{stroke:var(--s1)}
+[data-theme="skillex"] .btn{border-radius:999px;background:#fff}
+[data-theme="skillex"] .btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
+[data-theme="skillex"] .chip{border-radius:999px;background:#fff}
+[data-theme="skillex"] .pill.ok{background:#eef5e8;border-color:#d6e6c9;color:#4d7a35}
+[data-theme="skillex"] .pill.stopped{background:#eef0fa;border-color:#d9dcf1;color:#4a4f86}
+[data-theme="skillex"] .pill.warning{background:#fdf0e3;border-color:#f5d6b5;color:var(--warn-text)}
+[data-theme="skillex"] .pill.critical{background:#fdeae6;border-color:#f5c8bf;color:var(--crit-text)}
+[data-theme="skillex"] .pill.offline{background:#f4f0eb;border-color:#e6ddd2;color:var(--muted)}
+[data-theme="skillex"] th{color:var(--muted);text-transform:none;font-size:12px;letter-spacing:.1px}
+[data-theme="skillex"] td{border-bottom-color:#f3ede6}
+[data-theme="skillex"] tr:hover td{background:#fbf8f4}
+[data-theme="skillex"] .ttable tr.sel td{background:#fbefee}
+[data-theme="skillex"] .dial-face{fill:#fcfaf7}
+[data-theme="skillex"] .needle polygon{fill:var(--brand)}
+[data-theme="skillex"] .hub2{fill:var(--brand)}
+[data-theme="skillex"] .zone-band.white{stroke:#ece6dd}
+[data-theme="skillex"] .mini i{background:var(--s2)}
+[data-theme="skillex"] .mk.stopped{background:var(--s4)}
+[data-theme="skillex"] input,[data-theme="skillex"] select{border-radius:12px}
+[data-theme="skillex"] .tplnav{background:#fff;color:#22212a;box-shadow:0 10px 30px -14px rgba(110,80,50,.25)}
+[data-theme="skillex"] .tplnav:hover{box-shadow:0 24px 64px rgba(110,80,50,.25)}
+[data-theme="skillex"] .tn-brandtext,[data-theme="skillex"] .tn-uname{color:#22212a}
+[data-theme="skillex"] .tn-brandtext small,[data-theme="skillex"] .tn-urole,[data-theme="skillex"] .tn-group{color:#6a6774}
+[data-theme="skillex"] .tn-item{color:#3e3c47}
+[data-theme="skillex"] .tn-item.active{color:var(--brand)}
+[data-theme="skillex"] .tn-item:not(.active):hover .tn-pillbox,[data-theme="skillex"] .tn-item:not(.active):hover .tn-rowbg{background:#f4efe8}
+[data-theme="skillex"] .tn-item.active .tn-pillbox,[data-theme="skillex"] .tn-item.active .tn-rowbg{background:rgba(167,44,50,.1)}
+[data-theme="skillex"] .tn-badge{background:var(--brand);color:#fff}
+[data-theme="skillex"] .tn-badge.soft{background:#f2ece4;color:#5f5c68}
+[data-theme="skillex"] .tn-avatar{background:var(--brand);color:#fff}
+[data-theme="skillex"] .tn-fbtn{color:#22212a}
+[data-theme="skillex"] .tn-fbtn:hover{background:#f4efe8}
+/* the Trakker touch: brand-red rail edge, title accent and selected-row marker */
+[data-theme="skillex"] .tplnav{border-right:3px solid var(--brand)}
+[data-theme="skillex"] .ttable tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
+[data-theme="skillex"] .section h2{color:var(--brand)}

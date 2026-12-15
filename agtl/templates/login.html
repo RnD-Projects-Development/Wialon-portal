@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="trakker">
+<html lang="en" data-theme="skillex">
 <head>
 <meta charset="utf-8">
-<script>try{var t=localStorage.getItem("agtl-theme");if(["dark","light","trakker","mytrakker"].includes(t))document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+<script>try{if(!localStorage.getItem("agtl-skillex")){localStorage.setItem("agtl-skillex","1");localStorage.setItem("agtl-theme","skillex");}var t=localStorage.getItem("agtl-theme");if(["skillex","dark","light","trakker","mytrakker"].includes(t))document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ brand.customer_name }} – {{ brand.report_title }} | Login</title>
 <link rel="icon" href="{{ url_for('static', filename='logos/agtl.png') }}">
