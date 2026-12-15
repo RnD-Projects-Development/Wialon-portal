@@ -20,7 +20,8 @@ DATA_SOURCE = _env("DATA_SOURCE", "mock")
 SIM_INTERVAL_SEC = int(_env("SIM_INTERVAL_SEC", "5"))
 SIM_HISTORY_DAYS = int(_env("SIM_HISTORY_DAYS", "7"))
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
-OFFLINE_AFTER_SEC = int(_env("OFFLINE_AFTER_SEC", "180"))
+OFFLINE_AFTER_SEC = int(_env("OFFLINE_AFTER_SEC", "180"))          # last message had ignition ON (reports every ~30 s)
+OFFLINE_PARKED_SEC = int(_env("OFFLINE_PARKED_SEC", "2700"))       # ignition OFF: device reports only every ~30 min
 REFRESH_SECONDS = int(_env("REFRESH_SECONDS", "10"))
 
 # single operator login (replace with AD / SSO in production)

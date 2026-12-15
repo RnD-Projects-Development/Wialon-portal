@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS telemetry (
     temp_v REAL, temp_pos REAL, temp_zone TEXT,
     fuel_v REAL, fuel_pct REAL, fuel_zone TEXT,
     oil_di INTEGER, coolant_di INTEGER,
-    battery REAL, speed REAL, lat REAL, lng REAL, odo REAL, hours REAL);
+    battery REAL, speed REAL, lat REAL, lng REAL, odo REAL, hours REAL, temp_c REAL, fuel_l REAL);
 CREATE INDEX IF NOT EXISTS ix_tel ON telemetry(tractor_id, ts);
 CREATE INDEX IF NOT EXISTS ix_tel_ts ON telemetry(ts);
 CREATE TABLE IF NOT EXISTS alerts (
@@ -83,6 +83,10 @@ CREATE INDEX IF NOT EXISTS ix_alert_open ON alerts(ended_at);
 def init_db():
     c = connect()
     c.executescript(SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(telemetry)")}
+    for col in ("temp_c", "fuel_l"):          # calibrated Wialon values (°C, litres) on older databases
+        if col not in have:
+            c.execute(f"ALTER TABLE telemetry ADD COLUMN {col} REAL")
     # Demo fleet only in simulator mode; live (mounted) registers real units from the Wialon poller.
     if config.DATA_SOURCE == "mock":
         for tid, model, site, op in config.TRACTORS:
@@ -119,11 +123,11 @@ def ingest(c, r: dict, run_alerts: bool = True):
         r["hours"] = round(h, 4)
     _last[r["tractor_id"]] = r
     c.execute("""INSERT INTO telemetry(tractor_id, ts, ignition, alt_hz, rpm, temp_v, temp_pos, temp_zone, fuel_v, fuel_pct, fuel_zone,
-                                       oil_di, coolant_di, battery, speed, lat, lng, odo, hours)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                       oil_di, coolant_di, battery, speed, lat, lng, odo, hours, temp_c, fuel_l)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (r["tractor_id"], r["ts"], int(bool(r.get("ignition"))), r.get("alt_hz"), r.get("rpm"), r.get("temp_v"), r.get("temp_pos"),
                r.get("temp_zone"), r.get("fuel_v"), r.get("fuel_pct"), r.get("fuel_zone"), r.get("oil_di"), r.get("coolant_di"),
-               r.get("battery"), r.get("speed"), r.get("lat"), r.get("lng"), r.get("odo"), r.get("hours")))
+               r.get("battery"), r.get("speed"), r.get("lat"), r.get("lng"), r.get("odo"), r.get("hours"), r.get("temp_c"), r.get("fuel_l")))
     if not run_alerts:
         return
     active = {a["type"]: a for a in evaluate(r, config.THRESHOLDS)}
@@ -252,7 +256,13 @@ def _latest_rows(db):
     now = datetime.utcnow()
     for r in rows:
         d = dict(r)
-        d["status"], d["alerts"], d["age_sec"] = status_of(d, config.THRESHOLDS, now, config.OFFLINE_AFTER_SEC)
+        if d.get("tractor_id") and d.get("fuel_pct") is None:
+            # the fuel sender is unpowered with the engine off: show the last level it read (a parked tank holds it)
+            f = db.execute("SELECT fuel_l, fuel_pct, fuel_zone, ts FROM telemetry WHERE tractor_id=? AND fuel_pct IS NOT NULL "
+                           "ORDER BY ts DESC LIMIT 1", (d["tractor_id"],)).fetchone()
+            if f:
+                d.update(fuel_l=f["fuel_l"], fuel_pct=f["fuel_pct"], fuel_zone=f["fuel_zone"], fuel_ts=f["ts"])
+        d["status"], d["alerts"], d["age_sec"] = status_of(d, config.THRESHOLDS, now, config.OFFLINE_AFTER_SEC, config.OFFLINE_PARKED_SEC)
         out.append(d)
     return out
 
@@ -406,7 +416,7 @@ def compute_history(tid, args):
         rows = db.execute(f"""
             SELECT MIN(ts) ts, MAX(ignition) ignition, AVG(alt_hz) alt_hz, AVG(rpm) rpm, MAX(rpm) rpm_max,
                    AVG(temp_v) temp_v, AVG(temp_pos) temp_pos, MAX(temp_pos) temp_pos_max,
-                   AVG(fuel_v) fuel_v, AVG(fuel_pct) fuel_pct,
+                   AVG(fuel_v) fuel_v, AVG(fuel_pct) fuel_pct, AVG(temp_c) temp_c, MAX(temp_c) temp_c_max, AVG(fuel_l) fuel_l,
                    MIN(oil_di) oil_di, MIN(coolant_di) coolant_di,
                    AVG(battery) battery, MIN(battery) battery_min, AVG(speed) speed, MAX(speed) speed_max,
                    AVG(lat) lat, AVG(lng) lng, MAX(hours) hours
@@ -414,11 +424,11 @@ def compute_history(tid, args):
             GROUP BY CAST(strftime('%s', ts) / {bucket} AS INTEGER) ORDER BY ts""", (tid, from_, to_)).fetchall()
     else:
         rows = db.execute("""SELECT ts, ignition, alt_hz, rpm, temp_v, temp_pos, temp_zone, fuel_v, fuel_pct, fuel_zone, oil_di, coolant_di,
-                                    battery, speed, lat, lng, hours
+                                    battery, speed, lat, lng, hours, temp_c, fuel_l
                              FROM telemetry WHERE tractor_id=? AND ts BETWEEN ? AND ? ORDER BY ts""", (tid, from_, to_)).fetchall()
     data = [dict(r) for r in rows]
     for d in data:
-        for k in ("rpm", "alt_hz", "temp_v", "temp_pos", "temp_pos_max", "fuel_v", "fuel_pct", "battery", "speed"):
+        for k in ("rpm", "alt_hz", "temp_v", "temp_pos", "temp_pos_max", "fuel_v", "fuel_pct", "battery", "speed", "temp_c", "temp_c_max", "fuel_l"):
             if d.get(k) is not None:
                 d[k] = round(d[k], 3 if k in ("temp_pos", "temp_pos_max", "fuel_pct") else 2)
 
@@ -620,12 +630,12 @@ def _csv(rows, headers, keys, name):
 
 
 LIVE_COLS = [("tractor_id", "Tractor ID"), ("model", "Model"), ("site", "Site"), ("operator", "Operator"), ("status", "Status"),
-             ("ignition", "Ignition"), ("alt_hz", "Alternator Hz"), ("rpm", "RPM"), ("temp_v", "Temp gauge V"), ("temp_zone", "Temp zone"),
-             ("fuel_v", "Fuel gauge V"), ("fuel_pct", "Fuel %"), ("oil_di", "Oil pressure DI"), ("coolant_di", "Coolant level DI"),
+             ("ignition", "Ignition"), ("alt_hz", "Alternator Hz"), ("rpm", "RPM"), ("temp_c", "Temp °C"), ("temp_v", "Temp gauge V"), ("temp_zone", "Temp zone"),
+             ("fuel_l", "Fuel L"), ("fuel_v", "Fuel gauge V"), ("fuel_pct", "Fuel %"), ("oil_di", "Oil pressure DI"), ("coolant_di", "Coolant level DI"),
              ("battery", "Battery V"), ("speed", "Speed km/h"), ("hours", "Hour meter"), ("engine_hours_today", "Engine hrs today"),
              ("lat", "Lat"), ("lng", "Lng"), ("ts", "Last update (UTC)")]
-HIST_COLS = [("ts", "Time (UTC)"), ("ignition", "Ignition"), ("alt_hz", "Alternator Hz"), ("rpm", "RPM"), ("temp_v", "Temp gauge V"),
-             ("temp_pos", "Temp needle (0-1)"), ("fuel_v", "Fuel gauge V"), ("fuel_pct", "Fuel (0-1)"), ("oil_di", "Oil DI"),
+HIST_COLS = [("ts", "Time (UTC)"), ("ignition", "Ignition"), ("alt_hz", "Alternator Hz"), ("rpm", "RPM"), ("temp_c", "Temp °C"), ("temp_v", "Temp gauge V"),
+             ("temp_pos", "Temp needle (0-1)"), ("fuel_l", "Fuel L"), ("fuel_v", "Fuel gauge V"), ("fuel_pct", "Fuel (0-1)"), ("oil_di", "Oil DI"),
              ("coolant_di", "Coolant DI"), ("battery", "Battery V"), ("speed", "Speed km/h"), ("hours", "Hour meter"), ("lat", "Lat"), ("lng", "Lng")]
 ALERT_COLS = [("started_at", "Started (UTC)"), ("ended_at", "Ended (UTC)"), ("duration_min", "Duration min"), ("tractor_id", "Tractor"),
               ("site", "Site"), ("type", "Type"), ("severity", "Severity"), ("message", "Message"), ("value", "Value")]

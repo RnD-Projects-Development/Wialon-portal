@@ -141,8 +141,11 @@ function clusterSet(el, t) {
   const pill = el.querySelector('.pill'), st = stOf(t); pill.className = 'pill ' + st; pill.innerHTML = `<i></i>${STATUS_LABEL[st]}`;
   let L = off ? 'off' : rpmLvl(t); I('rpm').dataset.level = L; W.dialSet(I('rpm').querySelector('svg'), off || !ign ? null : t.rpm, DIAL.rpm, L, fmt(t.rpm)); I('rpm').querySelector('.hz').textContent = ign ? `· ${fmt(t.alt_hz)} Hz` : '';
   L = off ? 'off' : spdLvl(t); I('speed').dataset.level = L; W.dialSet(I('speed').querySelector('svg'), off ? null : t.speed, DIAL.speed, L, fmt(t.speed));
-  L = off ? 'off' : tempLvl(t); W.zoneGaugeSet(I('temp').querySelector('svg'), off || !ign ? null : t.temp_pos, L); I('temp').querySelector('.z').textContent = off ? 'no data' : zoneName(t); I('temp').title = `Temp gauge ${fmt(t.temp_v, 2)} V`;
-  L = off ? 'off' : fuelLvl(t); W.zoneGaugeSet(I('fuel').querySelector('svg'), off ? null : t.fuel_pct, L); I('fuel').querySelector('.z').textContent = off ? 'no data' : (t.fuel_pct < TH.fuel.reserve ? 'RESERVE' : fmt(t.fuel_pct * 100) + '%'); I('fuel').title = `Fuel gauge ${fmt(t.fuel_v, 2)} V`;
+  const hasC = t.temp_c != null, hasL = t.fuel_l != null, last = off || t.fuel_ts ? ' (last)' : '';
+  L = off ? 'off' : tempLvl(t); W.zoneGaugeSet(I('temp').querySelector('svg'), hasC ? t.temp_pos : (off || !ign ? null : t.temp_pos), L);
+  I('temp').querySelector('.z').textContent = hasC ? fmt(t.temp_c) + ' °C' + last : off ? 'no data' : (zoneName(t) || 'no data'); I('temp').title = hasC ? `Temperature ${fmt(t.temp_c, 1)} °C` : `Temp gauge ${fmt(t.temp_v, 2)} V`;
+  L = off ? 'off' : fuelLvl(t); W.zoneGaugeSet(I('fuel').querySelector('svg'), hasL || !off ? t.fuel_pct : null, L);
+  I('fuel').querySelector('.z').textContent = t.fuel_pct == null ? 'no data' : (hasL ? fmt(t.fuel_l, 1) + ' L' : '') + (t.fuel_pct < TH.fuel.reserve ? ' RESERVE' : hasL ? ' · ' + fmt(t.fuel_pct * 100) + '%' : fmt(t.fuel_pct * 100) + '%') + last; I('fuel').title = hasL ? `Fuel ${fmt(t.fuel_l, 1)} L` : `Fuel gauge ${fmt(t.fuel_v, 2)} V`;
   W.ignitionSet(I('ignition').querySelector('svg'), ign); I('ignition').dataset.level = ign ? 'ok' : 'off';
   const bl = battLvl(t);
   W.lampsSet(I('lamps').querySelector('svg'), {
@@ -195,8 +198,8 @@ function renderTable(rows) {
       <td><span class="pill ${st}"><i></i>${STATUS_LABEL[st]}</span></td>
       <td class="c"><span class="ign ${ign ? 'on' : ''}" style="font-size:12px"><span class="led" style="width:9px;height:9px"></span>${ign ? 'ON' : 'OFF'}</span></td>
       <td class="c" title="${ign ? fmt(t.rpm) + ' rpm · ' + fmt(t.alt_hz) + ' Hz' : 'Engine off'}"><span class="gcell">${W.miniDial(ign ? t.rpm : null, MINI_RPM, rl, ign ? fmt(t.rpm) : '—')}</span></td>
-      <td class="c" title="${ign ? 'Zone ' + (t.temp_zone || '').toUpperCase() + ' · ' + fmt(t.temp_v, 2) + ' V' : 'Engine off'}"><span class="gcell">${W.zoneBar(ign ? t.temp_pos : null, [[0, .3, 'white'], [.3, .8, 'green'], [.8, 1, 'red']], tl, 'C', 'H')}</span></td>
-      <td class="c" title="${off || t.fuel_pct == null ? '' : fmt(t.fuel_pct * 100) + '% · ' + fmt(t.fuel_v, 2) + ' V'}"><span class="gcell">${W.zoneBar(off ? null : t.fuel_pct, [[0, .12, 'red'], [.12, 1, 'green']], fl, 'E', 'F')}</span></td>
+      <td class="c" title="${t.temp_c != null ? fmt(t.temp_c, 1) + ' °C' : ign ? 'Zone ' + (t.temp_zone || '').toUpperCase() + ' · ' + fmt(t.temp_v, 2) + ' V' : 'Engine off'}"><span class="gcell">${W.zoneBar(t.temp_c != null || ign ? t.temp_pos : null, [[0, .3, 'white'], [.3, .8, 'green'], [.8, 1, 'red']], tl, 'C', 'H')}</span></td>
+      <td class="c" title="${t.fuel_pct == null ? '' : (t.fuel_l != null ? fmt(t.fuel_l, 1) + ' L · ' : '') + fmt(t.fuel_pct * 100) + '%'}"><span class="gcell">${W.zoneBar(off && t.fuel_l == null ? null : t.fuel_pct, [[0, .12, 'red'], [.12, 1, 'green']], fl, 'E', 'F')}</span></td>
       <td class="c"><span class="gcell">${W.lampDot('oil', !ign ? '' : t.oil_di ? 'green' : 'red', 'Oil pressure input ' + (t.oil_di ? '12 V' : '0 V'))}${W.lampDot('coolant', !ign ? '' : t.coolant_di ? 'green' : 'red', 'Coolant level input ' + (t.coolant_di ? '12 V' : '0 V'))}</span></td>
       <td class="c"><span class="gcell">${W.miniBattery(off ? null : t.battery, bl, ign && t.battery >= 13)}</span></td>
       <td class="c" title="${off ? 'No data' : fmt(t.speed) + ' km/h (GPS)'}"><span class="gcell">${W.miniDial(off ? null : t.speed, MINI_SPD, sl, '')}</span></td>

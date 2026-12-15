@@ -55,11 +55,14 @@ def evaluate(r: dict, th: dict) -> list:
     return out
 
 
-def status_of(r: dict, th: dict, now: datetime, offline_after: int):
+def status_of(r: dict, th: dict, now: datetime, offline_after: int, offline_parked: int = None):
+    """offline_after applies while the last message had ignition on (device reports every ~30 s); a parked
+    tractor reports only every ~30 min, so it gets the longer offline_parked limit."""
     if not r.get("ts"):
         return "offline", [{"type": "offline", "severity": "critical", "message": "No data received"}], None
     age = (now - datetime.fromisoformat(r["ts"])).total_seconds()
-    if age > offline_after:
+    limit = offline_after if (r.get("ignition") or not offline_parked) else max(offline_after, offline_parked)
+    if age > limit:
         m = int(age // 60)
         return "offline", [{"type": "offline", "severity": "critical", "message": f"No data for {m} min" if m < 180 else f"No data for {m // 60} h"}], age
     alerts = evaluate(r, th)

@@ -5,7 +5,7 @@
 :root, [data-theme="dark"]{
   color-scheme:dark;
   --bg:#0c0d10; --bg-2:#101217; --surface:#15161a; --card:#1a1b21; --card-2:#20222a; --border:#262830; --border-2:#343742;
-  --text:#f1f0ec; --text-2:#aeb0ba; --muted:#777a86;
+  --text:#f1f0ec; --text-2:#c4c6ce; --muted:#9a9da8;
   --brand:#e8343a; --brand-2:#b9262b; --brand-glow:rgba(232,52,58,.35);
   --s1:#ef4b50; --s2:#2f8fcf; --s3:#c48118; --s4:#8a7ad6; --s5:#3cb46e; --s6:#e24d8b;
   --good:#3cb46e; --warn:#c48118; --serious:#e0702a; --crit:#ef4b50;
@@ -21,7 +21,7 @@
 [data-theme="light"]{
   color-scheme:light;
   --bg:#f3f3f1; --bg-2:#ecece9; --surface:#ffffff; --card:#ffffff; --card-2:#f3f3f0; --border:#e2e1dc; --border-2:#cfcec8;
-  --text:#141414; --text-2:#4d4d4a; --muted:#7a7a76;
+  --text:#141414; --text-2:#3a3a37; --muted:#55554f;
   --brand:#d9363c; --brand-2:#b8262c; --brand-glow:rgba(217,54,60,.25);
   --s1:#d9363c; --s2:#2a78d6; --s3:#b8730a; --s4:#6250d6; --s5:#1f8f4e; --s6:#c2367a;
   --good:#1f8f4e; --warn:#b8730a; --serious:#c75a1a; --crit:#d9363c;
@@ -34,7 +34,7 @@
 [data-theme="trakker"]{
   color-scheme:light;
   --bg:#f3f3f1; --bg-2:#ecece9; --surface:#ffffff; --card:#ffffff; --card-2:#f2f2f0; --border:#e1e1dd; --border-2:#cbcbc6;
-  --text:#1c1c1c; --text-2:#4f4f4d; --muted:#7c7c79;
+  --text:#1c1c1c; --text-2:#3b3b39; --muted:#565653;
   --brand:#a72c32; --brand-2:#8d2228; --brand-glow:rgba(167,44,50,.25);
   --s1:#c0333a; --s2:#2a78d6; --s3:#b8730a; --s4:#6250d6; --s5:#1f8f4e; --s6:#c2367a;
   --good:#1f8f4e; --warn:#b8730a; --serious:#c75a1a; --crit:#c0333a;
@@ -47,7 +47,7 @@
 [data-theme="mytrakker"]{
   color-scheme:light;
   --bg:#f0f0f0; --bg-2:#e8e8e8; --surface:#ffffff; --card:#ffffff; --card-2:#f7f7f7; --border:#e3e3e3; --border-2:#cfcfcf;
-  --text:#333333; --text-2:#5a5a5a; --muted:#8a8a8a;
+  --text:#222222; --text-2:#3d3d3d; --muted:#585858;
   --brand:#b4202a; --brand-2:#931a22; --brand-glow:rgba(180,32,42,.25);
   --s1:#b4202a; --s2:#2a78d6; --s3:#b8730a; --s4:#6250d6; --s5:#1f8f4e; --s6:#c2367a;
   --good:#1f8f4e; --warn:#b8730a; --serious:#c75a1a; --crit:#b4202a;
