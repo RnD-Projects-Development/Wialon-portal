@@ -334,3 +334,50 @@
 [data-theme="skillex"] .tplnav{border-right:3px solid var(--brand)}
 [data-theme="skillex"] .ttable tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
 [data-theme="skillex"] .section h2{color:var(--brand)}
+
+/* ===================== Fleet overview: one rhythm for every KPI card ===================== */
+.hero.five,.strip.seven{gap:16px}
+.strip.seven{margin-top:16px}
+/* 5 hero cards: 5 across on wide screens, 2 + 3 below that, 1 + 2 + 2 on small screens (never a hole) */
+.hero.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1600px){
+  .hero.five{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .hero.five>.kpi{grid-column:span 2} .hero.five>.kpi:nth-child(-n+2){grid-column:span 3}
+}
+@media (max-width:900px){
+  .hero.five{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero.five>.kpi,.hero.five>.kpi:nth-child(-n+2){grid-column:span 1} .hero.five>.kpi:first-child{grid-column:span 2}
+}
+/* 7 strip cards: 7 across, 4 + 3 below that, 2 per row on small screens (last one full width) */
+.strip.seven{grid-template-columns:repeat(7,minmax(0,1fr))}
+@media (max-width:1300px){
+  .strip.seven{grid-template-columns:repeat(12,minmax(0,1fr))}
+  .strip.seven>.kpi{grid-column:span 3} .strip.seven>.kpi:nth-child(n+5){grid-column:span 4}
+}
+@media (max-width:700px){
+  .strip.seven{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .strip.seven>.kpi,.strip.seven>.kpi:nth-child(n+5){grid-column:span 1} .strip.seven>.kpi:last-child{grid-column:span 2}
+}
+/* same inner layout in every hero card: 64px visual slot, text column starting at the same line, top-aligned */
+.hero .kpi{min-height:150px;align-items:flex-start;gap:16px;padding:22px 22px}
+.hero .kpi .ico{width:64px;height:64px;flex:0 0 64px;border-radius:18px}
+.hero .kpi .ico svg{width:28px;height:28px}
+.hero .kpi .ring{width:64px;height:64px;flex:0 0 64px}
+.hero .kpi .ring .pct{font-size:14px}
+.hero .kpi .label,.strip .kpi .label{font-size:13px;font-weight:600;color:var(--text-2)}
+.hero .kpi .value{font-size:34px;margin-top:6px}
+.hero .kpi .split{margin-top:10px;flex-wrap:wrap;row-gap:4px}
+.kpi.accent-run .ico{background:color-mix(in srgb,var(--s4) 16%,transparent)} .kpi.accent-run .ico svg{fill:var(--s4)}
+.strip .kpi{padding:16px 18px;min-height:104px;display:flex;flex-direction:column}
+.strip .kpi .sub{margin-top:auto;padding-top:6px}
+/* rounded cards: no clipped top stripe, no inner glow */
+.kpi::after{display:none}
+.kpi.accent-critical{box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.22)}
+
+/* fleet grid fits its rounded card: inner gutter, readable "Seen", nothing clipped */
+#tableWrap .card{overflow:hidden}
+#tableWrap .table-wrap{padding:6px 14px 10px}
+.ttable.gadgets td:last-child,.ttable.gadgets th:last-child{text-align:right;padding-right:10px;overflow:hidden;text-overflow:ellipsis}
+.ttable.gadgets td.tid{font-size:13.5px}
+.ttable.gadgets td.tid .sub:empty{display:none}
+.tc-head .meta:empty{display:none}
