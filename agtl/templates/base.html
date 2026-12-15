@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="trakker">
+<html lang="en" data-theme="skillex">
 <head>
 <meta charset="utf-8">
-<script>try{var t=localStorage.getItem("agtl-theme");if(["dark","light","trakker","mytrakker"].includes(t))document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+<script>try{if(!localStorage.getItem("agtl-skillex")){localStorage.setItem("agtl-skillex","1");localStorage.setItem("agtl-theme","skillex");}var t=localStorage.getItem("agtl-theme");if(["skillex","dark","light","trakker","mytrakker"].includes(t))document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ brand.customer_name }} – {% block title %}{% endblock %}</title>
 <link rel="icon" href="{{ url_for('static', filename='logos/agtl.png') }}">
@@ -229,10 +229,10 @@ window.SR = {{ request.script_root|tojson }};
 </div>
 
 <script>
-const THEME_ORDER = ['trakker', 'dark', 'light', 'mytrakker'];
-const THEME_LABEL = { dark: '🌙', light: '☀', trakker: '◆', mytrakker: '▣' };
-const THEME_NAME = { dark: 'Dark', light: 'Light', trakker: 'Trakker', mytrakker: 'MyTrakker' };
-let THEME = (() => { try { const v = localStorage.getItem('agtl-theme'); return THEME_ORDER.includes(v) ? v : 'trakker'; } catch (e) { return 'trakker'; } })();
+const THEME_ORDER = ['skillex', 'trakker', 'dark', 'light', 'mytrakker'];
+const THEME_LABEL = { skillex: '●', dark: '🌙', light: '☀', trakker: '◆', mytrakker: '▣' };
+const THEME_NAME = { skillex: 'Skillex', dark: 'Dark', light: 'Light', trakker: 'Trakker', mytrakker: 'MyTrakker' };
+let THEME = (() => { try { const v = localStorage.getItem('agtl-theme'); return THEME_ORDER.includes(v) ? v : 'skillex'; } catch (e) { return 'skillex'; } })();
 const themeListeners = [];
 function applyTheme(th) {
   THEME = th; document.documentElement.setAttribute('data-theme', th);
