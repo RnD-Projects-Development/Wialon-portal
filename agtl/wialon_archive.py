@@ -24,7 +24,7 @@ TOKEN_ENV = "AGTL_WIALON_TOKEN"
 BACKFILL_DAYS = int(os.environ.get("AGTL_BACKFILL_DAYS", "7"))
 REFRESH_SECONDS = int(os.environ.get("AGTL_REFRESH_SECONDS", "60"))
 
-SENSOR_UNIT_FLAGS = 1 | 4096          # avl_unit: base + sensors (for the param mapping)
+SENSOR_UNIT_FLAGS = 1 | 4096 | 8192   # avl_unit: base + sensors (for the param mapping) + counters (engine hours)
 log_prefix = "[AGTL feed]"
 
 
@@ -229,11 +229,54 @@ def recalibrate_archive(app, session, units):
     print(f"{log_prefix} recalibrated {fixed} archived reading(s) with the Wialon sensor tables")
 
 
+HOURS_MARK = "wialon_hour_meter_v1"
+
+
+def _hours_backwards(rows, counter):
+    """Hour-meter value at each reading (rows sorted by ts, each with ts and ignition), counted back from
+    Wialon's engine-hours counter at the newest one: each earlier engine-on gap (capped like the dashboard's
+    engine hours, config.ENGINE_GAP_MAX_SEC) is taken off in turn."""
+    from . import config
+    out = [0.0] * len(rows)
+    h = counter
+    for i in range(len(rows) - 1, -1, -1):
+        out[i] = round(max(0.0, h), 4)
+        if i and rows[i - 1]["ignition"]:
+            gap = _ts_to_unix(rows[i]["ts"]) - _ts_to_unix(rows[i - 1]["ts"])
+            h -= min(config.ENGINE_GAP_MAX_SEC, max(0, gap)) / 3600
+    return out
+
+
+def store_hour_meters(app, counters):
+    """Keep each tractor's Wialon engine-hours counter (what the Live Fleet hour meter shows) and, once, rewrite the
+    archived hour-meter column from it: rows archived before this held a dashboard estimate that restarted from 0."""
+    from . import app as agtl_app
+
+    now = datetime.utcnow().isoformat(timespec="seconds")
+    with app.app_context():
+        db = agtl_app.get_db()
+        for nm, cneh in counters.items():
+            db.execute("UPDATE tractors SET hour_meter=?, hour_meter_ts=? WHERE tractor_id=?", (cneh, now, nm))
+        db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+        if not db.execute("SELECT 1 FROM meta WHERE k=?", (HOURS_MARK,)).fetchone():
+            fixed = 0
+            for nm, cneh in counters.items():
+                rows = db.execute("SELECT id, ts, ignition FROM telemetry WHERE tractor_id=? ORDER BY ts, id", (nm,)).fetchall()
+                vals = _hours_backwards(rows, cneh)
+                db.executemany("UPDATE telemetry SET hours=? WHERE id=?", [(v, r["id"]) for v, r in zip(vals, rows)])
+                fixed += len(rows)
+            db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (HOURS_MARK, now))
+            print(f"{log_prefix} hour meter: rewrote {fixed} archived reading(s) from the Wialon engine-hours counters")
+        db.commit()
+        agtl_app.close_db(None)
+
+
 def refresh(app, session):
     """One pull: new messages per unit since the last stored one (or BACKFILL_DAYS on a fresh table)."""
     from . import app as agtl_app
 
     units = session.search("avl_unit", SENSOR_UNIT_FLAGS)
+    counters = {u["nm"]: _num(u.get("cneh")) for u in units if _num(u.get("cneh")) is not None}
     recalibrate_archive(app, session, units)
     with app.app_context():
         db = agtl_app.get_db()
@@ -252,7 +295,10 @@ def refresh(app, session):
         readings = [reading_from_message(nm, smap, m) for m in msgs]
         if not readings:
             continue
-        readings.sort(key=lambda r: r["ts"])   # oldest first: hour-meter and alerts accumulate in order
+        readings.sort(key=lambda r: r["ts"])   # oldest first: alerts accumulate in order
+        if nm in counters:                     # hour meter = Wialon's counter, worked back to each reading's time
+            for r, h in zip(readings, _hours_backwards(readings, counters[nm])):
+                r["hours"] = h
         with app.app_context():
             db = agtl_app.get_db()
             if not agtl_app._open_alerts:
@@ -264,6 +310,7 @@ def refresh(app, session):
             db.commit()
             agtl_app.close_db(None)
         total += len(readings)
+    store_hour_meters(app, counters)
     return total
 
 

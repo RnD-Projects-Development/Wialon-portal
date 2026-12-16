@@ -44,7 +44,7 @@
   </div>
   <div class="kpi accent-critical">
     <div class="ico"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg></div>
-    <div class="body"><div class="label">Active Alerts</div><div class="value" data-k="open_alerts">0</div><div class="split"><span class="crit"><b data-k="temp_red">0</b> temp red</span><span class="crit"><b data-k="oil_red">0</b> oil lamp</span><span class="crit"><b data-k="coolant_red">0</b> coolant</span></div></div>
+    <div class="body"><div class="label">Active Alerts</div><div class="value" data-k="open_alerts">0</div><div class="split"><span class="crit"><b data-k="temp_red">0</b> temp red</span><span class="crit"><b data-k="oil_red">0</b> oil lamp</span><span class="crit"><b data-k="coolant_red">0</b> coolant</span></div><div class="sub">Today <b data-k="alerts_today_n">0</b> alerts (<b data-k="alerts_today_crit">0</b> critical) · <a class="link" href="{{ url_for('alerts_page') }}">Alert register ↗</a></div></div>
   </div>
   <div class="kpi">
     <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm.5 5v5.3l4.2 2.5-.8 1.2L11 13V7h1.5z"/></svg></div>
@@ -57,14 +57,14 @@
   <div class="kpi accent-warning"><div class="label">Fuel on Reserve</div><div class="value" data-k="fuel_reserve">0</div><div class="sub">Red zone · fleet avg <b data-k="avg_fuel_pct">0</b>%</div></div>
   <div class="kpi accent-critical"><div class="label">Oil Pressure Lamp</div><div class="value" data-k="oil_red2">0</div><div class="sub">0 V input while running</div></div>
   <div class="kpi accent-critical"><div class="label">Coolant Level Lamp</div><div class="value" data-k="coolant_red2">0</div><div class="sub">0 V input while running</div></div>
-  <div class="kpi"><div class="label">Avg Battery</div><div class="value"><span data-k="avg_batt" data-dec="1">0</span><small>V</small></div><div class="sub"><b data-k="low_batt">0</b> charging / low alerts</div></div>
-  <div class="kpi accent-warning"><div class="label">Overspeed</div><div class="value" data-k="overspeed">0</div><div class="sub">≥ {{ thresholds.speed.warn }} km/h · max <b data-k="max_speed">0</b></div></div>
+  <div class="kpi"><div class="label">Avg Battery</div><div class="value"><span data-k="avg_batt" data-dec="1">0</span><small>V</small></div><div class="sub"><b data-k="low_batt">0</b> charging / low alerts now · today <b data-k="battery_today">0</b></div></div>
+  <div class="kpi accent-warning"><div class="label">Overspeed</div><div class="value" data-k="overspeed">0</div><div class="sub">Now ≥ {{ thresholds.speed.warn }} km/h · max <b data-k="max_speed">0</b> · today <b data-k="overspeed_today">0</b></div></div>
 </div>
 
 <div class="section"><h2>Live map &amp; instrument cluster</h2><span class="meta">Select a tractor on the map or in the fleet grid to view its cluster</span></div>
 <div class="grid">
   <div class="card span-7 mapcard" style="grid-column:span 7">
-    <div class="card-head"><div><h3>Live map</h3><div class="hint" style="margin:0">Marker colour = health status · click to select</div></div>
+    <div class="card-head"><div><h3>Live map</h3><div class="hint" style="margin:0">Dot inside the pin = health status · click to select</div></div>
       <div class="map-tools"><div class="seg nomargin"><button type="button" data-layer="all" class="active">All</button><button type="button" data-layer="alert">Alerts</button><button type="button" data-layer="running">Running</button></div><button class="btn" id="fitBtn">Fit to fleet</button></div></div>
     <div id="map"></div>
     <div class="map-legend"><span><i style="background:var(--good)"></i>Healthy</span><span><i style="background:var(--warn)"></i>Warning</span><span><i style="background:var(--crit)"></i>Critical</span><span><i style="background:var(--s2)"></i>Engine off</span><span><i style="background:var(--muted)"></i>Offline</span><span id="mapCount" style="margin-left:auto"></span></div>
@@ -242,9 +242,15 @@ function drawMap(rows) {
   if (!map) return; markerLayer.clearLayers();
   const pts = rows.filter(t => t.lat && (mapLayer === 'all' || (mapLayer === 'alert' && (t.status === 'warning' || t.status === 'critical')) || (mapLayer === 'running' && t.ignition && t.status !== 'offline')));
   pts.forEach(t => {
-    const cls = stOf(t); const size = t.status === 'critical' ? 15 : t.tractor_id === selected ? 14 : 11;
-    const m = L.marker([t.lat, t.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${cls} ${t.tractor_id === selected ? 'sel' : ''}" style="width:${size}px;height:${size}px"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }) });
-    m.bindTooltip(`<b>${t.tractor_id}</b> · ${t.ignition ? fmt(t.rpm) + ' rpm · ' : 'engine off · '}${zoneName(t)} · fuel ${fmt((t.fuel_pct || 0) * 100)}%`, { direction: 'top', offset: [0, -8] });
+    // maroon map pin (stands out from the map's grey roads / labels); the dot inside keeps the health colour
+    const cls = stOf(t), sel = t.tractor_id === selected, w = sel || t.status === 'critical' ? 34 : 28, h = Math.round(w * 4 / 3);
+    const pin = `<svg class="pin ${cls} ${sel ? 'sel' : ''}" viewBox="0 0 24 32" width="${w}" height="${h}"><path class="pin-body" d="M12 1C6 1 1.5 5.5 1.5 11.3 1.5 19 12 31 12 31s10.5-12 10.5-19.7C22.5 5.5 18 1 12 1z"/><circle class="pin-hole" cx="12" cy="11.3" r="5.6"/><circle class="pin-dot" cx="12" cy="11.3" r="3.6"/></svg>`;
+    const m = L.marker([t.lat, t.lng], { icon: L.divIcon({ className: 'pin-icon', html: pin, iconSize: [w, h], iconAnchor: [w / 2, h - 1], tooltipAnchor: [0, -h + 4] }), zIndexOffset: sel ? 1000 : 0 });
+    // only the readings that exist: no "—" placeholder for a missing temperature / RPM / fuel
+    const tip = [t.status === 'offline' ? 'offline' : t.ignition ? (t.rpm != null ? fmt(t.rpm) + ' rpm' : 'engine on') : 'engine off',
+                 t.ignition && t.temp_zone ? 'temp ' + t.temp_zone.toUpperCase() : '',
+                 t.fuel_pct != null ? 'fuel ' + fmt(t.fuel_pct * 100) + '%' : ''].filter(Boolean);
+    m.bindTooltip(`<b>${t.tractor_id}</b> · ${tip.join(' · ')}`, { direction: 'top' });
     m.on('click', () => select(t.tractor_id));
     markerLayer.addLayer(m);
   });
