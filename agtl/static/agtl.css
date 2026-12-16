@@ -200,6 +200,15 @@
 .ttable td .sub{display:block;font-size:10.5px;color:var(--muted);font-weight:400}
 .ttable .num .sub{text-align:right}
 .mk.sel{box-shadow:0 0 0 3px var(--brand),0 0 0 1px rgba(0,0,0,.35)}
+/* live-map tractor pins: maroon body, health-status dot inside */
+.pin-icon{background:none;border:0}
+.pin{display:block;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4));cursor:pointer}
+.pin .pin-body{fill:#800020;stroke:#fff;stroke-width:1.5}
+.pin.sel .pin-body{fill:#5c0018;stroke:#ffd54a;stroke-width:2}
+.pin .pin-hole{fill:#fff}
+.pin.ok .pin-dot{fill:var(--good)} .pin.warning .pin-dot{fill:var(--warn)} .pin.critical .pin-dot{fill:var(--crit)}
+.pin.offline .pin-dot{fill:var(--muted)} .pin.stopped .pin-dot{fill:var(--s2)}
+[data-theme="skillex"] .pin.stopped .pin-dot{fill:var(--s4)}
 /* selected cluster panel */
 .clustercard.tcard{cursor:default} .clustercard.tcard:hover{transform:none}
 .clustercard .cluster{padding:14px 16px 6px}

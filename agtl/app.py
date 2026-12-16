@@ -87,6 +87,10 @@ def init_db():
     for col in ("temp_c", "fuel_l"):          # calibrated Wialon values (°C, litres) on older databases
         if col not in have:
             c.execute(f"ALTER TABLE telemetry ADD COLUMN {col} REAL")
+    have = {r[1] for r in c.execute("PRAGMA table_info(tractors)")}
+    for col, typ in (("hour_meter", "REAL"), ("hour_meter_ts", "TEXT")):   # Wialon's own engine-hours counter
+        if col not in have:
+            c.execute(f"ALTER TABLE tractors ADD COLUMN {col} {typ}")
     # Demo fleet only in simulator mode; live (mounted) registers real units from the Wialon poller.
     if config.DATA_SOURCE == "mock":
         for tid, model, site, op in config.TRACTORS:
@@ -98,6 +102,7 @@ def init_db():
 
 # --------------------------------------------------------------------------- ingest + alert engine
 _open_alerts: dict[str, dict[str, int]] = {}   # tractor_id -> {alert_type: alert_row_id}
+_pending_alerts: dict[str, dict[str, str]] = {}   # tractor_id -> {alert_type: ts first seen, not yet confirmed}
 _lock = threading.Lock()
 
 
@@ -133,11 +138,24 @@ def ingest(c, r: dict, run_alerts: bool = True):
     active = {a["type"]: a for a in evaluate(r, config.THRESHOLDS)}
     with _lock:
         opened = _open_alerts.setdefault(r["tractor_id"], {})
+        pending = _pending_alerts.setdefault(r["tractor_id"], {})
         for t, a in active.items():
-            if t not in opened:
-                cur = c.execute("INSERT INTO alerts(tractor_id, type, severity, message, value, started_at) VALUES (?,?,?,?,?,?)",
-                                (r["tractor_id"], t, a["severity"], a["message"], a["value"], r["ts"]))
-                opened[t] = cur.lastrowid
+            if t in opened:
+                continue
+            started = r["ts"]
+            if t in config.ALERT_CONFIRM_TYPES:
+                # must still hold ALERT_CONFIRM_SEC after it was first seen: the voltage dip and the temperature
+                # sender's jump while the engine cranks last only seconds and must not raise an alert
+                first = pending.setdefault(t, r["ts"])
+                if (datetime.fromisoformat(r["ts"]) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM_SEC:
+                    continue
+                started = pending.pop(t)
+            cur = c.execute("INSERT INTO alerts(tractor_id, type, severity, message, value, started_at) VALUES (?,?,?,?,?,?)",
+                            (r["tractor_id"], t, a["severity"], a["message"], a["value"], started))
+            opened[t] = cur.lastrowid
+        for t in list(pending):
+            if t not in active:
+                pending.pop(t)       # cleared before it was confirmed: a passing blip, no alert
         for t in list(opened):
             if t not in active:
                 c.execute("UPDATE alerts SET ended_at=? WHERE id=?", (r["ts"], opened.pop(t)))
@@ -248,7 +266,7 @@ def alerts_page():
 # --------------------------------------------------------------------------- live data
 def _latest_rows(db):
     rows = db.execute("""
-        SELECT t.tractor_id, t.model, t.site, t.operator, l.*
+        SELECT t.tractor_id, t.model, t.site, t.operator, t.hour_meter AS hm_counter, l.*
         FROM tractors t
         LEFT JOIN telemetry l ON l.id = (SELECT id FROM telemetry WHERE tractor_id=t.tractor_id ORDER BY ts DESC LIMIT 1)
         ORDER BY t.tractor_id""").fetchall()
@@ -256,6 +274,9 @@ def _latest_rows(db):
     now = datetime.utcnow()
     for r in rows:
         d = dict(r)
+        hm = d.pop("hm_counter", None)
+        if hm is not None:
+            d["hours"] = round(hm, 2)   # Wialon's engine-hours counter: what Wialon itself shows
         if d.get("tractor_id") and d.get("fuel_pct") is None:
             # the fuel sender is unpowered with the engine off: show the last level it read (a parked tank holds it)
             f = db.execute("SELECT fuel_l, fuel_pct, fuel_zone, ts FROM telemetry WHERE tractor_id=? AND fuel_pct IS NOT NULL "
@@ -289,6 +310,39 @@ def apply_filters(rows, args):
     return out
 
 
+def _on_intervals(rows, t0, t1):
+    """Engine-on stretches, clipped to [t0, t1]: (start, end, moving) for each pair of consecutive readings
+    whose first reading has ignition on. Time-weighted, so it does not matter that the device reports every
+    ~1 min while running but only every ~30 min while parked. A gap longer than ENGINE_GAP_MAX_SEC (lost
+    signal) counts only up to that cap. rows: sorted by ts, each with ts, ignition and speed."""
+    cap = timedelta(seconds=config.ENGINE_GAP_MAX_SEC)
+    for a, b in zip(rows, rows[1:]):
+        if not a["ignition"]:
+            continue
+        s, e = datetime.fromisoformat(a["ts"]), datetime.fromisoformat(b["ts"])
+        e = min(e, s + cap)
+        s, e = max(s, t0), min(e, t1)
+        if e > s:
+            yield s, e, (a["speed"] or 0) > 0.5
+
+
+def _split_by_day(s, e):
+    """(day 'YYYY-MM-DD', seconds) pieces of one interval, cut at UTC midnight."""
+    while s < e:
+        nxt = min(e, (s + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0))
+        yield s.date().isoformat(), (nxt - s).total_seconds()
+        s = nxt
+
+
+def _readings_for_hours(db, tid, from_, to_):
+    """Readings in the window plus the last one before it (a run that started earlier counts from from_)."""
+    rows = db.execute("SELECT ts, ignition, speed FROM telemetry WHERE tractor_id=? AND ts < ? ORDER BY ts DESC LIMIT 1",
+                      (tid, from_)).fetchall()
+    rows += db.execute("SELECT ts, ignition, speed FROM telemetry WHERE tractor_id=? AND ts BETWEEN ? AND ? ORDER BY ts",
+                       (tid, from_, to_)).fetchall()
+    return rows
+
+
 def compute_live(args):
     db = get_db()
     all_rows = _latest_rows(db)
@@ -297,22 +351,21 @@ def compute_live(args):
     now = datetime.utcnow()
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
 
-    # engine hours today (sum of ignition-on samples × gap) — approximation on sample interval
-    eh = db.execute("""SELECT tractor_id, COUNT(*) n, SUM(ignition) on_n, MIN(ts) t0, MAX(ts) t1
-                       FROM telemetry WHERE ts >= ? GROUP BY tractor_id""", (day_start,)).fetchall()
+    # engine hours today: actual ignition-on time since UTC midnight (time-weighted, see _on_intervals)
+    t_day = datetime.fromisoformat(day_start)
     hours_today = {}
-    for e in eh:
-        if e["n"] > 1:
-            span = (datetime.fromisoformat(e["t1"]) - datetime.fromisoformat(e["t0"])).total_seconds()
-            hours_today[e["tractor_id"]] = round(e["on_n"] / e["n"] * span / 3600, 1)
     for r in rows:
-        r["engine_hours_today"] = hours_today.get(r["tractor_id"], 0)
+        on = _on_intervals(_readings_for_hours(db, r["tractor_id"], day_start, now.isoformat(timespec="seconds")), t_day, now)
+        hours_today[r["tractor_id"]] = round(sum((e - s).total_seconds() for s, e, _ in on) / 3600, 1)
+        r["engine_hours_today"] = hours_today[r["tractor_id"]]
 
     ids = [r["tractor_id"] for r in rows]
     open_alerts = db.execute("SELECT * FROM alerts WHERE ended_at IS NULL ORDER BY started_at DESC").fetchall()
     open_alerts = [dict(a) for a in open_alerts if a["tractor_id"] in ids]
     recent = db.execute("SELECT * FROM alerts ORDER BY started_at DESC LIMIT 200").fetchall()
     recent = [dict(a) for a in recent if a["tractor_id"] in ids][:40]
+    today_list = [a for a in db.execute("SELECT tractor_id, type, severity FROM alerts WHERE started_at >= ? AND type <> 'offline'",
+                                        (day_start,)).fetchall() if a["tractor_id"] in ids]
     alerts_today = db.execute("SELECT type, severity, COUNT(*) n FROM alerts WHERE started_at >= ? GROUP BY type, severity",
                               (day_start,)).fetchall()
 
@@ -357,6 +410,12 @@ def compute_live(args):
         "rpm_bands": rpm_bands,
         "fuel_bands": [sum(1 for r in rows if r["status"] != "offline" and lo <= (r.get("fuel_pct") or 0) * 100 < hi) for lo, hi in ((0, 12), (12, 25), (25, 50), (50, 75), (75, 101))],
         "alerts_today": [dict(a) for a in alerts_today],
+        # alerts raised today (open or already ended) for the tractors in view: most last only a minute or two,
+        # so "Active Alerts" alone is usually 0
+        "alerts_today_n": len(today_list),
+        "alerts_today_crit": sum(1 for a in today_list if a["severity"] == "critical"),
+        "overspeed_today": sum(1 for a in today_list if a["type"] == "speed"),
+        "battery_today": sum(1 for a in today_list if a["type"] == "battery"),
         "sites": len({r["site"] for r in rows}),
     }
     options = {"site": sorted({r["site"] for r in all_rows if r["site"]}),
@@ -445,9 +504,18 @@ def compute_history(tid, args):
                SUM(CASE WHEN ignition=1 AND speed<=0.5 THEN 1 ELSE 0 END) idle_n,
                MIN(odo) odo0, MAX(odo) odo1, MIN(hours) h0, MAX(hours) h1
         FROM telemetry WHERE tractor_id=? AND ts BETWEEN ? AND ?""", (tid, from_, to_)).fetchone())
-    n = s["n"] or 0
-    s["engine_hours"] = round((s["on_n"] or 0) / n * span / 3600, 2) if n else 0
-    s["idle_hours"] = round((s["idle_n"] or 0) / n * span / 3600, 2) if n else 0
+    # engine / idle hours: actual ignition-on time in the window (time-weighted), also split per UTC day
+    t_from, t_to = datetime.fromisoformat(from_), datetime.fromisoformat(to_)
+    on_sec = idle_sec = 0.0
+    day_on = {}
+    for a, b, moving in _on_intervals(_readings_for_hours(db, tid, from_, to_), t_from, t_to):
+        sec = (b - a).total_seconds()
+        on_sec += sec
+        idle_sec += 0 if moving else sec
+        for day, part in _split_by_day(a, b):
+            day_on[day] = day_on.get(day, 0) + part
+    s["engine_hours"] = round(on_sec / 3600, 2)
+    s["idle_hours"] = round(idle_sec / 3600, 2)
     s["idle_pct"] = round(100 * s["idle_hours"] / s["engine_hours"], 1) if s["engine_hours"] else 0
     s["distance_km"] = round((s["odo1"] or 0) - (s["odo0"] or 0), 1)
     s["utilisation_pct"] = round(100 * s["engine_hours"] / (span / 3600), 1) if span else 0
@@ -486,8 +554,7 @@ def compute_history(tid, args):
                        (tid, from_, to_)).fetchall()
     daily_out = []
     for d in daily:
-        sp = (datetime.fromisoformat(d["t1"]) - datetime.fromisoformat(d["t0"])).total_seconds() if d["n"] > 1 else 0
-        daily_out.append({"day": d["day"], "engine_hours": round(d["on_n"] / d["n"] * sp / 3600, 2) if d["n"] else 0,
+        daily_out.append({"day": d["day"], "engine_hours": round(day_on.get(d["day"], 0) / 3600, 2),
                           "max_temp_pos": d["max_temp"], "max_speed": d["max_speed"], "hour_meter": round(d["hm"] or 0, 2)})
     alerts = [dict(a) for a in db.execute("""SELECT * FROM alerts WHERE tractor_id=? AND started_at BETWEEN ? AND ?
                                               ORDER BY started_at DESC""", (tid, from_, to_)).fetchall()]

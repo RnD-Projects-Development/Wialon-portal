@@ -20,9 +20,16 @@ DATA_SOURCE = _env("DATA_SOURCE", "mock")
 SIM_INTERVAL_SEC = int(_env("SIM_INTERVAL_SEC", "5"))
 SIM_HISTORY_DAYS = int(_env("SIM_HISTORY_DAYS", "7"))
 RETENTION_DAYS = int(_env("RETENTION_DAYS", "90"))
-OFFLINE_AFTER_SEC = int(_env("OFFLINE_AFTER_SEC", "180"))          # last message had ignition ON (reports every ~30 s)
-OFFLINE_PARKED_SEC = int(_env("OFFLINE_PARKED_SEC", "2700"))       # ignition OFF: device reports only every ~30 min
+# A tractor is "offline" after 12 h without data, whether its last message had ignition on or off
+OFFLINE_AFTER_SEC = int(_env("OFFLINE_AFTER_SEC", "43200"))        # last message had ignition ON
+OFFLINE_PARKED_SEC = int(_env("OFFLINE_PARKED_SEC", "43200"))      # ignition OFF (device reports only every ~30 min)
 REFRESH_SECONDS = int(_env("REFRESH_SECONDS", "10"))
+# Engine hours are summed from ignition-on time between readings; a longer gap (lost signal) counts only up to this
+ENGINE_GAP_MAX_SEC = int(_env("ENGINE_GAP_MAX_SEC", "900"))
+# Battery / temperature alerts open only if the condition still holds this long after it was first seen
+# (engine cranking drops the battery to ~9 V and makes the temperature sender read ~110 °C for a few seconds)
+ALERT_CONFIRM_SEC = int(_env("ALERT_CONFIRM_SEC", "60"))
+ALERT_CONFIRM_TYPES = {"battery", "temperature"}
 
 # single operator login (replace with AD / SSO in production)
 LOGIN_USER = _env("LOGIN_USER", "agtl")
