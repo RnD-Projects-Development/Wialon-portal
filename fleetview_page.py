@@ -34,6 +34,15 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
     .pill-engine  { background: var(--info-soft); color: var(--info-deep); }
     .pill-ack     { background: var(--warn-soft); color: var(--warn-deep); }
     .pill-offline { background: var(--danger-soft); color: var(--danger-deep); }
+    .pill-st-moving  { background: var(--ok-soft); color: var(--ok-deep); }
+    .pill-st-idle    { background: var(--warn-soft); color: var(--warn-deep); }
+    .pill-st-parked  { background: var(--slate-soft); color: var(--ink2); }
+    .pill-st-offline { background: var(--danger-soft); color: var(--danger-deep); }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .live-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background: var(--ok-deep);
+                margin-right:5px; vertical-align:middle; animation: livepulse 2s ease-in-out infinite; }
+    .live-dot.stale { background: var(--danger-deep); animation: none; }
+    @keyframes livepulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
     .pill-blocked { background: var(--slate-soft); color: var(--slate-deep); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
     th.nosort { cursor: default; }
@@ -61,7 +70,17 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
 """
 
 # Tab strip under the title on both TCS pages; the active tab is marked by the page.
-NAV_CSS = ""   # the tabs are FFC's navbar links now (theme.py .ffc-link)
+# The tabs are FFC's navbar links (theme.py .ffc-link). On the TCS pages the bar stays on one line:
+# nothing wraps onto a second row.
+NAV_CSS = """
+    .ffc-nav-inner { flex-wrap: nowrap; }
+    .ffc-nav-left, .ffc-nav-right { flex-wrap: nowrap; }
+    .ffc-nav-left { flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; }   /* narrow window: tabs scroll, never overlap */
+    .ffc-nav-left::-webkit-scrollbar { display: none; }
+    .ffc-nav .ffc-brand { flex-shrink: 0; }
+    .ffc-nav-right { flex: 0 0 auto; }
+    .ffc-nav .ffc-link, .ffc-nav .ffc-btn { white-space: nowrap; flex-shrink: 0; }
+"""
 
 
 def nav(active):
@@ -69,7 +88,7 @@ def nav(active):
             ("/tcs/summary", "summary", "fa-table-list", "Daily Summary"),
             ("/tcs/trips/", "trips", "fa-route", "Trip Report"),
             ("/tcs/trips/settings", "trip-settings", "fa-gear", "Trip Settings")]
-    return theme.nav_brand("TCS") + "".join(
+    return theme.nav_brand("TCS", logo="/static/img/tcs-logo.png") + "".join(
         f'<a href="{href}" class="ffc-link{" active" if key == active else ""}"><i class="fa-solid {icon}"></i>{label}</a>'
         for href, key, icon, label in tabs)
 
@@ -82,7 +101,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-"""  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
+"""  + theme.FAVICON_TCS + theme.THEME_HEAD + r"""  <style>
 """ + SHARED_CSS + NAV_CSS + r"""  </style>
 </head>
 <body>
@@ -95,7 +114,6 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
         </div>
         <div class="ffc-nav-right">
           <span class="ffc-nav-note" id="sub" hidden>Latest fleet snapshot</span>
-          <button id="refresh" class="ffc-link" title="Reload the stored snapshot"><i class="fa-solid fa-rotate"></i>Refresh</button>
           <button id="export" class="ffc-btn"><i class="fa-solid fa-file-excel"></i><span>Export to Excel</span></button>
           <button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
         </div>
@@ -108,8 +126,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
           <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-ink3 text-sm"></i>
           <input id="q" class="field w-full" style="padding-left:2rem" placeholder="Search vehicle name / plate / location..." autocomplete="off">
         </div>
-        <select id="f-move" class="field"><option value="">Motion: all</option><option value="Moving">Moving</option><option value="Parked">Parked</option></select>
-        <select id="f-online" class="field"><option value="">Status: all</option><option value="online">Online</option><option value="engine">Engine</option><option value="ack">Idle</option><option value="offline">Offline</option></select>
+        <select id="f-status" class="field" title="Offline vehicles are hidden unless chosen here"><option value="">Status: reporting</option><option value="all">Status: all (incl. offline)</option><option value="Moving">Moving</option><option value="Idle">Idle</option><option value="Parked">Parked</option><option value="Offline">Offline</option></select>
         <select id="f-ign" class="field"><option value="">Ignition: all</option><option value="on">On</option><option value="off">Off</option></select>
         <div class="report-bar" id="reportBar">
           <i class="fa-solid fa-file-excel" style="color:var(--ink3);font-size:13.1px"></i>
@@ -132,11 +149,11 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
               <th data-k="name">Vehicle</th>
               <th data-k="time">Date / Time</th>
               <th data-k="ignition">Ignition</th>
-              <th data-k="speed_status">Speed</th>
+              <th data-k="speed" style="text-align:right">Speed (kph)</th>
               <th data-k="odometer">Odometer</th>
               <th data-k="lat">Lat / Lng</th>
               <th data-k="location">Location</th>
-              <th data-k="online">Status</th>
+              <th data-k="status">Status</th>
             </tr>
           </thead>
           <tbody id="rows">
@@ -152,7 +169,8 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
 <script>
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let DATA = [];
-  let sortKey = 'name', sortDir = 1;
+  let sortKey = 'status', sortDir = 1;   // default: Moving, Idle, Parked, Offline; newest packet first in each
+  const STATUS_RANK = {Moving: 0, Idle: 1, Parked: 2, Offline: 3};
   let retries = 0;
   let selectedId = null, selectedName = null;
 
@@ -162,10 +180,9 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
     return (isFinite(n) ? n.toLocaleString(undefined, {maximumFractionDigits: 2}) : r.odometer) + ' ' + (r.odometer_unit || '');
   }
   function fmtSpeed(r) {
-    const cls = r.speed_status === 'Moving' ? 'pill-move' : 'pill-park';
-    const label = r.speed_status === '-' ? '-' : r.speed_status;
-    const spd = (r.speed_status === 'Moving') ? ` <span class="text-ink2">${esc(r.speed)} ${esc(r.speed_unit||'')}</span>` : '';
-    return `<span class="pill ${cls}">${esc(label)}</span>${spd}`;
+    if (r.speed_status === '-' || r.speed === null || r.speed === undefined || r.speed === '') return '-';
+    const n = Number(r.speed);
+    return isFinite(n) ? n.toLocaleString(undefined, {maximumFractionDigits: 1}) : esc(r.speed);
   }
   function fmtIgn(r) {
     const v = String(r.ignition ?? '-').toLowerCase();
@@ -182,14 +199,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
     return `${D} ${months[Mo-1]} ${Y}, ${h}:${Mi} ${ap} PKT`;
   }
   function statusPill(s) {
-    return s==='online' ? 'pill-online' : s==='engine' ? 'pill-engine'
-         : s==='ack' ? 'pill-ack' : s==='blocked' ? 'pill-blocked' : 'pill-offline';
-  }
-  function statusLabel(s) {
-    if (s==='ack') return 'Idle';
-    if (s==='engine') return 'Engine';
-    if (s==='blocked') return 'Blocked';
-    return s || '-';
+    return {Moving: 'pill-st-moving', Idle: 'pill-st-idle', Parked: 'pill-st-parked', Offline: 'pill-st-offline'}[s] || 'pill-park';
   }
   function ignState(r) {
     const v = String(r.ignition ?? '').toLowerCase();
@@ -200,13 +210,12 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
 
   function render() {
     const q = document.getElementById('q').value.trim().toLowerCase();
-    const fm = document.getElementById('f-move').value;
-    const fo = document.getElementById('f-online').value;
+    const fs = document.getElementById('f-status').value;
     const fi = document.getElementById('f-ign').value;
 
     let rows = DATA.filter(r => {
-      if (fm && r.speed_status !== fm) return false;
-      if (fo && String(r.online) !== fo) return false;
+      if (!fs) { if (r.status === 'Offline') return false; }   // default: only vehicles reporting now
+      else if (fs !== 'all' && r.status !== fs) return false;
       if (fi && ignState(r) !== fi) return false;
       if (q) {
         const hay = (r.name + ' ' + (r.location||'') + ' ' + (r.lat||'') + ' ' + (r.lng||'')).toLowerCase();
@@ -217,7 +226,9 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
 
     rows.sort((a, b) => {
       let x = a[sortKey], y = b[sortKey];
-      if (sortKey === 'odometer' || sortKey === 'lat' || sortKey === 'time') { x = Number(x)||0; y = Number(y)||0; if(sortKey==='time'){x=a.timestamp||0;y=b.timestamp||0;} }
+      if (sortKey === 'status') { x = STATUS_RANK[a.status] ?? 9; y = STATUS_RANK[b.status] ?? 9;
+        if (x === y) return ((b.timestamp||0) - (a.timestamp||0)) || String(a.name ?? '').localeCompare(String(b.name ?? ''), undefined, {numeric: true}); }
+      else if (sortKey === 'odometer' || sortKey === 'speed' || sortKey === 'lat' || sortKey === 'time') { x = Number(x)||0; y = Number(y)||0; if(sortKey==='time'){x=a.timestamp||0;y=b.timestamp||0;} }
       else { x = String(x ?? '').toLowerCase(); y = String(y ?? '').toLowerCase(); }
       return x < y ? -sortDir : x > y ? sortDir : 0;
     });
@@ -232,14 +243,18 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
           <td class="font-bold text-ink">${esc(r.name)}</td>
           <td class="mono">${esc(r.time)}</td>
           <td>${fmtIgn(r)}</td>
-          <td>${fmtSpeed(r)}</td>
+          <td class="mono num">${fmtSpeed(r)}</td>
           <td class="mono">${esc(fmtOdo(r))}</td>
           <td class="mono">${r.lat ?? '-'}, ${r.lng ?? '-'}</td>
           <td class="loc">${esc(r.location)}</td>
-          <td><span class="pill ${statusPill(r.online)}">${esc(statusLabel(r.online))}</span></td>
+          <td><span class="pill ${statusPill(r.status)}">${esc(r.status || '-')}</span></td>
         </tr>`).join('');
     }
-    document.getElementById('count').textContent = `${rows.length} of ${DATA.length} vehicles`;
+    const off = DATA.filter(r => r.status === 'Offline').length;
+    document.getElementById('count').innerHTML =
+      `<span style="color:var(--ok-deep)">${DATA.length - off} live</span>, `
+      + `<span style="color:var(--danger-deep)">${off} offline</span>`
+      + ` <span class="text-ink3">showing ${rows.length}</span>`;
   }
 
   function updateGenBtn() {
@@ -248,22 +263,47 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
     document.getElementById('selVehicle').textContent = on ? selectedName : '';
   }
 
-  async function load() {
+  // Live: the page polls our server's warm cache; while it does, the server keeps that cache fresh from
+  // FleetView every live_sec seconds (fleetview_archive.live_refresh). Paused while the tab is hidden.
+  let liveSec = 30, liveTimer = null;
+  function fmtClock(iso) {
+    const m = String(iso || '').match(/T(\d{2}):(\d{2}):(\d{2})/);
+    if (!m) return '';
+    let h = +m[1] % 12; if (h === 0) h = 12;
+    return `${h}:${m[2]}:${m[3]} ${+m[1] < 12 ? 'AM' : 'PM'}`;
+  }
+  function scheduleLive() {
+    clearTimeout(liveTimer);
+    if (!document.hidden) liveTimer = setTimeout(() => load(true), Math.max(5, Math.min(liveSec, 30)) * 1000);
+  }
+  async function load(quiet) {
     try {
       const res = await fetch('/api/tcs/devices');
       const data = await res.json();
       DATA = data.rows || [];
+      if (data.live_sec) liveSec = data.live_sec;
       const sub = document.getElementById('sub');
-      if (data.fetched_at) sub.textContent = `Snapshot taken ${fmtStamp(data.fetched_at)}` + (data.error ? ` · latest refresh failed, retrying: ${data.error}` : '');
+      if (data.live_at) {
+        const stale = !!data.live_error;
+        sub.innerHTML = `<span class="live-dot${stale ? ' stale' : ''}"></span>Live, updated ${esc(fmtClock(data.live_at))}`
+          + (stale ? `, FleetView not answering, retrying` : '');
+        sub.title = stale ? data.live_error : `Refreshes every ${liveSec}s`;
+      } else if (data.fetched_at) sub.textContent = `Snapshot taken ${fmtStamp(data.fetched_at)}, going live...`;
       else if (data.error) sub.textContent = `No snapshot yet: ${data.error}`;
       else sub.textContent = 'Waiting for first snapshot...';
+      sub.hidden = false;
 
-      if (!DATA.length && retries < 10) { retries++; setTimeout(load, 4000); }  // first fetch still building; polls OUR cache, not FleetView
+      // no live data yet: ask again soon (the server is fetching it now)
+      if (!data.live_at && retries < 10) { retries++; clearTimeout(liveTimer); liveTimer = setTimeout(() => load(true), 4000); }
+      else scheduleLive();
       render();
     } catch (e) {
+      if (quiet && DATA.length) { scheduleLive(); return; }   // keep the last rows on a blip
       document.getElementById('rows').innerHTML = `<tr><td colspan="9" class="text-center text-danger py-10">${esc(e.message)}</td></tr>`;
+      scheduleLive();
     }
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); else clearTimeout(liveTimer); });
 
   // ---- single-vehicle selection + shortcut report ----
   document.getElementById('rows').addEventListener('change', e => {
@@ -306,7 +346,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
       a.click();
       a.remove();
       URL.revokeObjectURL(a.href);
-      showToast(`${selectedName} — ${days}-day report downloaded`);
+      showToast(`${selectedName}: ${days}-day report downloaded`);
     } catch (err) {
       showToast(`Error: ${err.message}`, true);
     } finally {
@@ -315,15 +355,13 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   });
 
   document.getElementById('q').addEventListener('input', render);
-  document.getElementById('f-move').addEventListener('change', render);
-  document.getElementById('f-online').addEventListener('change', render);
+  document.getElementById('f-status').addEventListener('change', render);
   document.getElementById('f-ign').addEventListener('change', render);
-  document.getElementById('refresh').addEventListener('click', () => { retries = 0; load(); });
   document.getElementById('export').addEventListener('click', () => { window.location = '/api/tcs/export-xlsx'; });
   document.querySelectorAll('thead th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
     if (!k) return;   // checkbox column header is not sortable
-    if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; }
+    if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'time' ? -1 : 1; }   // time: newest first
     render();
   }));
 

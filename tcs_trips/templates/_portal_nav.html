@@ -12,6 +12,8 @@
 .pn-brand{display:flex;align-items:center;gap:.5rem;margin-right:1.25rem;color:#fff;text-decoration:none}
 .pn-brand img{height:30px;width:30px}
 .pn-brand span{font-family:'Josefin Sans',system-ui,sans-serif;font-weight:600;letter-spacing:.03em;font-size:18.4px;padding-top:3px;white-space:nowrap;color:#fff}
+.pn-brand img.pn-client{height:22px;width:auto;flex:none;margin-left:.35rem;margin-top:-3px}
+.pn-brand span:has(img.pn-client){display:inline-flex;align-items:center}
 .pn-brand b{color:#C8102E;font-weight:600;margin:0 .15rem}
 .pn-link{font-family:'Josefin Sans',system-ui,sans-serif;font-size:15px;color:rgba(255,255,255,.55);padding:.5rem .85rem;margin:0 .1rem;border-radius:.4rem;text-decoration:none;white-space:nowrap;border:0;background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:.45rem}
 .pn-link:hover{background:rgba(255,255,255,.08);color:#fff}
@@ -29,7 +31,7 @@
 <header class="pn" role="navigation" aria-label="TCS portal">
   <div class="pn-in">
     <div class="pn-l">
-      <a class="pn-brand" href="/"><img src="/static/img/tpl-logo.svg" alt="TPL Trakker"><span>Trakker <b>|</b> TCS</span></a>
+      <a class="pn-brand" href="/"><img src="/static/img/tpl-logo.svg" alt="TPL Trakker"><span>Trakker <b>|</b> <img class="pn-client" src="/static/img/tcs-logo.png" alt="TCS"></span></a>
       <a class="pn-link" href="/tcs"><i class="fa-solid fa-satellite-dish"></i>Data Stream</a>
       <a class="pn-link" href="/tcs/summary"><i class="fa-solid fa-table-list"></i>Daily Summary</a>
       <a class="pn-link{% if nav_active == 'trips' %} active{% endif %}" href="{{ s.base }}/"><i class="fa-solid fa-route"></i>Trip Report</a>

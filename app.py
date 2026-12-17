@@ -3487,7 +3487,7 @@ def tcs():
 def api_tcs_devices():
     """Latest stored FleetView snapshot (rows + meta). Reads the warm cache / store only - never calls
     FleetView on a page hit - and never exposes the user_api_hash."""
-    return jsonify(fleetview_archive.get_rows())
+    return jsonify(fleetview_archive.get_rows(viewer=True))
 
 
 # Columns for the FleetView Stream table and its Excel export, in one place.
@@ -3495,7 +3495,7 @@ TCS_COLUMNS = [
     ("Vehicle",            22, "left",   False, None),
     ("Date / Time",        22, "left",   False, None),
     ("Ignition",           12, "center", False, None),
-    ("Speed",              14, "left",   False, None),
+    ("Speed (kph)",        12, "right",  False, None),
     ("Odometer",           16, "right",  False, None),
     ("Latitude",           13, "right",  False, "0.000000"),
     ("Longitude",          13, "right",  False, "0.000000"),
@@ -3507,9 +3507,8 @@ TCS_COLUMNS = [
 def _tcs_export_row(r):
     odo = r.get("odometer")
     odo_txt = "-" if odo in (None, "-", "") else f"{odo} {r.get('odometer_unit', '')}".strip()
-    spd = r.get("speed_status", "-")
-    if spd == "Moving":
-        spd = f"Moving ({r.get('speed')} {r.get('speed_unit', '')})".strip()
+    spd = r.get("speed")
+    spd = "-" if r.get("speed_status") == "-" or spd in (None, "") else spd
     lat = r.get("lat")
     lng = r.get("lng")
     return [
@@ -3521,7 +3520,7 @@ def _tcs_export_row(r):
         float(lat) if isinstance(lat, (int, float)) else (lat if lat not in (None, "") else "-"),
         float(lng) if isinstance(lng, (int, float)) else (lng if lng not in (None, "") else "-"),
         r.get("location", "-"),
-        r.get("online", "-"),
+        r.get("status") or "-",
     ]
 
 

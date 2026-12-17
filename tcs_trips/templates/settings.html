@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("tcs-theme")||"dark");}catch(e){}</script><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings — {{ s.report_title }} | TPL Trakker</title>
+<link rel="icon" type="image/png" href="/static/img/tcs-icon.png">
+<title>Settings, {{ s.report_title }} | TPL Trakker</title>
 <style>
 :root,[data-theme="dark"]{color-scheme:dark;--bg:#0f1013;--card:#1b1c21;--card-2:#202127;--border:#2a2c33;--border-2:#363842;--text:#f1f0ec;--text-2:#aeb0ba;--muted:#777a86;--brand:#e8343a;--good:#3cb46e;--hdr:linear-gradient(180deg,#17181c,#0f1013);--hdr-text:var(--text);--link:#2f8fcf}
 [data-theme="light"]{color-scheme:light;--bg:#f4f4f2;--card:#fff;--card-2:#f1f1ee;--border:#e2e1dc;--border-2:#cfcec8;--text:#141414;--text-2:#4d4d4a;--muted:#7a7a76;--brand:#d9363c;--good:#1f8f4e;--hdr:#fff;--hdr-text:var(--text);--link:#2a78d6}
@@ -26,13 +27,13 @@ td input{width:110px}code{background:var(--card-2);padding:1px 5px;border-radius
 {% if saved %}<div class="ok">Settings saved.</div>{% endif %}
 
 <form method="post" enctype="multipart/form-data" class="card">
-  <h2>Customer branding</h2><div class="desc">TPL Trakker branding stays fixed. Change the customer name, unit and logo here — the report header, title and footer update automatically.</div>
+  <h2>Customer branding</h2>
   <div class="grid">
     <div><label>Customer name</label><input type="text" name="customer_name" value="{{ s.customer_name }}" required></div>
     <div><label>Customer unit / department</label><input type="text" name="customer_unit" value="{{ s.customer_unit }}" placeholder="e.g. Line-Haul Operations"></div>
     <div><label>Report title</label><input type="text" name="report_title" value="{{ s.report_title }}"></div>
     <div><label>Customer logo (PNG / SVG / JPG, max 4 MB)</label><input type="file" name="customer_logo" accept=".png,.jpg,.jpeg,.svg,.webp">
-      {% if s.customer_logo %}<img class="logo-prev" src="{{ url_for('static', filename=s.customer_logo) }}" alt="logo"><div class="chk"><input type="checkbox" name="remove_logo" id="rm"><label for="rm" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-2)">Remove customer logo</label></div>{% else %}<div class="hint" style="margin-top:6px">No logo uploaded — customer name is shown as text.</div>{% endif %}
+      {% if s.customer_logo %}<img class="logo-prev" src="{{ url_for('static', filename=s.customer_logo) }}" alt="logo"><div class="chk"><input type="checkbox" name="remove_logo" id="rm"><label for="rm" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-2)">Remove customer logo</label></div>{% else %}<div class="hint" style="margin-top:6px">No logo uploaded: customer name is shown as text.</div>{% endif %}
     </div>
   </div>
   <div class="chk"><input type="checkbox" name="sample_data" id="sd" {% if s.sample_data == '1' %}checked{% endif %}><label for="sd" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-2)">Show "sample dataset" notice on the report</label></div>
@@ -41,13 +42,13 @@ td input{width:110px}code{background:var(--card-2);padding:1px 5px;border-radius
 </form>
 
 <div class="card" id="syncCard">
-  <h2>FleetView data feed</h2><div class="desc">Vehicles and GPS positions come from FleetView, the same API the Data Stream and Daily Summary use. Yesterday arrives with the nightly Daily Summary run, missing days are filled in automatically, and today is refreshed every {{ sync.today_refresh_min or "—" }} min. A vehicle-list upload on the report still overrides home pump / city / driver.</div>
+  <h2>FleetView data feed</h2><div class="desc">Vehicles and GPS positions come from FleetView, the same API the Data Stream and Daily Summary use. Yesterday arrives with the nightly Daily Summary run, missing days are filled in automatically, and today is refreshed every {{ sync.today_refresh_min or "–" }} min. A vehicle-list upload on the report still overrides home pump / city / driver.</div>
   <table><tbody>
     <tr><td style="width:220px">FleetView</td><td>{% if sync.configured %}Connected{% else %}<b style="color:var(--brand)">Not configured</b>: set FLEETVIEW_EMAIL / FLEETVIEW_PASSWORD (or FLEETVIEW_HASH) in .env{% endif %}</td></tr>
     <tr><td>Status</td><td id="syncState">{% if sync.running %}Syncing: {{ sync.step }}{% else %}Idle{% endif %}</td></tr>
-    <tr><td>Vehicles / positions</td><td>{{ "{:,}".format(sync.vehicles or 0) }} vehicles · {{ "{:,}".format(sync.positions or 0) }} positions</td></tr>
+    <tr><td>Vehicles / positions</td><td>{{ "{:,}".format(sync.vehicles or 0) }} vehicles, {{ "{:,}".format(sync.positions or 0) }} positions</td></tr>
     <tr><td>Days stored</td><td>{{ (sync.synced_days or [])|length }} of {{ sync.keep_days }}{% if sync.synced_days %} (latest {{ sync.synced_days[0] }}){% endif %}</td></tr>
-    <tr><td>Last sync</td><td>{{ sync.last_sync or "—" }}{% if sync.today_synced_at %} · today refreshed {{ sync.today_synced_at }}{% endif %}</td></tr>
+    <tr><td>Last sync</td><td>{{ sync.last_sync or "–" }}{% if sync.today_synced_at %}, today refreshed {{ sync.today_synced_at }}{% endif %}</td></tr>
     {% if sync.last_error %}<tr><td>Last error</td><td style="color:var(--brand)">{{ sync.last_error }}</td></tr>{% endif %}
   </tbody></table>
   <button class="btn primary" type="button" id="btnSync" {% if not sync.configured %}disabled{% endif %}>Sync now</button>
@@ -63,7 +64,7 @@ td input{width:110px}code{background:var(--card-2);padding:1px 5px;border-radius
 </script>
 
 <form method="post" action="{{ url_for('save_params') }}" class="card">
-  <h2>Fence engine parameters</h2><div class="desc">Thresholds used to stitch trips from raw positions. Re-run the engine after changing them to rebuild trips, dwell and exceptions.{% if last_run %} Last run: {{ last_run.ran_at }} — {{ "{:,}".format(last_run.positions) }} positions → {{ last_run.trips }} trips, {{ last_run.exceptions }} exceptions in {{ last_run.seconds }}s.{% endif %}</div>
+  <h2>Fence engine parameters</h2><div class="desc">Thresholds used to stitch trips from raw positions. Re-run the engine after changing them to rebuild trips, dwell and exceptions.{% if last_run %} Last run: {{ last_run.ran_at }} | {{ "{:,}".format(last_run.positions) }} positions → {{ last_run.trips }} trips, {{ last_run.exceptions }} exceptions in {{ last_run.seconds }}s.{% endif %}</div>
   <table><thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Description</th></tr></thead><tbody>
   {% for p in params %}<tr><td><code>{{ p.key }}</code></td><td><input type="number" step="any" name="p_{{ p.key }}" value="{{ p.value }}"></td><td>{{ p.unit }}</td><td style="color:var(--text-2)">{{ p.description }}</td></tr>{% endfor %}
   </tbody></table>

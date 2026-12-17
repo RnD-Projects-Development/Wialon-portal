@@ -142,6 +142,18 @@ FAVICON_TPL = _favicon_file("static/img/tpl-logo.svg")
 FAVICON_SHIELD = FAVICON_CHART = FAVICON_TPL
 
 
+def _favicon_png(path):
+    """A PNG browser-tab icon, inlined as a data URI for the same reason as _favicon_file."""
+    import base64
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), path), "rb") as f:
+        data = base64.b64encode(f.read()).decode("ascii")
+    return f'  <link rel="icon" type="image/png" href="data:image/png;base64,{data}">\n'
+
+
+# The TCS pages' tab shows TCS's own mark (static/img/tcs-icon.png, cut from tcs_trips' customer logo)
+FAVICON_TCS = _favicon_png("static/img/tcs-icon.png")
+
+
 THEME_HEAD = f"""  <script>
     // Semantic colour names for the utility classes; see theme.py for what each one is for.
     // Text sizes are fixed pixels, as on FFC (Bootstrap at 16px): the same on every screen. Layout and
@@ -232,6 +244,8 @@ THEME_HEAD = f"""  <script>
     .ffc-brand img {{ height: 30px; width: 30px; flex: none; }}
     .ffc-brand-text {{ font-family: 'Josefin Sans', system-ui, sans-serif; font-weight: 600; letter-spacing: 0.03em;
       font-size: 18.4px; padding-top: 3px; white-space: nowrap; color: #FFFFFF; }}
+    .ffc-brand-text img.ffc-brand-client {{ height: 22px; width: auto; flex: none; margin-left: 0.35rem; margin-top: -3px; }}
+    .ffc-brand-text:has(img.ffc-brand-client) {{ display: inline-flex; align-items: center; }}
     .ffc-brand-text .sep {{ color: var(--brand); margin: 0 0.15rem; }}
     .ffc-link {{ font-family: 'Josefin Sans', system-ui, sans-serif; font-size: 15px; color: rgba(255, 255, 255, 0.55);
       padding: 0.5rem 0.85rem; margin: 0 0.1rem; border-radius: 0.4rem; border: 0; background: transparent; cursor: pointer;
@@ -538,9 +552,11 @@ def side_menu(brand_html, body_html, foot_html):
 
 
 # FFC's navbar brand: the TPL logo and "TPL Trakker | name", as on FFC's own pages
-def nav_brand(name):
+def nav_brand(name, logo=None):
+    """The navbar brand: TPL Trakker | <client>. With logo, the client is shown as its logo image."""
+    client = (f'<img class="ffc-brand-client" src="{logo}" alt="{name}">' if logo else name)
     return ('<a class="ffc-brand" href="/"><img src="/static/img/tpl-logo.svg" alt="TPL Trakker">'
-            f'<span class="ffc-brand-text">TPL Trakker <span class="sep">|</span> {name}</span></a>')
+            f'<span class="ffc-brand-text">TPL Trakker <span class="sep">|</span> {client}</span></a>')
 
 
 # ---------------------------------------------------------------------------------------------- clients
