@@ -905,7 +905,7 @@ $('mapTrip').addEventListener('change',e=>{ if(e.target.value) showTripOnMap(e.t
 function clearTrip(){ if(MAPLAYERS.trip){ MAP.removeLayer(MAPLAYERS.trip); MAPLAYERS.trip=null; } $('mapTripInfo').textContent='No trip selected.'; }
 async function showTripOnMap(id,switchTab=true){
   if(switchTab) showPanel('map'); if(!MAP) initMap();
-  const r=await fetch(BASE+'/api/trips/'+id); if(!r.ok) return; const t=await r.json();
+  const r=await fetch(BASE+'/api/trips/'+id,{cache:'no-store'}); if(!r.ok) return; const t=await r.json();
   if(MAPLAYERS.trip) MAP.removeLayer(MAPLAYERS.trip);
   const g=L.layerGroup(); const pts=t.track.map(p=>[p.lat,p.lon]);
   if(pts.length){ L.polyline(pts,{color:C.s2,weight:3,opacity:.9}).addTo(g);
