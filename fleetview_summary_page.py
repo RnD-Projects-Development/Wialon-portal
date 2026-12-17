@@ -23,7 +23,7 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-"""  + theme.FAVICON_CHART + theme.THEME_HEAD + r"""  <style>
+"""  + theme.FAVICON_TCS + theme.THEME_HEAD + r"""  <style>
 """ + SHARED_CSS + NAV_CSS + date_picker.STYLES + r"""
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; }
     .tile { padding: 0.85rem 1rem; border-radius: 1rem; cursor: default; }

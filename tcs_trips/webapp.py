@@ -75,13 +75,20 @@ def migrate():
     """Create any missing tables/columns so an older tcs_trips.db keeps working after an update."""
     if not os.path.exists(DB_PATH):
         return
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=30)   # wait out a sync / engine run instead of failing
     try:
         con.executescript(open(os.path.join(BASE, "schema.sql"), encoding="utf-8").read())   # CREATE TABLE IF NOT EXISTS …
         for table, col, decl in NEW_COLUMNS:
             cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
             if cols and col not in cols:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        # parameters of removed rules (SLA, route deviation) are dropped from older databases. Best effort:
+        # a busy database (a sync or engine run holding it) must never stop the report from starting.
+        try:
+            con.execute("DELETE FROM params WHERE key IN ('SLA_TOL','CORRIDOR_KM','CORRIDOR_MIN','PLAN_SPEED_KMH')")
+            con.execute("UPDATE params SET description=?, unit='h' WHERE key='TURNAROUND_H'", (fence_engine.DEFAULT_PARAMS["TURNAROUND_H"][2],))
+        except sqlite3.OperationalError as e:
+            print(f"[TCS trips] parameter clean-up skipped ({e}); retried next start")
         existing = {r[0] for r in con.execute("SELECT key FROM params")}
         con.executemany("INSERT INTO params(key,value,unit,description) VALUES (?,?,?,?)",
                         [(k, v[0], v[1], v[2]) for k, v in fence_engine.DEFAULT_PARAMS.items() if k not in existing])
@@ -344,12 +351,20 @@ def _cache_put(key, resp):
     return hit
 
 
+def _pending_view():
+    """Home base asked for while the engine is running (feed.PENDING_ANCHOR). The other set is already stored
+    in rt_alt, so the report shows it at once; the database itself is swapped when the run ends."""
+    want = feed.PENDING_ANCHOR[0]
+    return want if want is not None and want != _anchor() and _alt_ready(want) else None
+
+
 @app.get("/api/data")
 def api_data():
-    key = _data_key()
+    pend = _pending_view()
+    key = _data_key(pend)
     hit = _DATA_CACHE.get(key)
     if hit is None:
-        hit = _cache_put(key, _build_api_data())
+        hit = _cache_put(key, _build_api_data(alt=pend is not None))
     etag, raw, gz = hit
     if etag in (request.headers.get("If-None-Match") or ""):
         r = app.response_class(status=304)
@@ -496,19 +511,6 @@ def api_trip(tid):
     t["track"] = rows("SELECT ts,lat,lon,speed_kmh FROM positions WHERE vehicle_id=? AND ts BETWEEN ? AND ? ORDER BY ts",
                       (x["vehicle_id"], x["start_ts"], x["end_ts"] or x["start_ts"]))
     return jsonify(t)
-
-
-@app.get("/api/lanes/summary")
-def api_lanes_summary():
-    where, args = trip_filter_sql()
-    return jsonify(rows(f"""
-        SELECT t.origin, t.dest, t.origin||'→'||t.dest AS lane, count(*) AS trips, l.distance_km AS plan_km, l.sla_hours AS sla,
-               round(avg(t.tat_hours),2) AS avg_tat, round(max(t.tat_hours),2) AS max_tat,
-               round(100.0*sum(t.status='On Time')/nullif(sum(t.status<>'Open / Outside Fence'),0),1) AS on_time_pct,
-               sum(t.status='SLA Breach') AS breaches, round(avg(t.avg_speed_kmh),1) AS avg_speed,
-               (SELECT count(*) FROM exceptions e JOIN trips x ON x.id=e.trip_id WHERE x.origin=t.origin AND x.dest=t.dest) AS exceptions
-        FROM trips t LEFT JOIN lanes l ON l.origin=t.origin AND l.dest=t.dest
-        WHERE {where} AND t.dest IS NOT NULL GROUP BY t.origin, t.dest ORDER BY trips DESC""", args))
 
 
 @app.get("/api/hubs/dwell")
@@ -817,7 +819,7 @@ def fuel_upload():
     # header row = first row that has a vehicle and a litres column
     hi = next((i for i, r in enumerate(data[:10]) if _col(r, "vehicle") is not None and _col(r, "liters") is not None), None)
     if hi is None:
-        return jsonify({"error": "could not find header row — need columns like Vehicle/Plate, Date, Liters, Amount"}), 400
+        return jsonify({"error": "could not find header row: need columns like Vehicle/Plate, Date, Liters, Amount"}), 400
     hdr = data[hi]; ci = {k: _col(hdr, k) for k in FUEL_COLS}
     if ci["ts"] is None or ci["amount"] is None:
         return jsonify({"error": f"missing Date or Amount column; headers seen: {[str(h) for h in hdr]}"}), 400
@@ -880,7 +882,9 @@ def api_fuel_delete():
 
 @app.get("/api/settings/anchor")
 def api_anchor_get():
-    return jsonify({"anchor": "office" if (one("SELECT value FROM params WHERE key='RT_ANCHOR'") or {"value": 0})["value"] == 1 else "pump"})
+    pend = feed.PENDING_ANCHOR[0]
+    val = pend if pend is not None else _anchor()
+    return jsonify({"anchor": "office" if val == 1 else "pump", "pending": pend is not None})
 
 
 @app.post("/api/settings/anchor")
@@ -972,7 +976,7 @@ def export_xlsx():
     def sheet(title, columns, data, first=False):
         ws = wb.active if first else wb.create_sheet()
         ws.title = title[:31]
-        ws.append([f"{s['customer_name']} — {s['report_title']}  |  {f} to {t}  |  TPL Trakker"])
+        ws.append([f"{s['customer_name']} | {s['report_title']}  |  {f} to {t}  |  TPL Trakker"])
         ws["A1"].font = Font(bold=True, size=12)
         ws.append([])
         ws.append(columns)
@@ -994,15 +998,15 @@ def export_xlsx():
                             (SELECT group_concat(code, '; ') FROM fences WHERE type='Fuel' AND code IN (t.origin, t.dest)) AS fuel_stops
                      FROM trips t JOIN vehicles v ON v.id=t.vehicle_id WHERE {where} ORDER BY t.start_ts""", args)
     sheet("Trips", ["Vehicle", "Driver", "Start (fence exit)", "End (fence entry)", "Origin", "Destination", "Leg #", "Start ODO", "End ODO", "Vehicle type", "Planned km", "Actual km",
-                    "SLA h", "TAT h", "Avg km/h", "Origin dwell h", "Status", "Night departure", "Via", "Touches pump", "Pump fence", "Exceptions", "Unauthorized stops", "System ref (leg)", "System ref (round trip)"],
-          [[x["plate"], x["driver"], x["start_ts"], x["end_ts"], x["origin"], x["dest"], x["leg_no"], x["start_odo"], x["end_odo"], x["vtype"], x["plan_km"], x["actual_km"], x["sla_hours"], x["tat_hours"],
-            x["avg_speed_kmh"], x["orig_dwell_hours"], x["status"], "Yes" if x["night_departure"] else "No", x["via"], "Yes" if x["fuel_stops"] else "No", x["fuel_stops"], x["exc"], x["stops"], x["id"], x["round_trip_id"]] for x in trips], first=True)
+                    "TAT h", "Avg km/h", "Origin dwell h", "Status", "Night departure", "Via", "Touches pump", "Pump fence", "Exceptions", "System ref (leg)", "System ref (round trip)"],
+          [[x["plate"], x["driver"], x["start_ts"], x["end_ts"], x["origin"], x["dest"], x["leg_no"], x["start_odo"], x["end_odo"], x["vtype"], x["plan_km"], x["actual_km"], x["tat_hours"],
+            x["avg_speed_kmh"], x["orig_dwell_hours"], x["status"], "Yes" if x["night_departure"] else "No", x["via"], "Yes" if x["fuel_stops"] else "No", x["fuel_stops"], x["exc"], x["id"], x["round_trip_id"]] for x in trips], first=True)
 
     rts = rows("""SELECT r.*, v.plate, v.driver, (SELECT sum(liters) FROM fuel_transactions ft WHERE ft.round_trip_id=r.id) AS liters,
                          (SELECT sum(amount) FROM fuel_transactions ft WHERE ft.round_trip_id=r.id) AS amount
                   FROM round_trips r JOIN vehicles v ON v.id=r.vehicle_id WHERE substr(r.start_ts,1,10) BETWEEN ? AND ? AND coalesce(r.legs,0) > 0 ORDER BY r.start_ts""", (f, t))
-    sheet("Round Trips", ["Vehicle", "Driver", "Home office", "Home base (start)", "Start", "Home base (end)", "End", "Start ODO", "End ODO", "Hours", "Legs", "km", "On-time legs", "SLA breach legs", "Exceptions", "Liters", "Amount (PKR)", "km / L", "PKR / km", "Status", "System ref"],
-          [[x["plate"], x["driver"], x["home_fence"], x["start_fence"], x["start_ts"], x["end_fence"], x["end_ts"], x["start_odo"], x["end_odo"], x["hours"], x["legs"], x["km"], x["on_time_legs"], x["breach_legs"], x["exceptions"],
+    sheet("Round Trips", ["Vehicle", "Driver", "Home office", "Home base (start)", "Start", "Home base (end)", "End", "Start ODO", "End ODO", "Hours", "Legs", "km", "Exceptions", "Liters", "Amount (PKR)", "km / L", "PKR / km", "Status", "System ref"],
+          [[x["plate"], x["driver"], x["home_fence"], x["start_fence"], x["start_ts"], x["end_fence"], x["end_ts"], x["start_odo"], x["end_odo"], x["hours"], x["legs"], x["km"], x["exceptions"],
             x["liters"], x["amount"], round(x["km"] / x["liters"], 2) if x["liters"] else None, round(x["amount"] / x["km"], 1) if x["amount"] and x["km"] else None, x["status"], x["id"]] for x in rts])
     fuel = rows("""SELECT ft.*, v.plate, v.driver FROM fuel_transactions ft JOIN vehicles v ON v.id=ft.vehicle_id WHERE substr(ft.ts,1,10) BETWEEN ? AND ? ORDER BY ft.ts""", (f, t))
     rt_start = {r["id"]: r["start_ts"] for r in rows("SELECT id, start_ts FROM round_trips")}
@@ -1014,15 +1018,6 @@ def export_xlsx():
                  FROM vehicles v LEFT JOIN round_trips r ON r.vehicle_id=v.id AND substr(r.start_ts,1,10) BETWEEN ? AND ? AND coalesce(r.legs,0) > 0 GROUP BY v.id ORDER BY v.id""", (f, t, f, t, f, t))
     sheet("Vehicle Fuel Summary", ["Vehicle", "Driver", "City / Region", "Home pump", "Round trips", "km", "Liters", "Amount (PKR)", "km / L", "PKR / km"],
           [[x["plate"], x["driver"], x["region"], x["home_fence"], x["rts"], x["km"], x["liters"], x["amount"], round(x["km"] / x["liters"], 2) if x["liters"] and x["km"] else None, round(x["amount"] / x["km"], 1) if x["amount"] and x["km"] else None] for x in vf])
-
-    lanes = rows(f"""SELECT t.origin||'→'||t.dest AS lane, fo.city||' → '||fd.city AS corridor, l.distance_km, count(*) AS n, l.sla_hours,
-                            round(avg(t.tat_hours),2) AS avg_tat, round(max(t.tat_hours),2) AS max_tat,
-                            round(100.0*sum(t.status='On Time')/nullif(sum(t.status<>'Open / Outside Fence'),0),1) AS on_time,
-                            sum(t.status='SLA Breach') AS breaches, round(avg(t.avg_speed_kmh),1) AS spd
-                     FROM trips t LEFT JOIN lanes l ON l.origin=t.origin AND l.dest=t.dest JOIN fences fo ON fo.code=t.origin JOIN fences fd ON fd.code=t.dest
-                     WHERE {where} AND t.dest IS NOT NULL GROUP BY t.origin, t.dest ORDER BY n DESC""", args)
-    sheet("Lanes & SLA", ["Lane", "Corridor", "Planned km", "Trips", "SLA h", "Avg TAT h", "Max TAT h", "On-time %", "SLA breaches", "Avg km/h"],
-          [[x["lane"], x["corridor"], x["distance_km"], x["n"], x["sla_hours"], x["avg_tat"], x["max_tat"], x["on_time"], x["breaches"], x["spd"]] for x in lanes])
 
     turn = one("SELECT value FROM params WHERE key='TURNAROUND_H'")["value"]
     hubs = rows("""SELECT v.fence_code, fc.name, fc.type, count(*) AS n, count(DISTINCT v.vehicle_id) AS veh, round(avg(v.dwell_hours),2) AS avg_d,

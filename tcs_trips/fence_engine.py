@@ -11,14 +11,15 @@ Rules (all thresholds come from the `params` table):
       The entry->exit interval is the dwell at that fence.
   03  The next confirmed entry into any other fence closes the trip (= trip end).
       A visit shorter than PASS_THROUGH_MIN is a "via" point and does not split the trip.
-  04  Origin->dest is matched to the lane table for planned km / SLA.
-      On Time <= SLA, Delayed <= SLA*(1+SLA_TOL), SLA Breach beyond that.
-  05  Stationary (speed < STOP_SPEED_KMH) for >= STOP_MIN minutes outside all fences
-      = Unauthorized Stop.
-  06  > CORRIDOR_KM from the origin->dest corridor line for >= CORRIDOR_MIN minutes
-      = Route Deviation.
-  07  Origin dwell > TURNAROUND_H = Late Departure on the next trip.
-  08  Stationary > ORPHAN_H outside any fence = Trip Not Closed (auto-flag).
+  04  Origin->dest is matched to the lane table for planned km only (road factor). A fence-to-fence trip
+      between cities is Completed; a same-city hop is Local. There is no SLA / on-time grading.
+  05  Stationary (speed < STOP_SPEED_KMH) for >= STOP_MIN minutes outside all fences = Unusual Stoppage
+      (inside a fuel or rest fence it is an approved stop, not an exception).
+  06  (removed: route deviation)   07  (removed: late departure)
+  07  Dwell inside a fence > TURNAROUND_H (Trip Settings, default 4 h) = Hub Dwell exception, on the trip that
+      leaves that fence. A vehicle still inside past the limit is shown live by the report.
+  08  Stationary > ORPHAN_H outside any fence closes the trip as "Open / Outside Fence" (a status, not an
+      exception). Exceptions raised: Hub Dwell, Unusual Stoppage and Overspeed.
   09  Round trip (vehicle-wise): the vehicle's HOME BASE is either its home fuel pump or its designated
       office (RT_ANCHOR selects which; both come from the vehicle list). Exit from the home base = round
       trip start (and first leg start); every fence-to-fence leg in between (offices and pumps alike) is
@@ -42,18 +43,14 @@ DEFAULT_PARAMS = {
     "EXIT_CONFIRM_M":   (500,  "m",         "Metres beyond fence boundary to confirm exit"),
     "PASS_THROUGH_MIN": (10,   "min",       "Visit shorter than this is a via point, not a trip end"),
     "STOP_SPEED_KMH":   (3,    "km/h",      "Speed below which the vehicle is stationary"),
-    "STOP_MIN":         (15,   "min",       "Stationary minutes outside fences to flag a stop"),
-    "CORRIDOR_KM":      (2,    "km",        "Lateral distance from corridor to flag deviation"),
-    "CORRIDOR_MIN":     (10,   "min",       "Minutes off corridor to flag deviation"),
-    "SLA_TOL":          (0.10, "ratio",     "Tolerance above SLA before breach"),
-    "TURNAROUND_H":     (4.0,  "h",         "Planned dwell at origin before departure"),
+    "STOP_MIN":         (15,   "min",       "Stationary minutes outside fences to flag an Unusual Stoppage"),
+    "TURNAROUND_H":     (4.0,  "h",         "Hub dwell limit: hours a vehicle may stay inside a fence before it is a Hub Dwell exception"),
     "ORPHAN_H":         (2.0,  "h",         "Stationary hours outside fences that auto-close a trip"),
     "SPEED_LIMIT_KMH":  (85,   "km/h",      "Overspeed threshold"),
     "NIGHT_START_H":    (23,   "h",         "Night window start"),
     "NIGHT_END_H":      (5,    "h",         "Night window end"),
-    "AUTO_LANE":        (1,    "flag",      "1 = derive planned km / SLA for origin-destination pairs with no configured lane"),
+    "AUTO_LANE":        (1,    "flag",      "1 = derive planned km for origin-destination pairs with no configured lane"),
     "ROAD_FACTOR":      (1.3,  "ratio",     "Road km ÷ straight-line km used for auto lanes"),
-    "PLAN_SPEED_KMH":   (55,   "km/h",      "Planning speed used to derive SLA for auto lanes"),
     "MIN_TRIP_KM":      (5,    "km",        "Ignore fence-to-fence movements shorter than this (same-city shuttles)"),
     "RT_ENABLED":       (1,    "flag",      "1 = build round trips: exit from the vehicle's home base opens one, entry back into it closes it"),
     "RT_ANCHOR":        (0,    "0/1",       "Round-trip home base: 0 = vehicle's home fuel pump, 1 = vehicle's designated office"),
@@ -212,10 +209,10 @@ def process_vehicle(vid, rows, fences, lanes, P, trip_seq, rt_seq=0, home_pump=N
         lane = lanes.get((t["origin"], dest)) if dest else None
         same_city = bool(dest) and fences[t["origin"]].city == fences[dest].city and fences[t["origin"]].city not in (None, "")
         if dest and not lane and P.get("AUTO_LANE", 1) and not same_city:
-            # no configured lane: derive planned km from straight line x road factor, SLA from planning speed
+            # no configured lane: derive planned km from straight line x road factor
             sl = haversine_km(fences[t["origin"]].lat, fences[t["origin"]].lon, fences[dest].lat, fences[dest].lon)
             if sl >= P.get("MIN_TRIP_KM", 5):
-                lane = {"distance_km": round(sl * P.get("ROAD_FACTOR", 1.3), 1), "sla_hours": round(sl * P.get("ROAD_FACTOR", 1.3) / P.get("PLAN_SPEED_KMH", 55), 2), "auto": True}
+                lane = {"distance_km": round(sl * P.get("ROAD_FACTOR", 1.3), 1), "auto": True}
         tat = (end - t["start"]).total_seconds() / 3600
         # Road factor: lane km / straight-line km, so path km approximates road km
         road_factor = 1.0
@@ -229,17 +226,13 @@ def process_vehicle(vid, rows, fences, lanes, P, trip_seq, rt_seq=0, home_pump=N
         if dest and km < 0.5:                      # sparse positions: no track between the two fences — use planned / straight-line distance
             sl = haversine_km(fences[t["origin"]].lat, fences[t["origin"]].lon, fences[dest].lat, fences[dest].lon)
             km = lane["distance_km"] if lane else round(sl * P.get("ROAD_FACTOR", 1.3), 1)
-        sla = lane["sla_hours"] if lane else None
+        sla = None                      # no SLA grading (removed from the TCS report)
         if status_override:
             status = status_override
         elif not lane:
-            status = "Local"            # short fence-to-fence hop (same city, e.g. office -> pump): no SLA applies
-        elif tat <= sla:
-            status = "On Time"
-        elif tat <= sla * (1 + P["SLA_TOL"]):
-            status = "Delayed"
+            status = "Local"            # short fence-to-fence hop (same city, e.g. office -> pump)
         else:
-            status = "SLA Breach"
+            status = "Completed"
         night = t["start"].hour >= P["NIGHT_START_H"] or t["start"].hour < P["NIGHT_END_H"]
         rec = {"id": tid, "vehicle_id": vid, "origin": t["origin"], "dest": dest, "start_ts": iso(t["start"]),
                "end_ts": iso(end), "plan_km": lane["distance_km"] if lane else None, "actual_km": round(km, 1),
@@ -252,7 +245,7 @@ def process_vehicle(vid, rows, fences, lanes, P, trip_seq, rt_seq=0, home_pump=N
         for s in t["stops"]:
             s["trip_id"] = tid; s.setdefault("kind", "Unauthorized"); s.setdefault("fence_code", None); stops.append(s)
             if s["kind"] == "Unauthorized" and s["minutes"] >= P["STOP_MIN"]:
-                excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Unauthorized Stop",
+                excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Unusual Stoppage",
                              "severity": "Serious" if s["minutes"] > 40 else "Warning",
                              "detail": f"Stopped {s['minutes']} min outside any fence at km {s['km_from_origin']:.0f}", "ts": s["ts"]})
         for e in t["exc"]:
@@ -262,30 +255,12 @@ def process_vehicle(vid, rows, fences, lanes, P, trip_seq, rt_seq=0, home_pump=N
             excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Overspeed",
                          "severity": "Critical" if t["max_speed"] >= 105 else "Warning",
                          "detail": f"Peak {t['max_speed']:.0f} km/h vs {P['SPEED_LIMIT_KMH']:.0f} km/h limit for ~{mins} min", "ts": t["over_ts"]})
-        if lane:
-            # deviation: max cross-track distance over consecutive points
-            run, run_start, worst = 0, None, 0.0
-            o, d = fences[t["origin"]], fences[dest]
-            for (pt_ts, la, lo) in t["pts"]:
-                x = cross_track_km(la, lo, o.lat, o.lon, d.lat, d.lon)
-                if x > P["CORRIDOR_KM"]:
-                    run += 1; run_start = run_start or pt_ts; worst = max(worst, x)
-                else:
-                    run, run_start = 0, None
-                if run_start and (pt_ts - run_start).total_seconds() / 60 >= P["CORRIDOR_MIN"] and not any(e["type"] == "Route Deviation" for e in excs if e["trip_id"] == tid):
-                    excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Route Deviation",
-                                 "severity": "Serious" if worst > 5 else "Warning",
-                                 "detail": f"{worst:.1f} km off approved corridor", "ts": iso(run_start)})
-        if t["orig_dwell"] is not None and t["orig_dwell"] > P["TURNAROUND_H"] and fences[t["origin"]].type != "Fuel":
-            excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Late Departure", "severity": "Warning",
-                         "detail": f"Dwell {t['orig_dwell']:.1f} h at {t['origin']} exceeded {P['TURNAROUND_H']:.1f} h planned turnaround", "ts": iso(t["start"])})
-        if status == "SLA Breach":
-            excs.append({"trip_id": tid, "vehicle_id": vid, "type": "SLA Breach",
-                         "severity": "Critical" if tat > sla * 1.3 else "Serious",
-                         "detail": f"TAT {tat:.1f} h vs SLA {sla:.1f} h (+{(tat / sla - 1) * 100:.0f}%)", "ts": iso(end)})
-        if status == "Open / Outside Fence":
-            excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Trip Not Closed", "severity": "Serious",
-                         "detail": f"Vehicle stationary >{P['ORPHAN_H']:.0f} h outside any fence; trip auto-flagged", "ts": iso(end)})
+        if t["orig_dwell"] is not None and t["orig_dwell"] > P["TURNAROUND_H"]:
+            dw = t["orig_dwell"]
+            excs.append({"trip_id": tid, "vehicle_id": vid, "type": "Hub Dwell",
+                         "severity": "Critical" if dw > 24 else "Serious" if dw > 8 else "Warning",
+                         "detail": f"Inside {fences[t['origin']].name} for {dw:.1f} h (limit {P['TURNAROUND_H']:g} h)",
+                         "ts": iso(t["start"])})
         return trip_seq
 
     def rt_on_exit(code, exit_ts):
@@ -416,7 +391,7 @@ def process_vehicle(vid, rows, fences, lanes, P, trip_seq, rt_seq=0, home_pump=N
             r["legs"] = len(legs); r["km"] = round(sum(l["actual_km"] or 0 for l in legs), 1)
             if r.get("start_odo") is not None and r.get("end_odo") is not None and r["end_odo"] >= r["start_odo"]:
                 r["km"] = round(r["end_odo"] - r["start_odo"], 1)
-            r["on_time_legs"] = sum(l["status"] == "On Time" for l in legs); r["breach_legs"] = sum(l["status"] == "SLA Breach" for l in legs)
+            r["on_time_legs"] = 0; r["breach_legs"] = 0     # no SLA grading; columns kept for the table schema
             r["exceptions"] = sum(1 for e in excs if e["trip_id"] in {l["id"] for l in legs})
         legs_by.append(leg_no)
     alt = None

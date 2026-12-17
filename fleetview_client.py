@@ -253,6 +253,30 @@ def _ignition(device):
     return "Off" if (speed is not None and speed == 0) else "-"
 
 
+OFFLINE_AFTER_SEC = 30 * 60   # no packet for this long counts as Offline, whatever FleetView's own flag says
+
+
+def motion_status(online, ignition, speed_status, timestamp=None, now=None):
+    """The Data Stream's Status column: Offline (FleetView says offline, or no packet for
+    OFFLINE_AFTER_SEC), Moving (above the device's moving speed), Idle (ignition on but not moving),
+    else Parked (ignition off and not moving)."""
+    if online == "offline":
+        return "Offline"
+    try:
+        ts = float(timestamp or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    if ts > 0 and (now or time.time()) - ts > OFFLINE_AFTER_SEC:
+        return "Offline"
+    if speed_status == "Moving":
+        return "Moving"
+    if str(ignition).lower() in ("on", "1", "true"):
+        return "Idle"
+    if speed_status == "-":
+        return "-"
+    return "Parked"
+
+
 def flatten_device(d):
     """One device object -> the row the FleetView Stream table and export show."""
     dd = d.get("device_data") or {}
@@ -278,6 +302,7 @@ def flatten_device(d):
         "speed": speed if speed is not None else 0,
         "speed_unit": d.get("distance_unit_hour") or "kph",
         "speed_status": speed_status,
+        "status": motion_status(online, _ignition(d), speed_status, d.get("timestamp")),
         "odometer": d.get("total_distance"),
         "odometer_unit": d.get("unit_of_distance") or "Km",
         "lat": d.get("lat"),

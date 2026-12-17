@@ -112,8 +112,9 @@ def switch_anchor(val):
     """Show round trips for home base `val` (0 = home pump, 1 = designated office) without a rebuild.
     While an engine run is in progress the switch is applied right after it."""
     if not ENGINE_LOCK.acquire(timeout=1):
+        # the report shows the stored other set at once (webapp._pending_view); the swap runs after the engine
         PENDING_ANCHOR[0] = val
-        return {"pending": True}
+        return {"pending": True, "shown": True}
     try:
         t0 = time.time()
         con = sqlite3.connect(DB_PATH, timeout=60)

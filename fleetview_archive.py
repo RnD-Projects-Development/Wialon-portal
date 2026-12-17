@@ -17,6 +17,7 @@ nightly snapshot. History can be read back, so at start-up any missing day among
 SUMMARY_BACKFILL_DAYS is built as well.
 """
 
+import os
 import time
 import threading
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,9 @@ ARCHIVE_DAYS = 30            # snapshots kept; matches the Wialon archive window
 ARCHIVE_DELAY_SEC = 180      # the nightly fetch starts this long after 00:00 PKT
 TICK_SEC = 60               # scheduler tick; clock is polled, not slept-until, so a slept machine still runs it
 RETRY_FAILED_SEC = 15 * 60  # after a failed fetch, try again this soon
+LIVE_REFRESH_SEC = int(os.environ.get("FLEETVIEW_LIVE_SEC", "30"))  # live Data Stream poll while someone views it
+LIVE_IDLE_SEC = 5 * 60     # stop polling FleetView this long after the last page poll
+LIVE_GEOCODE_SEC = 3       # live lookups per refresh; the rest resolve on later refreshes
 SUMMARY_BACKFILL_DAYS = ARCHIVE_DAYS  # finished days the start-up catch-up fills in for /tcs/summary
 MIN_FLEET_SHARE = 0.5      # a snapshot with fewer devices than this share of the last one is a bad fetch
 MAX_FAILED_SHARE = 0.05    # a summary day with more failed history calls than this share is not stored
@@ -42,7 +46,19 @@ _WARM = {
     "rows": [], "day": None, "fetched_at": None, "device_count": 0,
     "error": None, "running": False, "next_run": None, "updated_at": None,
     "summary_building": None, "summary_error": None,
+    "live_at": None, "live_error": None,
 }
+_last_view = [0.0]     # when a page last asked for rows; the live poll runs only while this is recent
+_live_wake = threading.Event()
+
+
+def _with_status(rows):
+    """Older stored snapshots have no 'status' field; derive it so the Status column is never empty."""
+    for r in rows:
+        if not r.get("status"):
+            r["status"] = fleetview_client.motion_status(r.get("online"), r.get("ignition"),
+                                                         r.get("speed_status"), r.get("timestamp"))
+    return rows
 
 
 def _day_name(ts):
@@ -64,21 +80,59 @@ def status():
         return dict(_WARM)
 
 
-def get_rows():
-    """Latest rows for the page. Reads warm cache, then the store - never calls FleetView here, so a
-    page hit (or a route switch) causes no live poll. The scheduler is what refreshes the data."""
+def get_rows(viewer=False):
+    """Latest rows for the page. Reads warm cache, then the store - never calls FleetView here. While a
+    page keeps asking, the live thread (start_scheduler) refreshes the warm cache every LIVE_REFRESH_SEC."""
+    if viewer:   # only the Data Stream page's poll keeps the live feed running (not exports etc.)
+        now = time.time()
+        if now - _last_view[0] > LIVE_IDLE_SEC:
+            _live_wake.set()   # first look after a quiet spell: refresh at once, not on the next tick
+        _last_view[0] = now
     with _lock:
         if _WARM["rows"]:
-            return {"rows": list(_WARM["rows"]), "day": _WARM["day"],
+            return {"rows": _with_status(list(_WARM["rows"])), "day": _WARM["day"],
                     "fetched_at": _WARM["fetched_at"], "device_count": _WARM["device_count"],
-                    "error": _WARM["error"]}
+                    "error": _WARM["error"], "live_at": _WARM["live_at"],
+                    "live_error": _WARM["live_error"], "live_sec": LIVE_REFRESH_SEC}
     snap = fleetview_store.latest()
     if snap:
         _set_warm(rows=snap["rows"], day=snap["day"], fetched_at=snap["fetched_at"],
                   device_count=snap["device_count"])
-        return {"rows": snap["rows"], "day": snap["day"], "fetched_at": snap["fetched_at"],
-                "device_count": snap["device_count"], "error": status()["error"]}
-    return {"rows": [], "day": None, "fetched_at": None, "device_count": 0, "error": status()["error"]}
+        return {"rows": _with_status(snap["rows"]), "day": snap["day"], "fetched_at": snap["fetched_at"],
+                "device_count": snap["device_count"], "error": status()["error"],
+                "live_at": None, "live_error": status()["live_error"], "live_sec": LIVE_REFRESH_SEC}
+    return {"rows": [], "day": None, "fetched_at": None, "device_count": 0, "error": status()["error"],
+            "live_at": None, "live_error": status()["live_error"], "live_sec": LIVE_REFRESH_SEC}
+
+
+def live_refresh():
+    """Pull the current fleet from FleetView into the warm cache only (the daily archive is untouched).
+    Addresses carry over from the previous rows when a vehicle has not moved off its cached coordinate."""
+    try:
+        devices = fleetview_client.get_devices()
+        rows = fleetview_client.flatten(devices)
+        prev = status()
+        if not rows or len(rows) < (prev["device_count"] or 0) * MIN_FLEET_SHARE:
+            raise RuntimeError(f"FleetView returned {len(rows)} devices (last had {prev['device_count']})")
+        old = {str(r.get("id")): r for r in prev["rows"]}
+        for r in rows:
+            o = old.get(str(r.get("id")))
+            if o and fleetview_geocode._needs_geocode(r) and o.get("location") not in (None, "", "-"):
+                try:
+                    same = fleetview_geocode._key(r["lat"], r["lng"]) == fleetview_geocode._key(o["lat"], o["lng"])
+                except (TypeError, ValueError, KeyError):
+                    same = False
+                if same:
+                    r["location"] = o["location"]
+        try:
+            fleetview_geocode.fill_locations(rows, time_budget_sec=LIVE_GEOCODE_SEC)
+        except Exception as e:
+            print(f"[FleetView] live geocoding failed (keeping coords): {e}")
+        live_at = datetime.now(PKT).isoformat(timespec="seconds")
+        _set_warm(rows=rows, device_count=len(rows), fetched_at=live_at, live_at=live_at, live_error=None)
+    except Exception as e:
+        _set_warm(live_error=str(e))
+        print(f"[FleetView] live refresh failed: {e}")
 
 
 def fetch_now():
@@ -220,4 +274,18 @@ def start_scheduler():
                 print(f"[FleetView] scheduler: {e}")
             time.sleep(TICK_SEC)
 
+    def live():
+        last = 0.0
+        while True:
+            _live_wake.wait(timeout=1)
+            woke = _live_wake.is_set()
+            _live_wake.clear()
+            now = time.time()
+            if not fleetview_client.configured() or now - _last_view[0] > LIVE_IDLE_SEC:
+                continue   # nobody is looking: do not poll FleetView
+            if woke or now - last >= LIVE_REFRESH_SEC:
+                last = now
+                live_refresh()
+
     threading.Thread(target=run, name="fleetview-archive", daemon=True).start()
+    threading.Thread(target=live, name="fleetview-live", daemon=True).start()
