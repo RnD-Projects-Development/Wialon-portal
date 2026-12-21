@@ -29,7 +29,7 @@ def evaluate(r: dict, th: dict) -> list:
         out.append({"type": "coolant_level", "severity": "critical", "value": 0, "message": "Coolant level lamp RED (0 V input)"})
     pct = r.get("fuel_pct")
     if pct is not None and pct < th["fuel"]["reserve"]:
-        out.append({"type": "fuel", "severity": "warning", "value": r.get("fuel_v"), "message": "Fuel in RED zone (reserve)"})
+        out.append({"type": "fuel", "severity": "warning", "value": r.get("fuel_v"), "message": "Fuel on reserve"})
     v = r.get("rpm")
     if ign and v is not None:
         if v >= th["rpm"]["crit"]:
