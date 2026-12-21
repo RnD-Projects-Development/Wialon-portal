@@ -53,7 +53,7 @@ THRESHOLDS = {
     "battery":  {"low_warn": 12.0, "low_crit": 11.5, "high_warn": 15.0, "unit": "V", "label": "Battery Voltage", "min": 9, "max": 16},
     "speed":    {"warn": 25, "crit": 32, "unit": "km/h", "label": "Speed", "min": 0, "max": 45},
     "temp":     {"warn_pos": 0.70, "red_pos": 0.80, "label": "Coolant Temperature (zone)"},
-    "fuel":     {"reserve": 0.12, "label": "Fuel level"},
+    "fuel":     {"reserve": 0.10, "red_end": 0.34, "label": "Fuel level"},
     "hz_to_rpm": 4.1,
 }
 

@@ -12,12 +12,15 @@ rate-limited); WialonSession.call re-logs in by itself if the session times out.
 
 Each message's raw io_ parameters are mapped to the dashboard's signals BY SENSOR TYPE (the two units do
 not use the same io_ parameters) and converted with each sensor's own Wialon calibration table (tbl) and
-bounds, exactly as Wialon shows them: RPM, temperature (°C), fuel (litres), battery, ignition, oil pressure.
+bounds, exactly as Wialon shows them: RPM, battery, ignition, oil pressure. Temperature and fuel are
+the exceptions: their voltages are converted with AGTL's own calibration (signals.temp_c_from_v, fuel_from_v).
 """
 import os
 import time
 import threading
 from datetime import datetime, timezone
+
+from . import signals
 
 BASE_URL = os.environ.get("WIALON_BASE_URL", "https://hst-api.wialon.eu")
 TOKEN_ENV = "AGTL_WIALON_TOKEN"
@@ -36,9 +39,6 @@ def _num(v):
 
 
 ANALOG_MIN_RAW = 300   # analog inputs read ~260 mV while their sensor is unpowered (io_3 = 0): no data, not a level
-
-# Temperature °C -> needle position on the C..H gauge (white < 0.30 <= green < 0.80 <= red, red starts at 105 °C)
-TEMP_C_TO_POS = [(40, 0.0), (70, 0.30), (105, 0.80), (120, 1.0)]
 
 
 def _calib(sensor):
@@ -69,28 +69,6 @@ def _apply(cal, raw):
     if (cal["lo"] is not None and v < cal["lo"]) or (cal["hi"] is not None and v > cal["hi"]):
         return None
     return v
-
-
-def _tank_size(cal):
-    """Full-tank litres: the upper bound, else the table's value at raw 0 / its first row."""
-    if cal["hi"]:
-        return cal["hi"]
-    rows = cal["rows"]
-    if not rows:
-        return None
-    return max(rows[0]["a"] * rows[0]["x"] + rows[0]["b"], rows[0]["b"])
-
-
-def temp_pos_from_c(c):
-    pts = TEMP_C_TO_POS
-    if c <= pts[0][0]:
-        return 0.0
-    if c >= pts[-1][0]:
-        return 1.0
-    for (c1, p1), (c2, p2) in zip(pts, pts[1:]):
-        if c1 <= c <= c2:
-            return round(p1 + (p2 - p1) * (c - c1) / (c2 - c1), 3)
-    return 1.0
 
 
 def sensor_map(unit):
@@ -143,20 +121,18 @@ def reading_from_message(unit_name, smap, msg):
     # the temperature sender settles only once the engine runs: at key-on / stop it reads ~119 °C for a second
     running = (r.get("rpm") or 0) > 0 if smap.get("rpm") else bool(r.get("ignition"))
     if t_raw is not None and t_raw >= ANALOG_MIN_RAW and running:
-        c = _apply(smap["temp"], t_raw)
+        # AGTL's own formula, not the Wialon table (that only covers part of the sender's range); mV -> V
+        r["temp_v"] = round(t_raw / 1000, 3)
+        r["temp_c"] = c = signals.temp_c_from_v(t_raw / 1000, r.get("battery"))   # None = sender fault
         if c is not None:
-            r["temp_c"] = round(c, 1)
-            r["temp_pos"] = temp_pos_from_c(c)
+            r["temp_pos"] = signals.temp_pos_from_c(c)
             r["temp_zone"] = "red" if r["temp_pos"] >= 0.80 else "green" if r["temp_pos"] >= 0.30 else "white"
     f_raw = raw("fuel")
     if f_raw is not None and f_raw >= ANALOG_MIN_RAW:
-        litres = _apply(smap["fuel"], f_raw)
-        tank = _tank_size(smap["fuel"])
-        if litres is not None and tank:
-            litres = max(0.0, litres)
-            r["fuel_l"] = round(litres, 1)
-            r["fuel_pct"] = round(min(1.0, litres / tank), 3)
-            r["fuel_zone"] = "red" if r["fuel_pct"] < 0.12 else "green"
+        # level from AGTL's own calibration, not the Wialon table
+        r["fuel_v"] = round(f_raw / 1000, 3)
+        r["fuel_pct"], r["fuel_zone"] = signals.fuel_from_v(f_raw / 1000, r.get("battery") or 14.4)
+        r["fuel_l"] = round(r["fuel_pct"] * signals.FUEL_TANK_L, 1)
     if pos:
         if pos.get("s") is not None:
             r["speed"] = round(float(pos["s"]), 1)
@@ -185,15 +161,14 @@ def _ts_to_unix(ts):
     return int(datetime.fromisoformat(ts).replace(tzinfo=timezone.utc).timestamp())
 
 
-CALIB_MARK = "wialon_calibration_v1"
-RECAL_COLS = ("rpm", "alt_hz", "temp_c", "temp_pos", "temp_zone", "fuel_l", "fuel_pct", "fuel_zone", "battery", "oil_di")
+CALIB_MARK = "agtl_sheet_v3"   # change it to have the archive recalculated once more
+RECAL_COLS = ("rpm", "alt_hz", "temp_v", "temp_c", "temp_pos", "temp_zone", "fuel_v", "fuel_l", "fuel_pct", "fuel_zone", "battery", "oil_di")
 
 
 def recalibrate_archive(app, session, units):
     """Once: re-read every stored message from Wialon and rewrite its values with the sensors' calibration
     (rows archived before it was applied hold raw RPM and no temperature / fuel). Updates in place, deletes nothing."""
     from . import app as agtl_app
-    from . import signals
 
     with app.app_context():
         db = agtl_app.get_db()
@@ -226,7 +201,7 @@ def recalibrate_archive(app, session, units):
         db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (CALIB_MARK, datetime.utcnow().isoformat()))
         db.commit()
         agtl_app.close_db(None)
-    print(f"{log_prefix} recalibrated {fixed} archived reading(s) with the Wialon sensor tables")
+    print(f"{log_prefix} recalibrated {fixed} archived reading(s) with the current calibration")
 
 
 HOURS_MARK = "wialon_hour_meter_v1"
