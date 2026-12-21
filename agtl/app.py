@@ -114,6 +114,22 @@ def _load_open_alerts(c):
 _last: dict[str, dict] = {}   # tractor_id -> last reading (for hour-meter accumulation)
 
 
+def _escalate(c, ts, alert_id, a, pending):
+    """An open warning whose condition is now critical becomes a critical alert (same row, to be acknowledged again).
+    It stays critical until it ends. Battery / temperature must hold critical for ALERT_CONFIRM_SEC, as when opening."""
+    if a["severity"] != "critical":
+        return
+    row = c.execute("SELECT severity FROM alerts WHERE id=?", (alert_id,)).fetchone()
+    if row is None or row["severity"] == "critical":
+        return
+    if a["type"] in config.ALERT_CONFIRM_TYPES:
+        first = pending.setdefault(a["type"] + ":critical", ts)
+        if (datetime.fromisoformat(ts) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM_SEC:
+            return
+    c.execute("UPDATE alerts SET severity=?, message=?, value=?, acknowledged=0 WHERE id=?",
+              (a["severity"], a["message"], a["value"], alert_id))
+
+
 def ingest(c, r: dict, run_alerts: bool = True):
     """Insert one raw reading (derives zones / RPM / hour meter); open/close alerts on state change."""
     signals.derive(r)
@@ -141,6 +157,7 @@ def ingest(c, r: dict, run_alerts: bool = True):
         pending = _pending_alerts.setdefault(r["tractor_id"], {})
         for t, a in active.items():
             if t in opened:
+                _escalate(c, r["ts"], opened[t], a, pending)
                 continue
             started = r["ts"]
             if t in config.ALERT_CONFIRM_TYPES:
@@ -153,8 +170,9 @@ def ingest(c, r: dict, run_alerts: bool = True):
             cur = c.execute("INSERT INTO alerts(tractor_id, type, severity, message, value, started_at) VALUES (?,?,?,?,?,?)",
                             (r["tractor_id"], t, a["severity"], a["message"], a["value"], started))
             opened[t] = cur.lastrowid
+        holding = set(active) | {t + ":critical" for t, a in active.items() if a["severity"] == "critical"}
         for t in list(pending):
-            if t not in active:
+            if t not in holding:
                 pending.pop(t)       # cleared before it was confirmed: a passing blip, no alert
         for t in list(opened):
             if t not in active:
