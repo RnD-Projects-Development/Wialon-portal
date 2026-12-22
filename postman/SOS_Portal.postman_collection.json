@@ -1,0 +1,729 @@
+{
+  "info": {
+    "name": "SOS – Cash-in-Transit Fleet (Wialon + Portal API)",
+    "_postman_id": "5d1e7a20-sos0-4c3b-8f11-sos000000001",
+    "description": "Every API the SOS interface uses.\n\n1. Wialon Remote API – the calls the portal makes with the SOS token (tpl_SOS resource): login, units, drivers, live vehicles, today's notification events (Night Driving, Overspeed, Driver Door, Vault Door, Panic), telemetry for Inspect, and the rule limits.\n2. Portal sign-in – gets the portal_session cookie that every /api/sos call needs.\n3. SOS app API – the JSON endpoints the /sos and /sos/dashboard pages call.\n4. SOS exports – CSV/Excel downloads.\n\nSOS is a live-only portal: it shows today's Wialon events (PKT) as they arrive, so every period/preset resolves to 'Live today'. It has no fatigue limits and no seat-belt column.\n\nSet the collection variables first: sos_wialon_token, portal_url, username, password. Secrets are left empty on purpose: fill them in your Postman environment, never commit them.\n\nOrder: run 'Wialon › token/login' first (it saves sid). For the portal, run 'Portal sign-in › Login' first; Postman keeps the cookie for the later requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "wialon_url", "value": "https://hst-api.wialon.eu", "description": "Wialon API host (WIALON_BASE_URL)." },
+    { "key": "sos_wialon_token", "value": "", "description": "SOS_WIALON_TOKEN from .env. Keep it out of shared exports." },
+    { "key": "sid", "value": "", "description": "Set automatically by token/login." },
+    { "key": "unit_id", "value": "", "description": "Set automatically by core/search_items (first unit)." },
+    { "key": "resource_id", "value": "", "description": "Set automatically by the resources call (the tpl_SOS resource)." },
+    { "key": "time_from", "value": "", "description": "Unix seconds. Auto-set to today 00:00 PKT if empty." },
+    { "key": "time_to", "value": "", "description": "Unix seconds. Auto-set to now if empty." },
+    { "key": "portal_url", "value": "http://localhost:5002", "description": "Portal base URL (the dev server may use 5000 or 5002)." },
+    { "key": "username", "value": "", "description": "An SOS portal login (username or email)." },
+    { "key": "password", "value": "", "description": "Portal password. Fill in locally only." },
+    { "key": "vehicle_id", "value": "", "description": "A Wialon unit id of an SOS vehicle (from /api/sos/vehicles-list)." },
+    { "key": "vehicle_name", "value": "", "description": "That vehicle's name, shown in reports/exports." },
+    { "key": "violation_type", "value": "PANIC", "description": "NIGHT_DRIVING | OVERSPEED | OVERSPEED_HIGHWAY | OVERSPEED_MOTORWAY | DRIVER_DOOR | VAULT_DOOR | PANIC" },
+    { "key": "violation_time", "value": "", "description": "time_unix of a violation (from the report), for the review call." },
+    { "key": "report_id", "value": "", "description": "Set automatically by Report › start (if the job returns one)." },
+    { "key": "job_id", "value": "", "description": "Set automatically by Report › start." }
+  ],
+  "item": [
+    {
+      "name": "1. Wialon Remote API (data source)",
+      "description": "The calls the portal makes with SOS_WIALON_TOKEN. Every call is POST {{wialon_url}}/wialon/ajax.html with form fields svc, params (JSON) and sid. The SOS token can also see other accounts' resources: the portal always picks tpl_SOS by name.",
+      "item": [
+        {
+          "name": "token/login – open session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('logged in (eid returned)', () => pm.expect(d.eid, JSON.stringify(d)).to.be.a('string'));",
+                  "if (d.eid) pm.collectionVariables.set('sid', d.eid);",
+                  "if (d.user) console.log('user:', d.user.nm);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "token/login" },
+                { "key": "params", "value": "{\"token\":\"{{sos_wialon_token}}\"}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Logs in with the SOS token. Saves eid as {{sid}}. The portal keeps one session and reuses it."
+          }
+        },
+        {
+          "name": "core/search_items – units",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('items returned', () => pm.expect(d.items, JSON.stringify(d)).to.be.an('array'));",
+                  "console.log('units:', (d.items || []).length);",
+                  "if (d.items && d.items.length) pm.collectionVariables.set('unit_id', d.items[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/search_items" },
+                { "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":1,\"from\":0,\"to\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Every SOS unit (id + name). The live feed reads this once a minute before it loads the day's events. Saves the first unit id as {{unit_id}}."
+          }
+        },
+        {
+          "name": "core/search_items – resources + drivers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('items returned', () => pm.expect(d.items, JSON.stringify(d)).to.be.an('array'));",
+                  "const r = (d.items || []).find(x => x.nm === 'tpl_SOS');",
+                  "pm.test('tpl_SOS resource visible', () => pm.expect(r, 'tpl_SOS not visible to this token').to.be.an('object'));",
+                  "if (r) {",
+                  "  pm.collectionVariables.set('resource_id', r.id);",
+                  "  Object.values(r.drvrs || {}).forEach(x => console.log('driver:', x.n, '-> unit', x.bu));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/search_items" },
+                { "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_resource\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":257,\"from\":0,\"to\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Resources with their drivers (flags 257 = base 1 + drivers 256). The portal takes tpl_SOS only and maps each driver to the unit it is bound to (drvrs[*].bu). Saves the resource id as {{resource_id}}."
+          }
+        },
+        {
+          "name": "core/search_items – live vehicles (pos, last msg, sensors)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/search_items" },
+                { "key": "params", "value": "{\"spec\":{\"itemsType\":\"avl_unit\",\"propName\":\"sys_name\",\"propValueMask\":\"*\",\"sortType\":\"sys_name\"},\"force\":1,\"flags\":285995,\"from\":0,\"to\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "What the vehicles table reads (flags 285995 = base + position + last message + sensors + counters). SOS trackers report ignition as p.acc and odometer as p.mileage."
+          }
+        },
+        {
+          "name": "messages/load_interval – today's notification events",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "// today 00:00 in PKT (UTC+5)",
+                  "const pktMidnight = Math.floor((now + 5 * 3600) / 86400) * 86400 - 5 * 3600;",
+                  "if (!pm.collectionVariables.get('time_to')) pm.collectionVariables.set('time_to', String(now));",
+                  "if (!pm.collectionVariables.get('time_from')) pm.collectionVariables.set('time_from', String(pktMidnight));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('messages returned', () => pm.expect(d.messages, JSON.stringify(d)).to.be.an('array'));",
+                  "const sos = (d.messages || []).filter(m => ((m.p || {}).evt_name || '').startsWith('(SOS)'));",
+                  "console.log('events:', d.count, 'SOS rule events:', sos.length);",
+                  "sos.forEach(m => console.log(new Date(m.t * 1000).toISOString(), m.p.evt_name, '|', m.et));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "messages/load_interval" },
+                { "key": "params", "value": "{\"itemId\":{{unit_id}},\"timeFrom\":{{time_from}},\"timeTo\":{{time_to}},\"flags\":1537,\"flagsMask\":65281,\"loadCount\":4294967295}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "The main SOS data call. flags 1537 (0x0601) / flagsMask 65281 (0xFF01) = event messages only. Each message's p.evt_name is the Wialon rule name; the portal keeps only these:\n(SOS) Night Time Violation → NIGHT_DRIVING\n(SOS) Over Speed (City) - 60 kmph → OVERSPEED\n(SOS) Over Speed (HW) - 80 Kmph → OVERSPEED_HIGHWAY\n(SOS) Over Speed (MW) - 110 Kmph → OVERSPEED_MOTORWAY\n(SOS) Driver Door → DRIVER_DOOR\n(SOS) Vault Door Open → VAULT_DOOR\n(SOS) Panic Alarm → PANIC\nThe portal sends one of these per unit inside core/batch, for today 00:00 PKT → now, every 60 s."
+          }
+        },
+        {
+          "name": "core/batch – events for several units",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "const pktMidnight = Math.floor((now + 5 * 3600) / 86400) * 86400 - 5 * 3600;",
+                  "if (!pm.collectionVariables.get('time_to')) pm.collectionVariables.set('time_to', String(now));",
+                  "if (!pm.collectionVariables.get('time_from')) pm.collectionVariables.set('time_from', String(pktMidnight));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/batch" },
+                { "key": "params", "value": "{\"params\":[{\"svc\":\"messages/load_interval\",\"params\":{\"itemId\":{{unit_id}},\"timeFrom\":{{time_from}},\"timeTo\":{{time_to}},\"flags\":1537,\"flagsMask\":65281,\"loadCount\":4294967295}}],\"flags\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Exactly how the live feed sends the event read: a batch of load_interval calls, one per unit (add more objects to the params array for more units). The answer is a list, one result per call."
+          }
+        },
+        {
+          "name": "core/batch – telemetry for Inspect",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "if (!pm.collectionVariables.get('time_to')) pm.collectionVariables.set('time_to', String(now));",
+                  "if (!pm.collectionVariables.get('time_from')) pm.collectionVariables.set('time_from', String(now - 24 * 3600));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/batch" },
+                { "key": "params", "value": "{\"params\":[{\"svc\":\"messages/load_interval\",\"params\":{\"itemId\":{{unit_id}},\"timeFrom\":{{time_from}},\"timeTo\":{{time_to}},\"flags\":1,\"flagsMask\":65281,\"loadCount\":0}},{\"svc\":\"messages/get_messages\",\"params\":{\"indexFrom\":0,\"indexTo\":4294967295,\"filter\":\"pos.s,pos.x,pos.y,p.acc,p.mileage\"}},{\"svc\":\"messages/unload\",\"params\":{}}],\"flags\":0}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "The telemetry stream behind the Inspect view: data messages only (flags 1), then just the fields SOS needs (speed, lng, lat, acc = ignition, mileage = odometer in metres), then unload. Window max 24 h."
+          }
+        },
+        {
+          "name": "resource/get_notification_data – rule limits",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "resource/get_notification_data" },
+                { "key": "params", "value": "{\"itemId\":{{resource_id}},\"col\":[]}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "The notification rules of tpl_SOS (speed limits, night hours, inputs) shown by /api/sos/wialon-limits. Put the notification ids in col (empty list = none); run the resources call first for {{resource_id}}."
+          }
+        },
+        {
+          "name": "messages/unload – free loaded messages",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "messages/unload" },
+                { "key": "params", "value": "{}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Called after the event read to release the session's message buffer."
+          }
+        },
+        {
+          "name": "core/logout – close session",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "svc", "value": "core/logout" },
+                { "key": "params", "value": "{}" },
+                { "key": "sid", "value": "{{sid}}" }
+              ]
+            },
+            "url": { "raw": "{{wialon_url}}/wialon/ajax.html", "host": ["{{wialon_url}}"], "path": ["wialon", "ajax.html"] },
+            "description": "Ends the session. Avoid logging in/out repeatedly: Wialon starts refusing an account that opens too many sessions."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Portal sign-in",
+      "description": "Every /api/sos request needs the portal_session cookie of an SOS account (an SOS account can only open /sos, /sos/dashboard and /api/sos/*). Postman's cookie jar keeps it after Login, as long as portal_url stays the same host.",
+      "item": [
+        {
+          "name": "Login (SOS account)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('signed in', () => pm.response.to.have.status(200));",
+                  "pm.test('session cookie set', () => pm.expect(pm.cookies.has('portal_session')).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"identifier\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}" },
+            "url": { "raw": "{{portal_url}}/api/login", "host": ["{{portal_url}}"], "path": ["api", "login"] },
+            "description": "identifier = username or email. On success the server sets the HttpOnly portal_session cookie (JWT, 24 h) and returns the redirect target (/sos for an SOS account). Rate-limited per IP and per username."
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/logout", "host": ["{{portal_url}}"], "path": ["api", "logout"] },
+            "description": "Clears the session cookie."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. SOS app API (page data)",
+      "description": "JSON endpoints the /sos (violations) and /sos/dashboard pages call. All need the portal_session cookie (run Login first). SOS is live-only: any preset or period resolves to today (00:00 PKT → now).",
+      "item": [
+        {
+          "name": "GET /live-status – live feed state",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "console.log('state:', d.state, 'total:', d.total, 'updated:', d.updated_at, 'error:', d.error);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/live-status", "host": ["{{portal_url}}"], "path": ["api", "sos", "live-status"] },
+            "description": "Where the live feed stands: state, version, updated_at, total, error. The pages poll this and fetch the report only when version changes."
+          }
+        },
+        {
+          "name": "GET /fleet-status – total / reporting / not reporting",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "console.log('fleet:', d.total, 'reporting:', d.reporting, 'not reporting:', d.not_reporting, 'read:', d.read_at);",
+                  "(d.by_region || []).forEach(r => console.log(r.region, r.reporting + '/' + r.total));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/fleet-status", "host": ["{{portal_url}}"], "path": ["api", "sos", "fleet-status"] },
+            "description": "The dashboard's Total Fleet / Reporting / Not Reporting cards and the Reporting Fleet by Region chart. Reporting = last message within window_min (30) minutes. Read live from Wialon (core/search_items, flags 1025) and cached 60 s; by_region uses each vehicle's depot region in Wialon; each region carries its vehicles (name, driver, last message, reporting), not reporting first, for the chart's click-through list."
+          }
+        },
+        {
+          "name": "GET /report/preset/{preset} – today's report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 202', () => pm.expect(pm.response.code).to.be.oneOf([200, 202]));",
+                  "const d = pm.response.json();",
+                  "if (d.job_id) pm.collectionVariables.set('job_id', d.job_id);",
+                  "if (d.report_id) pm.collectionVariables.set('report_id', d.report_id);",
+                  "const v = (d.vehicles || [])[0];",
+                  "if (v && v.violations && v.violations[0]) {",
+                  "  const x = v.violations[0];",
+                  "  pm.collectionVariables.set('vehicle_id', x.vehicle_id);",
+                  "  pm.collectionVariables.set('vehicle_name', x.vehicle || '');",
+                  "  pm.collectionVariables.set('violation_type', x.type);",
+                  "  pm.collectionVariables.set('violation_time', x.time_unix);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/report/preset/1D", "host": ["{{portal_url}}"], "path": ["api", "sos", "report", "preset", "1D"] },
+            "description": "The violations of today grouped by vehicle (with location, driver, type). 503 while the live feed has not read Wialon yet. Saves the first violation into vehicle_id / violation_type / violation_time for the review and inspect calls."
+          }
+        },
+        {
+          "name": "POST /report/start – build report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "if (d.job_id) pm.collectionVariables.set('job_id', d.job_id);",
+                  "if (d.report_id) pm.collectionVariables.set('report_id', d.report_id);",
+                  "console.log('job:', d.job_id, 'state:', d.state, 'label:', d.label);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"preset\": \"1D\"\n}" },
+            "url": { "raw": "{{portal_url}}/api/sos/report/start", "host": ["{{portal_url}}"], "path": ["api", "sos", "report", "start"] },
+            "description": "Starts a report job and returns job_id (waits up to 3 s, so it is usually already done). Body: preset (1D/7D/15D/30D) or from_unix + to_unix; for SOS both become today."
+          }
+        },
+        {
+          "name": "GET /report/job/{job_id} – poll job",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "if (d.report_id) pm.collectionVariables.set('report_id', d.report_id);",
+                  "console.log('state:', d.state);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/report/job/{{job_id}}", "host": ["{{portal_url}}"], "path": ["api", "sos", "report", "job", "{{job_id}}"] },
+            "description": "Job progress; when done it carries the report."
+          }
+        },
+        {
+          "name": "GET /report/{report_id} – a built report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/report/{{report_id}}", "host": ["{{portal_url}}"], "path": ["api", "sos", "report", "{{report_id}}"] },
+            "description": "A report still in memory. 404 once it has been dropped: build it again."
+          }
+        },
+        {
+          "name": "GET /vehicles – violations table",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/vehicles?page=1&limit=6&search=&status=",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "vehicles"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "6" },
+                { "key": "search", "value": "", "description": "Vehicle plate or driver name (CCJ018 matches CCJ-018)." },
+                { "key": "status", "value": "", "description": "Filter by violation type key, e.g. PANIC, VAULT_DOOR." }
+              ]
+            },
+            "description": "Paginated vehicles with at least one violation, live from Wialon, with counts per type."
+          }
+        },
+        {
+          "name": "GET /vehicles-list – all vehicles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/vehicles-list", "host": ["{{portal_url}}"], "path": ["api", "sos", "vehicles-list"] },
+            "description": "Every SOS vehicle (id, name, driver). Fills the vehicle pickers; use an id here as {{vehicle_id}}."
+          }
+        },
+        {
+          "name": "GET /vehicle-report – Inspect one vehicle",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/vehicle-report?vehicleId={{vehicle_id}}&vehicleName={{vehicle_name}}",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "vehicle-report"],
+              "query": [
+                { "key": "vehicleId", "value": "{{vehicle_id}}", "description": "Required (Wialon unit id)." },
+                { "key": "vehicleName", "value": "{{vehicle_name}}" },
+                { "key": "from", "value": "", "description": "Epoch seconds; give with to. Empty = last 24 h.", "disabled": true },
+                { "key": "to", "value": "", "description": "Epoch seconds; window max 24 h.", "disabled": true },
+                { "key": "bypass_cache", "value": "1", "description": "1 = read Wialon again.", "disabled": true }
+              ]
+            },
+            "description": "The Inspect view: the vehicle's geocoded telemetry stream (speed, ignition = acc, odometer = mileage) with its violations. 502 when Wialon cannot be read."
+          }
+        },
+        {
+          "name": "GET /dashboard – dashboard data",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/dashboard?preset=1D",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "dashboard"],
+              "query": [{ "key": "preset", "value": "1D", "description": "Any preset; SOS always shows today." }]
+            },
+            "description": "/sos/dashboard: KPI cards, violations by type, by vehicle, by hour/region."
+          }
+        },
+        {
+          "name": "GET /dashboard/vehicle-violations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/dashboard/vehicle-violations?preset=1D&vehicleId={{vehicle_id}}",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "dashboard", "vehicle-violations"],
+              "query": [
+                { "key": "preset", "value": "1D" },
+                { "key": "vehicleId", "value": "{{vehicle_id}}", "description": "Required." }
+              ]
+            },
+            "description": "Drill-down: one vehicle's violations in the dashboard period."
+          }
+        },
+        {
+          "name": "GET /dashboard/type-violations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/dashboard/type-violations?preset=1D&type={{violation_type}}",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "dashboard", "type-violations"],
+              "query": [
+                { "key": "preset", "value": "1D" },
+                { "key": "type", "value": "{{violation_type}}", "description": "NIGHT_DRIVING | OVERSPEED | OVERSPEED_HIGHWAY | OVERSPEED_MOTORWAY | DRIVER_DOOR | VAULT_DOOR | PANIC" }
+              ]
+            },
+            "description": "Drill-down: every violation of one type in the dashboard period."
+          }
+        },
+        {
+          "name": "GET /reviews – verdicts",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "const pktMidnight = Math.floor((now + 5 * 3600) / 86400) * 86400 - 5 * 3600;",
+                  "pm.variables.set('reviews_from', String(pktMidnight));",
+                  "pm.variables.set('reviews_to', String(now));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/reviews?from_unix={{reviews_from}}&to_unix={{reviews_to}}",
+              "host": ["{{portal_url}}"],
+              "path": ["api", "sos", "reviews"],
+              "query": [
+                { "key": "from_unix", "value": "{{reviews_from}}", "description": "Auto-set to today 00:00 PKT." },
+                { "key": "to_unix", "value": "{{reviews_to}}", "description": "Auto-set to now." }
+              ]
+            },
+            "description": "Genuine/False verdicts for the violations in the window (the page merges these into the report)."
+          }
+        },
+        {
+          "name": "POST /review – mark Genuine / False",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicle_id\": {{vehicle_id}},\n  \"type\": \"{{violation_type}}\",\n  \"time_unix\": {{violation_time}},\n  \"verdict\": \"GENUINE\"\n}"
+            },
+            "url": { "raw": "{{portal_url}}/api/sos/review", "host": ["{{portal_url}}"], "path": ["api", "sos", "review"] },
+            "description": "Sets one violation's verdict: GENUINE, FALSE, or null to clear it. Changes data: run the preset report first so vehicle_id / violation_type / violation_time point at a real violation."
+          }
+        },
+        {
+          "name": "GET /wialon-limits – rule limits",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/wialon-limits", "host": ["{{portal_url}}"], "path": ["api", "sos", "wialon-limits"] },
+            "description": "The limits each SOS notification rule uses in Wialon (60/80/110 km/h, night hours, door/panic inputs), read from tpl_SOS."
+          }
+        },
+        {
+          "name": "GET /archive/days",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/archive/days", "host": ["{{portal_url}}"], "path": ["api", "sos", "archive", "days"] },
+            "description": "Days a custom period can be picked from, and today in PKT. SOS keeps no archive, so the list is normally empty."
+          }
+        },
+        {
+          "name": "GET /archive/status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/archive/status", "host": ["{{portal_url}}"], "path": ["api", "sos", "archive", "status"] },
+            "description": "State of the background monitor/archive (units loaded, last refresh, window, error)."
+          }
+        },
+        {
+          "name": "GET /config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/config", "host": ["{{portal_url}}"], "path": ["api", "sos", "config"] },
+            "description": "The portal settings from sos_compliance_config.json. (POST is refused for SOS: it has no fatigue limits to change.)"
+          }
+        },
+        {
+          "name": "GET /summary (legacy)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{portal_url}}/api/sos/summary", "host": ["{{portal_url}}"], "path": ["api", "sos", "summary"] },
+            "description": "Retired KPI endpoint kept for old cached pages; always returns status ok."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. SOS exports (downloads)",
+      "description": "File downloads behind the Export buttons. Same cookie as the API calls. Use 'Send and Download' in Postman. Give preset (builds today's report) or report_id (a report already built).",
+      "item": [
+        {
+          "name": "Violations – CSV",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/export-csv?report_id={{report_id}}",
+              "host": ["{{portal_url}}"], "path": ["api", "sos", "export-csv"],
+              "query": [{ "key": "report_id", "value": "{{report_id}}", "description": "From Report › start / job." }]
+            },
+            "description": "One row per violation of a built report. 404 if the report is no longer in memory."
+          }
+        },
+        {
+          "name": "Violations – Excel",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/export-xlsx?preset=1D",
+              "host": ["{{portal_url}}"], "path": ["api", "sos", "export-xlsx"],
+              "query": [
+                { "key": "preset", "value": "1D" },
+                { "key": "report_id", "value": "{{report_id}}", "description": "Instead of preset.", "disabled": true }
+              ]
+            },
+            "description": "Formatted workbook, one row per violation."
+          }
+        },
+        {
+          "name": "Dashboard – Excel",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/export-dashboard-xlsx?preset=1D",
+              "host": ["{{portal_url}}"], "path": ["api", "sos", "export-dashboard-xlsx"],
+              "query": [
+                { "key": "preset", "value": "1D" },
+                { "key": "report_id", "value": "{{report_id}}", "description": "Instead of preset.", "disabled": true }
+              ]
+            },
+            "description": "Management dashboard workbook: KPI cards, charts and the data behind them."
+          }
+        },
+        {
+          "name": "Telemetry (Inspect) – Excel",
+          "request": {
+            "method": "GET", "header": [],
+            "url": {
+              "raw": "{{portal_url}}/api/sos/export-telemetry-xlsx?vehicleId={{vehicle_id}}&vehicleName={{vehicle_name}}&order=asc",
+              "host": ["{{portal_url}}"], "path": ["api", "sos", "export-telemetry-xlsx"],
+              "query": [
+                { "key": "vehicleId", "value": "{{vehicle_id}}", "description": "Required." },
+                { "key": "vehicleName", "value": "{{vehicle_name}}" },
+                { "key": "order", "value": "asc", "description": "asc | desc" },
+                { "key": "from", "value": "", "description": "Epoch seconds; give with to (max 24 h).", "disabled": true },
+                { "key": "to", "value": "", "disabled": true }
+              ]
+            },
+            "description": "The Inspect view's telemetry stream, one row per Wialon message."
+          }
+        }
+      ]
+    }
+  ]
+}

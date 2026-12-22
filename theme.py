@@ -551,6 +551,41 @@ def side_menu(brand_html, body_html, foot_html):
             " requestAnimationFrame(function () { requestAnimationFrame(function () { s.style.transition = ''; }); }); } })();</script>")
 
 
+# The side menu as AGTL's (agtl/templates/base.html): a rail of icons that opens over the page while the
+# pointer is on it, with this menu's own colours and hovers. Nothing beside it moves or resizes, so the
+# charts never redraw, and every icon stays exactly where it is while the words fade in after the width
+# has started to grow. Placed right after side_menu(); it drops the fold button and any remembered fold.
+SIDE_RAIL = r"""<style>
+    .side-wrap { width: 4.6rem; }
+    .side-wrap .side { position: absolute; top: 0; left: 0; bottom: 0; height: auto; width: 4.6rem;
+      padding: 1rem 0.55rem 0.9rem; transition: width 0.3s ease, box-shadow 0.3s ease; }
+    .side-wrap .side:hover { width: max(15.5rem, 236px);
+      box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.10), 24px 0 64px rgba(var(--shadow-rgb), 0.45); }
+    .side-wrap .side-toggle { display: none; }
+    .side-wrap .side-top { padding: 0.15rem 0 0.9rem 0.6rem; transition: none; }
+    .side-wrap .side-top .ffc-brand-text { white-space: nowrap; font-size: 14px; opacity: 0; transform: translateX(-6px);
+      transition: opacity 120ms ease, transform 120ms ease; }
+    .side-wrap .side:hover .side-top .ffc-brand-text { opacity: 1; transform: none;
+      transition: opacity 220ms ease 120ms, transform 220ms ease 120ms; }
+    .side-wrap .side-label { max-height: 0.7rem; padding: 0.35rem 0.75rem 0; opacity: 0; transform: translateX(-6px);
+      transition: max-height 150ms ease, padding 150ms ease, opacity 100ms ease, transform 100ms ease; }
+    .side-wrap .side:hover .side-label { max-height: 2.6rem; padding: 0.95rem 0.75rem 0.4rem; opacity: 1; transform: none;
+      transition: max-height 200ms ease 80ms, padding 200ms ease 80ms, opacity 200ms ease 130ms, transform 200ms ease 130ms; }
+    /* the icon keeps one place, open or closed */
+    .side-wrap .side .ffc-link, .side-wrap .side .ffc-btn { padding-left: 1.2rem; padding-right: 0.8rem;
+      transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+    .side-wrap .side .side-text { opacity: 0; transform: translateX(-6px);
+      transition: opacity 100ms ease, transform 100ms ease; }
+    .side-wrap .side:hover .side-text { opacity: 1; transform: none;
+      transition: opacity 220ms ease 150ms, transform 220ms ease 150ms; }
+    /* the Review count: a corner badge on the icon while closed, beside the word when open */
+    .side-wrap .side:not(:hover) #review-pending-badge { position: absolute; top: 0.2rem; right: 0.2rem; }
+    @media (prefers-reduced-motion: reduce) { .side-wrap .side, .side-wrap .side * { transition: none !important; } }
+  </style>
+  <script>document.getElementById('side').classList.remove('collapsed');</script>
+"""
+
+
 # FFC's navbar brand: the TPL logo and "TPL Trakker | name", as on FFC's own pages
 def nav_brand(name, logo=None):
     """The navbar brand: TPL Trakker | <client>. With logo, the client is shown as its logo image."""

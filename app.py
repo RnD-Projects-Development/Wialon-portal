@@ -1628,6 +1628,80 @@ def api_dashboard():
     return send_cached(entry)
 
 
+# Which vehicles are reporting right now, for the SOS dashboard's fleet cards and its Reporting Fleet by
+# Region chart. Reporting means the last message is at most 30 minutes old: the same line the vehicles
+# table draws between OFFLINE and the other states (parse_raw_wialon_items). Read live from Wialon, so it
+# sits outside the cached dashboard payload, and kept for a minute since the page asks every 30 s.
+REPORTING_WINDOW_SEC = 1800
+FLEET_STATUS_TTL_SEC = 60
+_FLEET_STATUS = {}                 # tenant key -> (read at, payload)
+_FLEET_STATUS_LOCK = threading.Lock()
+
+
+def fleet_status_payload(p):
+    with _FLEET_STATUS_LOCK:
+        held = _FLEET_STATUS.get(p.tenant.key)
+        if held and time.time() - held[0] < FLEET_STATUS_TTL_SEC:
+            return held[1]
+        data = wialon_call(p, "core/search_items", {
+            "spec": {"itemsType": "avl_unit", "propName": "sys_name", "propValueMask": "*", "sortType": "sys_name"},
+            "force": 1, "flags": 1 | 1024, "from": 0, "to": 0})      # base + last message
+        if not isinstance(data, dict) or "items" not in data:
+            if held:
+                return held[1]       # a failed read keeps the last good one rather than blank the cards
+            raise RuntimeError(f"Wialon did not answer the fleet read: {data}")
+        now = int(time.time())
+        where = p.reports.vehicle_regions()
+        try:
+            drivers = fetch_live_drivers_from_wialon(p) or {}
+        except Exception:
+            drivers = {}
+        by_region = {}
+        reporting = 0
+        for item in data["items"]:
+            lmsg = item.get("lmsg") if isinstance(item.get("lmsg"), dict) else {}
+            t = (lmsg.get("pos") or {}).get("t") or lmsg.get("t") or 0
+            ok = bool(t) and now - t <= REPORTING_WINDOW_SEC
+            reporting += ok
+            region = (where.get(item.get("id")) or {}).get("region") or regions.UNASSIGNED
+            row = by_region.setdefault(region, {"region": region, "total": 0, "reporting": 0, "not_reporting": 0,
+                                                "vehicles": []})
+            row["total"] += 1
+            row["reporting" if ok else "not_reporting"] += 1
+            uid = item.get("id")
+            row["vehicles"].append({
+                "vehicle_id": uid, "vehicle": item.get("nm") or f"Vehicle {uid}",
+                "driver": drivers.get(int(uid)) if uid else None,
+                "reporting": ok, "last_unix": t or None,
+                "last": datetime.fromtimestamp(t, fleet_violations.PKT).strftime("%Y-%m-%d %H:%M:%S") if t else None,
+            })
+        for row in by_region.values():
+            # not reporting first, the longest silent at the top; then reporting, the most recent first
+            row["vehicles"].sort(key=lambda v: (v["reporting"],
+                                                -(v["last_unix"] or 0) if v["reporting"] else (v["last_unix"] or 0),
+                                                v["vehicle"]))
+        total = len(data["items"])
+        payload = {
+            "total": total, "reporting": reporting, "not_reporting": total - reporting,
+            "window_min": REPORTING_WINDOW_SEC // 60,
+            "read_at": datetime.fromtimestamp(now, fleet_violations.PKT).strftime("%Y-%m-%d %H:%M:%S"),
+            "by_region": sorted(by_region.values(),
+                                key=lambda r: (r["region"] == regions.UNASSIGNED, -r["total"], r["region"])),
+        }
+        _FLEET_STATUS[p.tenant.key] = (time.time(), payload)
+        return payload
+
+
+@api_route("/fleet-status")
+def api_fleet_status():
+    """Total fleet, reporting and not reporting vehicles, overall and by depot region."""
+    try:
+        return jsonify(fleet_status_payload(current_portal()))
+    except Exception as e:
+        print(f"[Fleet status] {e}")
+        return jsonify({"error": f"Could not read the fleet from Wialon: {e}"}), 502
+
+
 # The dashboard's charts are counts; this is the one view that needs the violations behind a count, so
 # it is fetched only when someone opens a type rather than shipped with every dashboard load.
 TYPE_VIOLATIONS_MAX = 1000
@@ -2035,9 +2109,9 @@ PORTAL_HTML = """
         </div>
       </form>
       <div class="pt-2">
-        <div class="text-[11px] uppercase tracking-wider text-ink2 font-bold pb-2">Wialon alert limits</div>
+        <div class="text-[11px] uppercase tracking-wider text-ink2 font-bold pb-2">""" + theme.client_block("Wialon alert limits", "Alert limits") + """</div>
         <div id="wialon-limits" class="space-y-2 text-xs text-ink2">Loading...</div>
-        <p class="text-[11px] text-ink2 leading-snug pt-2">These six alerts are recorded by Wialon itself, so their limits live in the Wialon notifications. The portal reads them here but cannot change them.</p>
+        """ + theme.client_block('<p class="text-[11px] text-ink2 leading-snug pt-2">These six alerts are recorded by Wialon itself, so their limits live in the Wialon notifications. The portal reads them here but cannot change them.</p>') + """
       </div>
     </div>
   </aside>
@@ -2046,7 +2120,7 @@ PORTAL_HTML = """
   <div class="app-shell side-shell">
 
     <!-- SIDE MENU (theme.side_menu): pages, the report's actions, Sign out -->
-    """ + theme.side_menu(theme.brand("Unilever fleet · Violations"), """
+    """ + theme.side_menu(theme.client_block(theme.UNILEVER_BRAND, theme.nav_brand("Unilever fleet")), """
       <div class="side-label">Pages</div>
       <span class="ffc-link active" title="Violation reports · all times PKT (UTC+5)"><i class="fa-solid fa-table-list"></i><span class="side-text">Violations</span></span>
       <button onclick="openDashboard()" title="Dashboard: charts and headline figures for this period" class="ffc-link"><i class="fa-solid fa-chart-column"></i><span class="side-text">Dashboard</span></button>
@@ -2056,7 +2130,7 @@ PORTAL_HTML = """
       <button onclick="openReviewModal()" title="Review: mark violations Genuine or False across the whole fleet" class="ffc-btn">
         <i class="fa-solid fa-gavel"></i><span class="side-text">Review</span>
         <span id="review-pending-badge" class="hidden ml-auto px-1.5 py-0.5 rounded-full bg-card text-brand-deep text-[10px] font-extrabold font-mono">0</span>
-      </button>""", """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + """
+      </button>""", """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + """
 
     <div class="app-body">
     <main class="app-main">

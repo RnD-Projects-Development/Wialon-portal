@@ -46,6 +46,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     /* Headline cards: one row of nine numbers and a wider period card; sizes are rem-based, so the
        numbers shrink with the cards on smaller windows */
     .kpis { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)) minmax(0, 1.8fr); gap: 0.75rem; }
+    .kpis.six { grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(0, 1.8fr); }
     .kpi { padding: 1rem; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;
            border: none; }
     .kpi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; }
@@ -94,6 +95,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .vchip.false   { background: var(--danger-soft); color: var(--danger);      border-color: var(--danger); }
     .vchip.pending { background: var(--rail);        color: var(--ink2);        border-color: var(--edge2); }
     .list-note { padding: 0.5rem 0.6rem; font-size: 11.5px; color: var(--ink3); }
+    /* the Reporting Fleet drill-down: one region's vehicles, not reporting first */
+    .frow { display: grid; grid-template-columns: minmax(7rem, 11.5rem) minmax(0, 1fr) max-content; gap: 0.75rem;
+            align-items: center; padding: 0.42rem 0.6rem; border-radius: 0.5rem; font-size: 12.5px; }
+    .frow + .frow { border-top: 1px solid var(--edge); }
+    .frow:hover { background: var(--hover); }
+    .frow .v { font-family: ui-monospace, monospace; font-weight: 700; color: var(--brand-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .frow .d { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .frow.no-driver { grid-template-columns: minmax(7rem, 1fr) max-content; }
+    .frow .t { font-family: ui-monospace, monospace; color: var(--ink2); white-space: nowrap; font-size: 11.5px; text-align: right; }
+    .fgroup { position: sticky; top: 0; z-index: 1; background: var(--card); padding: 0.55rem 0.6rem 0.35rem;
+              font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink2);
+              border-bottom: 1px solid var(--edge2); }
 """ + review_modal.STYLES + date_picker.STYLES + r"""
     .empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--ink3); font-size: 14px; }
     .loading .chart-box canvas { opacity: 0.25; transition: opacity 0.2s; }
@@ -114,12 +127,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       .chart-box { height: 22rem; flex: none; }
     }
     @media (max-width: 1023px) {
-      .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .kpis, .kpis.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .kpi-wide { grid-column: span 3; }
     }
     @media (max-width: 640px) {
       .app-main { padding: 0.75rem 1rem 1rem; }
-      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpis, .kpis.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kpi-wide { grid-column: span 2; }
       .ffc-nav-inner { padding-left: 1rem; padding-right: 1rem; }
     }
@@ -129,7 +142,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 """ + review_modal.MARKUP + r"""
 <div class="app-shell side-shell">
   <!-- SIDE MENU (theme.side_menu): pages, the period, Export, Sign out -->
-  """ + theme.side_menu(theme.brand("Unilever fleet · Dashboard"), r"""
+  """ + theme.side_menu(theme.client_block(theme.UNILEVER_BRAND, theme.nav_brand("Unilever fleet")), r"""
     <div class="side-label">Pages</div>
     <button onclick="backToViolations()" title="Violations" class="ffc-link"><i class="fa-solid fa-table-list"></i><span class="side-text">Violations</span></button>
     <span class="ffc-link active" title="Unilever fleet · all times PKT (UTC+5)"><i class="fa-solid fa-chart-column"></i><span class="side-text">Dashboard</span></span>
@@ -145,14 +158,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="side-label">Actions</div>
     <button onclick="downloadExcel()" title="Export: the same dashboard as an Excel workbook, with the data behind it" class="ffc-link"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export</span></button>""",
-    """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + r"""
+    """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + r"""
 
   <div class="app-body">
   <main class="app-main">
 
     <!-- HEADLINE CARDS: one row -->
-    <div class="kpis">
-      <div class="kpi surface rounded-2xl">
+    <div class="kpis""" + theme.client_block("", " six") + r"""">
+""" + theme.client_block(r"""      <div class="kpi surface rounded-2xl">
         <div class="kpi-head"><span class="kpi-label">Total Events</span><i class="fa-solid fa-list-check"></i></div>
         <strong id="kpi-total" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
       </div>
@@ -180,7 +193,23 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="kpi-head"><span class="kpi-label">Genuine %</span><i class="fa-solid fa-percent"></i></div>
         <strong id="kpi-pct" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
       </div>
-      <div class="kpi kpi-alert surface rounded-2xl">
+""", r"""      <div class="kpi surface rounded-2xl">
+        <div class="kpi-head"><span class="kpi-label">Total Fleet</span><i class="fa-solid fa-truck"></i></div>
+        <strong id="kpi-fleet" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
+      </div>
+      <div class="kpi kpi-genuine surface rounded-2xl">
+        <div class="kpi-head"><span class="kpi-label">Reporting</span><i class="fa-solid fa-satellite-dish"></i></div>
+        <strong id="kpi-reporting" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
+      </div>
+      <div class="kpi kpi-pending surface rounded-2xl">
+        <div class="kpi-head"><span class="kpi-label">Not Reporting</span><i class="fa-solid fa-plug-circle-xmark"></i></div>
+        <strong id="kpi-offline" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
+      </div>
+      <div class="kpi kpi-place surface rounded-2xl">
+        <div class="kpi-head"><span class="kpi-label">Regions</span><i class="fa-solid fa-map-location-dot"></i></div>
+        <strong id="kpi-regions" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
+      </div>
+""") + r"""      <div class="kpi kpi-alert surface rounded-2xl">
         <div class="kpi-head"><span class="kpi-label">Max Speed (km/h)</span><i class="fa-solid fa-gauge-high"></i></div>
         <strong id="kpi-max" class="kpi-value text-3xl font-extrabold font-mono leading-none mt-2 block truncate">-</strong>
       </div>
@@ -197,7 +226,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <!-- CHARTS (fill the rest of the window, as the violations page's table panel) -->
     <section class="charts" id="charts">
-      <div class="panel surface rounded-2xl">
+""" + theme.client_block(r"""      <div class="panel surface rounded-2xl">
         <div class="flex items-center justify-between mb-0.5 gap-3">
           <div class="flex items-center gap-2.5 min-w-0">
             <button id="region-back" onclick="showAllRegions()" title="Back to all regions (Esc)"
@@ -230,7 +259,40 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="chart-box" id="type-chart-box"><canvas id="c-type"></canvas><div class="empty">No violations in this period</div></div>
         <div class="list-box hidden" id="type-list-box"></div>
       </div>
+""", r"""      <div class="panel surface rounded-2xl">
+        <div class="flex items-center justify-between mb-0.5 gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="fleet-back" onclick="showAllFleet()" title="Back to all regions (Esc)"
+                    class="hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-soft hover:bg-head text-ink2 hover:text-ink text-[11px] font-bold transition">
+              <i class="fa-solid fa-chevron-left text-[10px]"></i> All regions
+            </button>
+            <h2 id="fleet-title" class="m-0 truncate">Reporting Fleet by Region</h2>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-accent-soft text-accent-deep border border-accent/30 shadow-sm shrink-0">
+            <i class="fa-solid fa-hand-pointer text-[10px]"></i> <span id="fleet-pill">Click bar to list its vehicles</span>
+          </span>
+        </div>
+        <div class="hint" id="fleet-hint">Vehicles per depot region in Wialon; reporting = a message in the last 30 minutes</div>
+        <div class="chart-box" id="fleet-chart-box"><canvas id="c-fleet"></canvas><div class="empty">Waiting for Wialon</div></div>
+        <div class="list-box hidden" id="fleet-list-box"></div>
+      </div>
       <div class="panel surface rounded-2xl">
+        <div class="flex items-center justify-between mb-0.5 gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="region-back" onclick="showAllRegions()" title="Back to all regions (Esc)"
+                    class="hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-soft hover:bg-head text-ink2 hover:text-ink text-[11px] font-bold transition">
+              <i class="fa-solid fa-chevron-left text-[10px]"></i> All regions
+            </button>
+            <h2 id="region-title" class="m-0 truncate">Total Violations by Region</h2>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-accent-soft text-accent-deep border border-accent/30 shadow-sm shrink-0">
+            <i class="fa-solid fa-hand-pointer text-[10px]"></i> <span id="region-pill">Click bar to view vehicles</span>
+          </span>
+        </div>
+        <div class="hint" id="region-hint">Grouped by the vehicle's depot region in Wialon: where it works, not where the violation happened</div>
+        <div class="chart-box"><canvas id="c-region"></canvas><div class="empty">No violations in this period</div></div>
+      </div>
+""") + r"""      <div class="panel surface rounded-2xl">
         <h2>Region-wise Violation Mix by Event Type</h2>
         <div class="hint">What each region's vehicles were flagged for</div>
         <div class="chart-box"><canvas id="c-mix"></canvas><div class="empty">No violations in this period</div></div>
@@ -250,6 +312,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
 <script>
   const PRESETS = ['1D', '7D', '15D', '30D'];
+  // SOS's dashboard (theme.client_block): fleet cards and Reporting Fleet by Region instead of review counts
+  const FLEET_VIEW = """ + theme.client_block("false", "true") + r""";
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // Chart palette, built from the same tokens as the stylesheet (theme.py) so the charts cannot
   // drift from the page around them. Types and verdicts use the same hues as the portal's badges.
@@ -430,7 +494,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     drawRegions(d.by_region, empty);
 
-    drawTypes(d.by_type.filter(t => t.total > 0), empty);
+    if (document.getElementById('c-type')) drawTypes(d.by_type.filter(t => t.total > 0), empty);
 
     const mixKeep = d.region_mix.regions.map((r, i) => r === UNASSIGNED_REGION ? -1 : i).filter(i => i >= 0);
     const series = d.region_mix.series
@@ -494,6 +558,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   function regionHeader(title, hint, pill, showBack) {
     document.getElementById('region-title').textContent = title;
     document.getElementById('region-hint').textContent = hint;
+    document.getElementById('region-hint').classList.toggle('hidden', FLEET_VIEW && !showBack);
     document.getElementById('region-pill').textContent = pill;
     document.getElementById('region-back').classList.toggle('hidden', !showBack);
   }
@@ -506,7 +571,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const hidden = regionAll.filter(r => r.region === UNASSIGNED_REGION);
     const hiddenTotal = hidden.reduce((n, r) => n + r.total, 0);
     const hiddenVehicles = hidden.reduce((n, r) => n + (r.vehicle_count || 0), 0);
-    regionHeader('Total Violations by Region',
+    regionHeader(FLEET_VIEW ? 'Violations by Region' : 'Total Violations by Region',
       REGION_HINT + (hiddenTotal
         ? ` · ${num(hiddenTotal)} from ${num(hiddenVehicles)} vehicle(s) with no region set in Wialon are not shown`
         : ''),
@@ -526,7 +591,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           legend: { display: false }, valueLabels: { mode: 'end' },
           tooltip: { callbacks: { afterLabel: ctx => {
             const r = regionRows[ctx.dataIndex];
-            return `Genuine ${r.genuine} · False ${r.false} · Pending ${r.pending} (Click for this region's vehicles)`;
+            return FLEET_VIEW ? `${num(r.vehicle_count)} vehicle(s) (Click for this region's vehicles)`
+                              : `Genuine ${r.genuine} · False ${r.false} · Pending ${r.pending} (Click for this region's vehicles)`;
           } } }
         },
         scales: {
@@ -566,7 +632,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     regionHeader(
       `${region.region} — vehicles`,
-      `${num(region.total)} violations across ${num(all.length)} vehicle(s) · bubble size = violations, colour = its most common type · Genuine ${num(region.genuine)} · False ${num(region.false)} · Pending ${num(region.pending)}`,
+      `${num(region.total)} violations across ${num(all.length)} vehicle(s) · bubble size = violations, colour = its most common type`
+        + (FLEET_VIEW ? '' : ` · Genuine ${num(region.genuine)} · False ${num(region.false)} · Pending ${num(region.pending)}`),
       'Click bubble to inspect in the portal', true);
 
     draw('c-region', {
@@ -597,8 +664,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             label: ctx => `Violations: ${num(points[ctx.dataIndex].veh.total)}`,
             afterLabel: ctx => {
               const v = points[ctx.dataIndex].veh;
-              const lines = [`Driver: ${v.driver || 'Unassigned'}`,
-                             `Genuine ${v.genuine} · False ${v.false} · Pending ${v.pending}`];
+              const lines = [`Driver: ${v.driver || 'Unassigned'}`];
+              if (!FLEET_VIEW) lines.push(`Genuine ${v.genuine} · False ${v.false} · Pending ${v.pending}`);
               Object.keys(v.by_type || {}).forEach(k => {
                 if (v.by_type[k]) lines.push(`   ${TYPE_SHORT[k] || k}: ${v.by_type[k]}`);
               });
@@ -806,12 +873,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   function render(d) {
       const p = d.period, c = d.cards;
-      const set = (id, text) => { document.getElementById(id).textContent = text; };
+      const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
       const sameDay = p.from.slice(0, 10) === p.to.slice(0, 10);
       set('period-title', `Report Period (${p.label})`);
       set('period', sameDay ? day(p.from, true) : `${day(p.from)} – ${day(p.to, true)}`);
       document.getElementById('period').title = `${p.label}: ${p.from} to ${p.to} PKT`;
-      const tip = (id, text) => { document.getElementById(id).closest('.kpi').title = text; };
+      const tip = (id, text) => { const el = document.getElementById(id); if (el) el.closest('.kpi').title = text; };
       const top = c.max_speed_at;
       set('kpi-total', num(c.total));
       tip('kpi-total', `${num(c.total)} violations in the period`);
@@ -843,6 +910,126 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (d.reviews_problem) toast(`Genuine / False cannot be saved yet: ${d.reviews_problem}`, 'warning');
   }
 
+  // ------------------------------------------------------------------ fleet status (FLEET_VIEW)
+  // Read on its own: which vehicles are reporting changes by the minute, the alerts only when one arrives.
+  let fleetRows = [];
+  let fleetData = null;
+  let activeFleet = null;            // the region whose vehicles are listed, by name
+
+  function fleetHeader(title, hint, pill, showBack) {
+    document.getElementById('fleet-title').textContent = title;
+    document.getElementById('fleet-hint').textContent = hint;
+    document.getElementById('fleet-pill').textContent = pill;
+    document.getElementById('fleet-back').classList.toggle('hidden', !showBack);
+    document.getElementById('fleet-chart-box').classList.toggle('hidden', showBack);
+    document.getElementById('fleet-list-box').classList.toggle('hidden', !showBack);
+  }
+
+  function ago(unix) {
+    if (!unix) return 'never';
+    const m = Math.max(0, Math.round((Date.now() / 1000 - unix) / 60));
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+  }
+
+  function drillFleet(region) {
+    if (!region) return;
+    activeFleet = region.region;
+    const off = (region.vehicles || []).filter(v => !v.reporting);
+    const on = (region.vehicles || []).filter(v => v.reporting);
+    fleetHeader(`${region.region} — vehicles`,
+      `${num(region.total)} vehicle(s) · ${num(region.reporting)} reporting · ${num(region.not_reporting)} not reporting in the last ${fleetData.window_min} minutes`,
+      'Esc or All regions to go back', true);
+    // SOS binds no drivers to its units in Wialon: then the Driver column would only say Unassigned
+    const drivers = (fleetData.by_region || []).some(r => (r.vehicles || []).some(v => v.driver));
+    const row = v => `
+      <div class="frow${drivers ? '' : ' no-driver'}" title="${esc(v.last ? 'Last message ' + v.last + ' PKT' : 'No message in Wialon')}">
+        <span class="v">${esc(v.vehicle)}</span>
+        ${drivers ? `<span class="d">${esc(v.driver || 'Unassigned')}</span>` : ''}
+        <span class="t">${v.last ? esc(stamp(v.last)) + ' · ' + ago(v.last_unix) : 'no message'}</span>
+      </div>`;
+    const box = document.getElementById('fleet-list-box');
+    box.innerHTML =
+      `<div class="fgroup">Not reporting (${num(off.length)})</div>`
+      + (off.length ? off.map(row).join('') : '<div class="list-note">Every vehicle in this region is reporting</div>')
+      + `<div class="fgroup">Reporting (${num(on.length)})</div>`
+      + (on.length ? on.map(row).join('') : '<div class="list-note">No vehicle in this region is reporting</div>');
+    box.scrollTop = 0;
+  }
+
+  function showAllFleet() {
+    if (!activeFleet) return;
+    activeFleet = null;
+    if (fleetData) renderFleet(fleetData);
+  }
+
+  async function loadFleet() {
+    if (!FLEET_VIEW || document.hidden) return;
+    try {
+      const res = await fetch('/api/fleet-status');
+      const f = await res.json();
+      if (!res.ok) throw new Error(f.error || 'Could not read the fleet');
+      renderFleet(f);
+    } catch (e) {
+      console.error('Fleet status failed:', e);     // what is on screen stays; the next check retries
+    }
+  }
+
+  function renderFleet(f) {
+    const set = (id, text, title) => {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.closest('.kpi').title = title;
+    };
+    const pct = n => f.total ? ` (${Math.round(100 * n / f.total)}%)` : '';
+    set('kpi-fleet', num(f.total), 'Every vehicle in the SOS Wialon account');
+    set('kpi-reporting', num(f.reporting), `${num(f.reporting)} of ${num(f.total)}${pct(f.reporting)} sent a message in the last ${f.window_min} minutes`);
+    set('kpi-offline', num(f.not_reporting), `${num(f.not_reporting)} of ${num(f.total)}${pct(f.not_reporting)}: no message in the last ${f.window_min} minutes`);
+    fleetData = f;
+    if (activeFleet) {                 // a refresh while a list is open: refresh the list, keep it open
+      const open = (f.by_region || []).find(r => r.region === activeFleet);
+      if (open) { drillFleet(open); return; }
+      activeFleet = null;
+    }
+
+    fleetRows = named(f.by_region);
+    const hidden = (f.by_region || []).find(r => r.region === UNASSIGNED_REGION);
+    fleetHeader('Reporting Fleet by Region',
+      `Vehicles per depot region in Wialon; reporting = a message in the last ${f.window_min} minutes`
+      + (hidden ? ` · ${num(hidden.total)} vehicle(s) with no region set in Wialon are not shown` : ''),
+      'Click bar to list its vehicles', false);
+    draw('c-fleet', {
+      type: 'bar',
+      data: {
+        labels: fleetRows.map(r => r.region),
+        datasets: [
+          { label: 'Reporting', data: fleetRows.map(r => r.reporting), backgroundColor: tok('ok'), borderRadius: 3, labelColor: '#FFFFFF' },
+          { label: 'Not reporting', data: fleetRows.map(r => r.not_reporting), backgroundColor: VERDICT_COLORS.pending, borderRadius: 3, labelColor: PAL.text }
+        ]
+      },
+      options: {
+        indexAxis: 'y',
+        animation: charts['c-fleet'] ? false : undefined,      // a refresh every 30 s should not replay the build-up
+        // the whole row opens the list, whichever segment was clicked
+        onClick: (evt, els) => { if (els && els.length) drillFleet(fleetRows[els[0].index]); },
+        onHover: (evt, els) => { evt.native.target.style.cursor = (els && els.length) ? 'pointer' : 'default'; },
+        plugins: {
+          legend: { position: 'bottom' }, valueLabels: { mode: 'inside' },
+          tooltip: { callbacks: { afterLabel: ctx => {
+            const r = fleetRows[ctx.dataIndex];
+            return `${num(r.reporting)} of ${num(r.total)} reporting (Click for this region's vehicles)`;
+          } } }
+        },
+        scales: {
+          x: { stacked: true, ticks: { precision: 0 } },
+          y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } }
+        }
+      },
+      plugins: [valueLabels]
+    }, !fleetRows.length);
+  }
+
   // ------------------------------------------------------------------ live feed (LIVE_ONLY tenants)
   let liveStatus = null;
 
@@ -858,6 +1045,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   // Fetches the dashboard only when the feed says it has changed
   async function checkLive() {
     if (document.hidden) return;
+    loadFleet();
     try {
       liveStatus = await fetch('/api/live-status').then(r => r.json());
       const held = dashCache.LIVE && (dashCache.LIVE.archive || {}).version;
@@ -906,6 +1094,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     if (e.key === 'Escape') {
       showAllRegions();
       showAllTypes();
+      if (FLEET_VIEW) showAllFleet();
     }
   });
 </script>
