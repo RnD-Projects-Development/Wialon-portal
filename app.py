@@ -2025,7 +2025,7 @@ PORTAL_HTML = """
     </div>
     <div class="border-t border-edge overflow-auto max-h-[55vh]">
       <dl id="map-drawer-facts" class="px-4 py-3 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm"></dl>
-      <div class="px-4 pb-4 pt-1">
+""" + theme.client_block("""      <div class="px-4 pb-4 pt-1">
         <div class="flex items-center justify-between mb-2">
           <span class="text-xs font-bold uppercase tracking-wider text-ink2">Review</span>
           <span id="map-drawer-verdict"></span>
@@ -2036,7 +2036,7 @@ PORTAL_HTML = """
         </div>
         <p class="text-[11px] text-ink3 mt-2">Click the verdict it already has to put it back to pending.</p>
       </div>
-    </div>
+""") + """    </div>
   </aside>
 
   <!-- COLLAPSIBLE LEFT DRAWER (CONFIGURATIONS) -->
@@ -2127,10 +2127,10 @@ PORTAL_HTML = """
       <button onclick="toggleConfigDrawer(true)" title="Configurations" class="ffc-link"><i class="fa-solid fa-sliders"></i><span class="side-text">Configurations</span></button>
       <div class="side-label">Actions</div>
       <button onclick="exportFleetToExcel()" title="Export: formatted Excel workbook of every violation in this report" class="ffc-link"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export</span></button>
-      <button onclick="openReviewModal()" title="Review: mark violations Genuine or False across the whole fleet" class="ffc-btn">
+      """ + theme.client_block("""<button onclick="openReviewModal()" title="Review: mark violations Genuine or False across the whole fleet" class="ffc-btn">
         <i class="fa-solid fa-gavel"></i><span class="side-text">Review</span>
         <span id="review-pending-badge" class="hidden ml-auto px-1.5 py-0.5 rounded-full bg-card text-brand-deep text-[10px] font-extrabold font-mono">0</span>
-      </button>""", """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + """
+      </button>"""), """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + """
 
     <div class="app-body">
     <main class="app-main">
@@ -2292,7 +2292,7 @@ PORTAL_HTML = """
                     <th class="w-[9%] px-2 py-3.5 text-center">Driving Hours</th>
                     <th class="w-[15%] px-3 py-3.5 text-center">Violation Location</th>
                     <th class="w-[13%] px-3 py-3.5 text-center">Details</th>
-                    <th class="w-[13%] px-2 py-3.5 text-center" data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">Review</th>
+                    """ + theme.client_block('<th class="w-[13%] px-2 py-3.5 text-center" data-tip="Set from the map drawer (click the Violation Location) or in the Review workbench">Review</th>') + """
                   </tr>
                 </thead>
                 <tbody id="drilldown-violations-body"></tbody>
@@ -2983,6 +2983,9 @@ PORTAL_HTML = """
     function reviewKey(v) { return `${v.vehicle_id}|${v.type}|${v.time_unix}`; }
 
     // Setting a verdict happens only in the review workbench; everywhere else just shows the result
+    // SOS no longer reviews violations on the portal: no Review column, drawer section or sidebar tab
+    const HAS_REVIEW = """ + theme.client_block("true", "false") + """;
+
     function verdictChip(v) {
       const meta = v.verdict === 'GENUINE' ? ['Genuine', 'bg-ok-soft text-ok-deep border-ok']
                  : v.verdict === 'FALSE'   ? ['False', 'bg-danger-soft text-danger border-danger']
@@ -3050,7 +3053,7 @@ PORTAL_HTML = """
       showReportWindow();
       if (!vBody) return;
       if (violations.length === 0) {
-        vBody.innerHTML = `<tr><td colspan="${HAS_SEATBELT ? 9 : 8}" class="px-6 py-12 text-center text-ink2">
+        vBody.innerHTML = `<tr><td colspan="${(HAS_SEATBELT ? 9 : 8) - (HAS_REVIEW ? 0 : 1)}" class="px-6 py-12 text-center text-ink2">
             <i class="fa-solid fa-circle-check text-ok text-2xl mb-2 block"></i>
             <strong class="text-ink text-sm">${detailType ? `No ${esc(typeLabel(detailType))} violations` : 'No Violations Recorded'}</strong>
             <p class="text-xs text-ink2 mt-1">${detailType ? 'Click the highlighted card again to show every type.' : 'This vehicle has no violations of the monitored types in this period.'}</p>
@@ -3077,12 +3080,12 @@ PORTAL_HTML = """
             <td class="px-2 py-3 text-center font-mono font-bold text-ink" data-tip="${v.period === 'Night' ? 'Night limit, 22:00-06:00 PKT' : (v.period === 'Day' ? 'Day limit, 06:00-22:00 PKT' : '')}">${mins ? driveHours(mins) + periodTag(v.period) : '-'}</td>
             <td class="px-2 py-3 text-sm text-center" onclick="event.stopPropagation()">
               <button type="button" onclick="openViolationMap(${i})" class="loc-link ${mapDrawerViolation === v ? 'on' : ''}"
-                data-tip="${coordsOf(v) ? `Show on the map and review: ${esc(v.location)} (${v.lat}, ${v.lon})` : 'No GPS position recorded. Click to review.'}">
+                data-tip="${coordsOf(v) ? `Show on the map${HAS_REVIEW ? ' and review' : ''}: ${esc(v.location)} (${v.lat}, ${v.lon})` : `No GPS position recorded.${HAS_REVIEW ? ' Click to review.' : ''}`}">
                 <i class="fa-solid ${coordsOf(v) ? 'fa-map-location-dot' : 'fa-location-crosshairs'}"></i><span class="truncate">${esc(v.location || 'Unknown')}</span>
               </button>
             </td>
             <td class="px-3 py-3 text-ink2 text-xs truncate" data-tip="${esc(v.details)}">${warn}${esc(detailsText(v))}</td>
-            <td class="px-2 py-3 text-center">${verdictChip(v)}</td>
+            ${HAS_REVIEW ? `<td class="px-2 py-3 text-center">${verdictChip(v)}</td>` : ''}
           </tr>`;
       }).join('');
     }
@@ -3171,9 +3174,11 @@ PORTAL_HTML = """
           : '<span class="text-ink3">Not recorded</span>'),
         v.details ? fact('Details', `<span class="text-ink2 text-xs">${esc(detailsText(v))}</span>`) : '',
       ].join('');
-      document.getElementById('map-drawer-verdict').innerHTML = verdictChip(v);
-      document.getElementById('map-drawer-genuine').classList.toggle('on', v.verdict === 'GENUINE');
-      document.getElementById('map-drawer-false').classList.toggle('on', v.verdict === 'FALSE');
+      if (HAS_REVIEW) {
+        document.getElementById('map-drawer-verdict').innerHTML = verdictChip(v);
+        document.getElementById('map-drawer-genuine').classList.toggle('on', v.verdict === 'GENUINE');
+        document.getElementById('map-drawer-false').classList.toggle('on', v.verdict === 'FALSE');
+      }
     }
 
     // Clicking the verdict the violation already has clears it back to pending, as in the workbench
