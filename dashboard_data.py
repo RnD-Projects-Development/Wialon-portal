@@ -31,8 +31,9 @@ def _split(items):
     return {"total": len(items), "genuine": genuine, "false": false, "pending": len(items) - genuine - false}
 
 
-def build(violations, types):
-    """types: fleet_violations.VIOLATION_TYPES, in display order."""
+def build(violations, types, max_plausible_kmh=None):
+    """types: fleet_violations.VIOLATION_TYPES, in display order. Alert speeds above max_plausible_kmh are
+    GPS jumps, not driving, and count in neither Max Speed nor Avg O/S."""
     overall = _split(violations)
     reviewed = overall["genuine"] + overall["false"]
 
@@ -107,6 +108,11 @@ def build(violations, types):
         hours[int(str(v["time"])[11:13])] += 1
 
     speeds = [(speed_of(v), v) for v in violations if speed_of(v) is not None]
+    implausible = 0
+    if max_plausible_kmh:
+        kept = [pair for pair in speeds if pair[0] <= max_plausible_kmh]
+        implausible = len(speeds) - len(kept)
+        speeds = kept
     top = max(speeds, key=lambda pair: pair[0]) if speeds else None
     overspeeds = [s for s, v in speeds if v["type"] in OVERSPEED_TYPES]
 
@@ -126,6 +132,8 @@ def build(violations, types):
                              "type": top[1].get("type_label")} if top else None,
             "avg_overspeed": round(sum(overspeeds) / len(overspeeds), 1) if overspeeds else None,
             "overspeed_events": len(overspeeds),
+            "implausible_speeds": implausible,
+            "max_plausible_kmh": max_plausible_kmh,
         },
         "by_region": region_rows,
         "by_type": type_rows,
