@@ -1540,7 +1540,7 @@ def preset_payload(p, preset):
     return cached_json(p, "report", preset, report_version(rep), build)
 
 
-DASHBOARD_DATA_VERSION = "v2_region_vehicles"
+DASHBOARD_DATA_VERSION = "v3_plausible_speed"
 
 def dashboard_payload(p, preset):
     time_from, time_to, label = period_window(p, preset)
@@ -1550,7 +1550,7 @@ def dashboard_payload(p, preset):
     def build():
         payload = report_payload(p, rep)
         violations = [v for item in payload["vehicles"] for v in item["violations"]]
-        data = dashboard_data.build(violations, p.tenant.violation_types)
+        data = dashboard_data.build(violations, p.tenant.violation_types, p.tenant.max_plausible_kmh)
         data.update(preset=preset, fleet_size=payload["summary"]["total_fleet"], archive=payload["archive"],
                     reviews_problem=payload["reviews_problem"],
                     period={"label": label, "from": payload["from"], "to": payload["to"]})

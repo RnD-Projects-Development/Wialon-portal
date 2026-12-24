@@ -63,6 +63,9 @@ class Tenant:
     seatbelt_sensor: str = None  # the units' seat belt sensor, by name; None: this fleet has none, and
     seatbelt_param: str = None   # its tables and exports show no Seatbelt column
     live_only: bool = False   # shows today's Wialon events as they arrive (live_violations), and no archive
+    # The fastest speed the dashboard believes; faster alert speeds are GPS jumps (the position leaps
+    # kilometres away and back within seconds) and are left out of Max Speed and Avg O/S. None: no limit.
+    max_plausible_kmh: float = None
     type_labels: dict = field(init=False)
     evt_name_to_type: dict = field(init=False)
     type_keys: list = field(init=False)
@@ -100,7 +103,7 @@ SOS = Tenant(
     token_env="SOS_WIALON_TOKEN", resource_name="tpl_SOS", group_name="Multan Region",
     violation_types=SOS_VIOLATION_TYPES, ignition_param="acc", odometer_param="mileage",
     table_prefix="sos_", config_path=os.path.join(BASE_DIR, "sos_compliance_config.json"),
-    output_dir=os.path.join(OUTPUT_DIR, "sos"), fatigue_alerts=False, live_only=True,
+    output_dir=os.path.join(OUTPUT_DIR, "sos"), fatigue_alerts=False, live_only=True, max_plausible_kmh=150,
 )
 
 # SOS first: its paths are the more specific (/api/sos/... is also under /api)
