@@ -31,7 +31,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from regions import ALIASES, CITIES, city_in, group_region  # noqa: F401  (shared with the portal)
+from regions import ALIASES, CITIES, UNASSIGNED, city_in, group_region  # noqa: F401  (shared with the portal)
 from dashboard_data import speed_of   # the same speed the portal dashboard uses
 
 # Wialon writes the region into the notification text as "Region: <name>" before the verb, sometimes with
@@ -316,6 +316,216 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
 
     dash.sheet_view.showGridLines = False
     dash.print_area = "A1:R48"
+    dash.page_setup.orientation = "landscape"
+    dash.page_setup.fitToWidth = 1
+    dash.page_setup.fitToHeight = 0
+    dash.sheet_properties.pageSetUpPr.fitToPage = True
+
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    return stream.getvalue()
+
+
+# ---------------------------------------------------------------------- fleet dashboard (SOS)
+# SOS does not review violations, so its workbook follows its own dashboard rather than the Genuine/False
+# one above: fleet cards (total, reporting, not reporting, regions, speeds), the two charts, and the
+# reporting and not-reporting vehicles on sheets of their own. The numbers are the portal's, as values.
+
+def _cells(ws, row, values, fmts=None, band=False, bold=False):
+    for col, value in enumerate(values, 1):
+        cell = ws.cell(row=row, column=col, value=value)
+        cell.font = Font(name="Arial", size=10, bold=bold)
+        cell.alignment = Alignment(vertical="center", horizontal="left" if isinstance(value, str) else "center")
+        cell.border = BORDER
+        if fmts and fmts[col - 1] and isinstance(value, (int, float)):
+            cell.number_format = fmts[col - 1]
+        if band:
+            cell.fill = PatternFill("solid", fgColor=LIGHT_TAN)
+
+
+def _silent_for(last_unix, now):
+    if not last_unix:
+        return "never"
+    minutes = max(0, int((now - last_unix) // 60))
+    if minutes < 60:
+        return "%d min" % minutes
+    hours = minutes // 60
+    return "%d h %02d min" % (hours, minutes % 60) if hours < 48 else "%d days" % (hours // 24)
+
+
+def _vehicle_sheet(wb, title, rows, counts, now, drivers):
+    ws = wb.create_sheet(title)
+    heads = ["S.No", "Vehicle", "Region"] + (["Driver"] if drivers else []) + \
+            ["Last message (PKT)", "Silent for", "Violations in period"]
+    sheet_head(ws, heads, [7, 16, 22] + ([24] if drivers else []) + [22, 14, 14])
+    for n, v in enumerate(rows, 1):
+        values = [n, v["vehicle"], v["region"]] + ([v.get("driver") or "Unassigned"] if drivers else []) + \
+                 [v.get("last") or "no message", _silent_for(v.get("last_unix"), now),
+                  counts.get(v.get("vehicle_id"), 0)]
+        _cells(ws, n + 1, values, [None] * len(values), band=n % 2 == 0)
+        ws.cell(row=n + 1, column=1).alignment = Alignment(horizontal="center")
+    ws.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(heads)), max(len(rows) + 1, 2))
+    ws.freeze_panes = "A2"
+    ws.sheet_view.showGridLines = False
+    return ws
+
+
+def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible_kmh=None, seatbelt=False):
+    """payload: report_payload(); types: the tenant's violation_types; fleet: fleet_status_payload().
+    Sheets: Dashboard, Reporting, Not Reporting, Violation Data, Summary. Returns workbook bytes."""
+    import time
+    from dashboard_data import build as dashboard_build
+
+    violations = sorted((v for item in payload["vehicles"] for v in item["violations"]),
+                        key=lambda v: v["time_unix"])
+    dash_data = dashboard_build(violations, types, max_plausible_kmh)
+    c = dash_data["cards"]
+    counts = Counter(v.get("vehicle_id") for v in violations)
+    now = time.time()
+    unassigned_label = lambda r: "No region set" if r == UNASSIGNED else r     # noqa: E731
+
+    every = [dict(v, region=unassigned_label(r["region"])) for r in fleet.get("by_region", [])
+             for v in r.get("vehicles", [])]
+    drivers = any(v.get("driver") for v in every)
+    reporting = sorted((v for v in every if v.get("reporting")), key=lambda v: (v["region"], v["vehicle"]))
+    silent = sorted((v for v in every if not v.get("reporting")), key=lambda v: (v.get("last_unix") or 0))
+    named_fleet = [r for r in fleet.get("by_region", []) if r["region"] != UNASSIGNED]
+
+    wb = Workbook()
+    dash = wb.active
+    dash.title = "Dashboard"
+    _vehicle_sheet(wb, "Reporting", reporting, counts, now, drivers)
+    _vehicle_sheet(wb, "Not Reporting", silent, counts, now, drivers)
+
+    # ------------------------------------------------------------------ Violation Data (no Remarks)
+    columns = [col for col in DATA_COLUMNS if col[0] != "Remarks"] + ([SEATBELT_COLUMN] if seatbelt else [])
+    data = wb.create_sheet("Violation Data")
+    sheet_head(data, [col[0] for col in columns], [col[1] for col in columns])
+    for number, vio in enumerate(violations, start=2):
+        date, stamp, hour = date_parts(vio.get("time"))
+        raw_region, grouped, source = region_of(vio)
+        location, details = vio.get("location", ""), vio.get("details", "")
+        values = [number - 1, vio.get("vehicle", "Unknown"), vio.get("driver", "Unassigned"),
+                  stamp, date, hour, vio.get("type_label", vio.get("type")),
+                  raw_region, grouped, source, speed_of(vio),
+                  location, details, vio.get("lat"), vio.get("lon"),
+                  vio.get("continuous_drive_minutes"), vio.get("period"), vio.get("rest_minutes")]
+        if seatbelt:
+            values.append((vio.get("telemetry") or {}).get("seatbelt"))
+        for index, (value, column) in enumerate(zip(values, columns), 1):
+            _title, _width, align, wrap, fmt = column
+            cell = data.cell(row=number, column=index, value=value)
+            cell.font = Font(name="Arial", size=10)
+            cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=wrap)
+            cell.border = BORDER
+            if fmt and isinstance(value, (int, float)):
+                cell.number_format = fmt
+            if number % 2 == 0:
+                cell.fill = PatternFill("solid", fgColor=LIGHT_TAN)
+        lines = max(len(str(details)) / 78.0, len(str(location)) / 44.0, 1)
+        data.row_dimensions[number].height = 16 * min(int(lines) + (1 if lines % 1 else 0), 4)
+    data.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(columns)), max(len(violations) + 1, 2))
+    data.freeze_panes = "A2"
+    data.sheet_view.showGridLines = False
+
+    # ------------------------------------------------------------------ Summary (the charts' tables)
+    summary = wb.create_sheet("Summary")
+    summary.cell(row=1, column=1, value="Reporting Fleet by Region").font = Font(name="Arial", size=12, bold=True, color=SPACE_CADET)
+    table_head(summary, 2, 1, ["Region", "Reporting", "Not reporting", "Total"], [22, 12, 14, 10])
+    fleet_rows = named_fleet + [r for r in fleet.get("by_region", []) if r["region"] == UNASSIGNED]
+    for i, r in enumerate(fleet_rows, start=3):
+        _cells(summary, i, [unassigned_label(r["region"]), r["reporting"], r["not_reporting"], r["total"]])
+    fleet_end = 2 + len(named_fleet)              # the chart leaves out vehicles with no region, as the portal
+
+    summary.cell(row=1, column=6, value="Violations by Region").font = Font(name="Arial", size=12, bold=True, color=SPACE_CADET)
+    table_head(summary, 2, 6, ["Region", "Violations", "Vehicles"], [22, 12, 10])
+    vio_rows = dash_data["by_region"]
+    named_vio = [r for r in vio_rows if r["region"] != UNASSIGNED]
+    for i, r in enumerate(named_vio + [r for r in vio_rows if r["region"] == UNASSIGNED], start=3):
+        for col, value in enumerate([unassigned_label(r["region"]), r["total"], r.get("vehicle_count", 0)], 6):
+            cell = summary.cell(row=i, column=col, value=value)
+            cell.font = Font(name="Arial", size=10)
+            cell.border = BORDER
+            cell.alignment = Alignment(horizontal="left" if col == 6 else "center")
+    vio_end = 2 + len(named_vio)
+    summary.sheet_view.showGridLines = False
+
+    # ------------------------------------------------------------------ Dashboard
+    title = dash.cell(row=1, column=1, value=f"{fleet_label.upper()} FLEET - DASHBOARD")
+    title.font = Font(name="Arial", size=20, bold=True, color=SPACE_CADET)
+    dash.merge_cells("A1:R1")
+    subtitle = dash.cell(row=3, column=1, value=(
+        "Violations: %s - %s PKT  (%s)   |   Fleet read %s PKT; reporting = a message in the last %s minutes"
+        % (payload["from"], payload["to"], payload["label"], fleet.get("read_at") or "-", fleet.get("window_min"))))
+    subtitle.font = Font(name="Arial", size=10, italic=True, color=GREY)
+    dash.merge_cells("A3:R3")
+
+    speed_note = (" · %d alert(s) above %s km/h left out (GPS jumps)" % (c["implausible_speeds"], max_plausible_kmh)
+                  if c.get("implausible_speeds") else "")
+    cards = [
+        ("TOTAL FLEET", fleet.get("total"), "0"),
+        ("REPORTING", fleet.get("reporting"), "0"),
+        ("NOT REPORTING", fleet.get("not_reporting"), "0"),
+        ("REGIONS", len(named_fleet), "0"),
+        ("TOTAL VIOLATIONS", c["total"], "0"),
+        ("MAX SPEED (km/h)", c["max_speed"], "0"),
+        ("AVG O/S SPEED (km/h)", c["avg_overspeed"], "0.0"),
+    ]
+    for index, (label, value_, fmt) in enumerate(cards):
+        col = 1 + index * 2
+        letter, letter2 = get_column_letter(col), get_column_letter(col + 1)
+        dash.merge_cells("%s5:%s5" % (letter, letter2))
+        dash.merge_cells("%s6:%s6" % (letter, letter2))
+        head = dash.cell(row=5, column=col, value=label)
+        head.font = Font(name="Arial", size=9, bold=True, color="FFFFFF")
+        head.fill = PatternFill("solid", fgColor=SPACE_CADET)
+        head.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        value = dash.cell(row=6, column=col, value=value_ if value_ is not None else "-")
+        value.font = Font(name="Arial", size=18, bold=True, color=SPACE_CADET)
+        value.fill = PatternFill("solid", fgColor=LIGHT_TAN)
+        value.alignment = Alignment(horizontal="center", vertical="center")
+        value.number_format = fmt
+        for row in (5, 6):
+            for offset in (0, 1):
+                dash.cell(row=row, column=col + offset).border = BORDER
+    top = c.get("max_speed_at")
+    note = dash.cell(row=7, column=1, value=(
+        ("Max speed: %s, %s, %s PKT" % (top["vehicle"], top["type"], top["time"]) if top else "") + speed_note))
+    note.font = Font(name="Arial", size=9, italic=True, color=GREY)
+    dash.merge_cells("A7:R7")
+    dash.row_dimensions[5].height = 26
+    dash.row_dimensions[6].height = 34
+    for col in range(1, 19):
+        dash.column_dimensions[get_column_letter(col)].width = 9.5
+
+    height = max(9.5, 0.62 * max(len(named_fleet), len(named_vio), 1) + 2.5)   # room for every region name
+    fleet_chart = BarChart()
+    fleet_chart.type, fleet_chart.grouping, fleet_chart.overlap = "bar", "stacked", 100
+    fleet_chart.title = "Reporting Fleet by Region"
+    fleet_chart.height, fleet_chart.width, fleet_chart.style = height, 17.5, 2
+    fleet_chart.add_data(Reference(summary, min_col=2, max_col=3, min_row=2, max_row=max(fleet_end, 3)),
+                         titles_from_data=True)
+    fleet_chart.set_categories(Reference(summary, min_col=1, min_row=3, max_row=max(fleet_end, 3)))
+    fleet_chart.x_axis.scaling.orientation = "maxMin"          # biggest region on top, as on the page
+    fleet_chart.y_axis.title = "Vehicles"
+    fleet_chart.series[0].graphicalProperties.solidFill = "1F7A4D"
+    fleet_chart.series[1].graphicalProperties.solidFill = "B5B5B0"
+    dash.add_chart(fleet_chart, "A9")
+
+    vio_chart = BarChart()
+    vio_chart.type = "bar"
+    vio_chart.title = "Violations by Region"
+    vio_chart.height, vio_chart.width, vio_chart.style = height, 17.5, 2
+    vio_chart.add_data(Reference(summary, min_col=7, min_row=2, max_row=max(vio_end, 3)), titles_from_data=True)
+    vio_chart.set_categories(Reference(summary, min_col=6, min_row=3, max_row=max(vio_end, 3)))
+    vio_chart.x_axis.scaling.orientation = "maxMin"
+    vio_chart.y_axis.title = "Violations"
+    vio_chart.legend = None
+    vio_chart.series[0].graphicalProperties.solidFill = "8C1D18"
+    dash.add_chart(vio_chart, "J9")
+
+    dash.sheet_view.showGridLines = False
     dash.page_setup.orientation = "landscape"
     dash.page_setup.fitToWidth = 1
     dash.page_setup.fitToHeight = 0

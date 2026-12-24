@@ -1318,10 +1318,22 @@ def api_export_dashboard_xlsx():
         if not rep:
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
         payload = report_payload(p, rep)
-        blob = dashboard_export.build_workbook(payload, p.tenant.type_labels, p.tenant.label,
-                                               seatbelt=bool(p.tenant.seatbelt_sensor))
+        if p.tenant.live_only:
+            # SOS: its own fleet dashboard, with the reporting and not-reporting vehicles on their own sheets
+            try:
+                fleet = fleet_status_payload(p)
+            except Exception as e:
+                return jsonify({"status": "error", "message": f"Could not read the fleet from Wialon: {e}"}), 502
+            blob = dashboard_export.build_fleet_workbook(payload, p.tenant.violation_types, fleet, p.tenant.label,
+                                                         p.tenant.max_plausible_kmh,
+                                                         seatbelt=bool(p.tenant.seatbelt_sensor))
+            name = "Fleet_Dashboard"
+        else:
+            blob = dashboard_export.build_workbook(payload, p.tenant.type_labels, p.tenant.label,
+                                                   seatbelt=bool(p.tenant.seatbelt_sensor))
+            name = "Violation_Dashboard"
         period = payload["label"].replace(" ", "_")
-        filename = f"Violation_Dashboard_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.xlsx"
+        filename = f"{name}_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.xlsx"
         return Response(blob,
                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": attachment(filename)})
