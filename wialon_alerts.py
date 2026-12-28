@@ -87,19 +87,21 @@ LOGIN_RETRY_WAITS = (5, 20, 60)   # a refused login is usually the account being
 SESSION_IDLE_SEC = 240            # Wialon drops a session after about five minutes without a request
 
 
-def login_problem(answer):
-    """A plain sentence for a refused login, instead of the raw Wialon error."""
+def login_problem(answer, token_env="WIALON_TOKEN"):
+    """A plain sentence for a refused login, instead of the raw Wialon error; token_env names the .env
+    entry that holds the refused token (SOS_WIALON_TOKEN for SOS)."""
     if isinstance(answer, dict) and answer.get("error") == 8:
         return ("Wialon refused the login (INVALID_AUTH_TOKEN). The token in .env may have been deleted or "
-                "expired, or the account is being rate limited after too many logins. Check WIALON_TOKEN.")
+                f"expired, or the account is being rate limited after too many logins. Check {token_env}.")
     return f"Wialon login failed: {answer}"
 
 
 class WialonSession:
-    def __init__(self, base_url, token):
+    def __init__(self, base_url, token, token_env="WIALON_TOKEN"):
         self.url = base_url.rstrip("/") + "/wialon/ajax.html"
         self.base_url = base_url
         self.token = token
+        self.token_env = token_env
         self.sid = None
         self.used_at = 0.0
         self.login()
@@ -122,7 +124,7 @@ class WialonSession:
                 return self
             if not (isinstance(answer, dict) and answer.get("error") == 8):
                 break                                    # anything other than a refusal will not fix itself
-        raise RuntimeError(login_problem(answer))
+        raise RuntimeError(login_problem(answer, self.token_env))
 
     def _post(self, svc, params, timeout=300):
         body = {"svc": svc, "params": json.dumps(params)}
@@ -187,7 +189,7 @@ class SessionPool:
                     break
                 candidate.logout()
         if session is None:
-            session = WialonSession(self.base_url, self.token)
+            session = WialonSession(self.base_url, self.token, self.token_env)
             with self._lock:
                 self.logins += 1
         try:

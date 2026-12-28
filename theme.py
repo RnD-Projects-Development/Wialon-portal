@@ -551,16 +551,16 @@ def side_menu(brand_html, body_html, foot_html):
             " requestAnimationFrame(function () { requestAnimationFrame(function () { s.style.transition = ''; }); }); } })();</script>")
 
 
-# The side menu as AGTL's (agtl/templates/base.html): a rail of icons that opens over the page while the
-# pointer is on it, with this menu's own colours and hovers. Nothing beside it moves or resizes, so the
-# charts never redraw, and every icon stays exactly where it is while the words fade in after the width
-# has started to grow. Placed right after side_menu(); it drops the fold button and any remembered fold.
+# The side menu as AGTL's (agtl/templates/base.html): a rail of icons that opens while the pointer is on
+# it, with this menu's own colours and hovers. It is part of the page, not laid over it: opening it widens
+# the rail and the page beside it shrinks to make room. Every icon stays exactly where it is while the
+# words fade in after the width has started to grow. Placed right after side_menu(); it drops the fold
+# button and any remembered fold.
 SIDE_RAIL = r"""<style>
-    .side-wrap { width: 4.6rem; }
-    .side-wrap .side { position: absolute; top: 0; left: 0; bottom: 0; height: auto; width: 4.6rem;
-      padding: 1rem 0.55rem 0.9rem; transition: width 0.3s ease, box-shadow 0.3s ease; }
-    .side-wrap .side:hover { width: max(15.5rem, 236px);
-      box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.10), 24px 0 64px rgba(var(--shadow-rgb), 0.45); }
+    .side-wrap { width: 4.6rem; transition: width 0.3s ease; }
+    .side-wrap:hover { width: max(15.5rem, 236px); }
+    .side-wrap .side { position: relative; height: 100%; width: 100%;
+      padding: 1rem 0.55rem 0.9rem; transition: none; }
     .side-wrap .side-toggle { display: none; }
     .side-wrap .side-top { padding: 0.15rem 0 0.9rem 0.6rem; transition: none; }
     .side-wrap .side-top .ffc-brand-text { white-space: nowrap; font-size: 14px; opacity: 0; transform: translateX(-6px);

@@ -988,7 +988,8 @@ def wialon_alert_limits(p):
         return cache["items"]
 
     env = fleet_violations.load_env()
-    session = WialonSession(env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu"), env[p.tenant.token_env])
+    session = WialonSession(env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu"), env[p.tenant.token_env],
+                            p.tenant.token_env)
     try:
         resource = next((r for r in session.search("avl_resource", 1 | 0x400) if r["nm"] == p.tenant.resource_name), None)
         if resource is None:

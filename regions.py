@@ -9,9 +9,11 @@ a violation happened, and not where the vehicle is registered. It is read from, 
 
   1. the vehicle's "Region" field (an admin field on most vehicles, a custom field on a few)
   2. any other field whose value names a city (a few vehicles have the region typed into the name box)
-  3. a regional unit group the vehicle belongs to ("Karachi", "WPS Foods Factory Lahore", ...)
+  3. a regional unit group the vehicle belongs to ("Karachi", "WPS Foods Factory Lahore", ...); SOS
+     names one group per city, "SOS_Dera_Ismail_Khan", and every such group is a region of its own
 """
 
+import re
 from collections import Counter
 
 # A region tag names a site ("WPS/Foods Factory Lahore") or a route ("Peshawar/Islamabad"); both are
@@ -23,7 +25,7 @@ CITIES = ["Rahim Yar Khan", "Karachi", "Lahore", "Peshawar", "Islamabad", "Jhelu
 # Other spellings, Urdu names (Wialon returns many addresses in Urdu) and suburbs. Checked after the
 # English names above, so a plain "Lahore Bypass" still resolves on its own.
 ALIASES = {
-    "Jehlum": "Jhelum",
+    "Jehlum": "Jhelum", "Abbotabad": "Abbottabad",
     "کراچی": "Karachi", "لاہور": "Lahore",
     "پشاور": "Peshawar", "اسلام آباد": "Islamabad",
     "رحیم یار خان": "Rahim Yar Khan",
@@ -66,12 +68,26 @@ def group_region(raw):
     return parts[0] if parts else None
 
 
+# SOS's own regional groups: "SOS_Karachi", "Sos Multan", "SOS_Rahim_Yar_Khan"
+SOS_GROUP = re.compile(r"^\s*sos[\s_]+(.+)$", re.IGNORECASE)
+
+
+def group_city(name):
+    """The region a unit group stands for: a known city named in it, or for an SOS_<City> group that
+    city as written (underscores read as spaces); None for any other group ("All Vehicles")."""
+    city = city_in(name)
+    if city:
+        return city
+    match = SOS_GROUP.match(name or "")
+    return re.sub(r"[\s_]+", " ", match.group(1)).strip() if match else None
+
+
 def vehicle_regions(units, groups):
     """{unit id: {"region": city, "raw": text as typed in Wialon, "source": where it came from}}.
     units need flags 0x8 | 0x80 (custom and admin fields); groups need their member lists."""
     city_groups = {}
     for g in groups:
-        city = city_in(g.get("nm") or "")
+        city = group_city(g.get("nm") or "")
         if city:
             for uid in g.get("u") or []:
                 city_groups.setdefault(uid, []).append((city, g["nm"]))

@@ -435,7 +435,9 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
     table_head(summary, 2, 1, ["Region", "Reporting", "Not reporting", "Total"], [22, 12, 14, 10])
     fleet_rows = named_fleet + [r for r in fleet.get("by_region", []) if r["region"] == UNASSIGNED]
     for i, r in enumerate(fleet_rows, start=3):
-        _cells(summary, i, [unassigned_label(r["region"]), r["reporting"], r["not_reporting"], r["total"]])
+        # zero shows as "-": the bar labels take the cells' format, so an empty segment carries no "0"
+        _cells(summary, i, [unassigned_label(r["region"]), r["reporting"], r["not_reporting"], r["total"]],
+               [None, '0;-0;;', '0;-0;;', None])
     fleet_end = 2 + len(named_fleet)              # the chart leaves out vehicles with no region, as the portal
 
     summary.cell(row=1, column=6, value="Violations by Region").font = Font(name="Arial", size=12, bold=True, color=SPACE_CADET)
@@ -500,27 +502,54 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
         dash.column_dimensions[get_column_letter(col)].width = 9.5
 
     height = max(9.5, 0.62 * max(len(named_fleet), len(named_vio), 1) + 2.5)   # room for every region name
+
+    def bars(chart, chart_title, position):
+        """A horizontal bar chart that shows what the page shows: every region name, the value axis, and
+        the number on each bar (openpyxl hides both axes unless told otherwise)."""
+        from openpyxl.chart.label import DataLabelList
+        from openpyxl.chart.text import RichText
+        from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
+        chart.title = chart_title
+        chart.title.overlay = False                      # the title above the bars, not on the top one
+        chart.height, chart.width, chart.style = height, 17.5, 2
+        chart.type = "bar"
+        chart.gapWidth = 45
+        chart.x_axis.delete = False                      # region names
+        chart.y_axis.delete = False                      # the count scale
+        chart.x_axis.scaling.orientation = "maxMin"      # biggest region on top, as on the page
+        chart.y_axis.crosses = "max"                     # ... with the scale along the bottom
+        chart.x_axis.title = chart.y_axis.title = None
+        chart.y_axis.majorGridlines = None
+        from openpyxl.chart.data_source import NumFmt
+        chart.y_axis.numFmt = NumFmt(formatCode="0", sourceLinked=False)   # the scale reads 0, not the cells' blank
+        small = lambda size, bold=False: RichText(p=[Paragraph(pPr=ParagraphProperties(   # noqa: E731
+            defRPr=CharacterProperties(sz=size, b=bold)), endParaRPr=CharacterProperties(sz=size))])
+        chart.x_axis.txPr = small(800)
+        chart.y_axis.txPr = small(800)
+        chart.dataLabels = DataLabelList()
+        chart.dataLabels.showVal = True                  # the number alone: Excel adds the series and
+        chart.dataLabels.showSerName = chart.dataLabels.showCatName = False   # region name unless told not to
+        chart.dataLabels.showLegendKey = chart.dataLabels.showPercent = False
+        chart.dataLabels.position = position
+        chart.dataLabels.txPr = small(800, True)
+        return chart
+
     fleet_chart = BarChart()
-    fleet_chart.type, fleet_chart.grouping, fleet_chart.overlap = "bar", "stacked", 100
-    fleet_chart.title = "Reporting Fleet by Region"
-    fleet_chart.height, fleet_chart.width, fleet_chart.style = height, 17.5, 2
+    fleet_chart.grouping, fleet_chart.overlap = "stacked", 100
     fleet_chart.add_data(Reference(summary, min_col=2, max_col=3, min_row=2, max_row=max(fleet_end, 3)),
                          titles_from_data=True)
     fleet_chart.set_categories(Reference(summary, min_col=1, min_row=3, max_row=max(fleet_end, 3)))
-    fleet_chart.x_axis.scaling.orientation = "maxMin"          # biggest region on top, as on the page
-    fleet_chart.y_axis.title = "Vehicles"
+    bars(fleet_chart, "Reporting Fleet by Region", "ctr")
+    fleet_chart.legend.position = "t"                 # below the title, clear of the scale
+    fleet_chart.legend.overlay = False                # its own room, not on the first bar
     fleet_chart.series[0].graphicalProperties.solidFill = "1F7A4D"
     fleet_chart.series[1].graphicalProperties.solidFill = "B5B5B0"
     dash.add_chart(fleet_chart, "A9")
 
     vio_chart = BarChart()
-    vio_chart.type = "bar"
-    vio_chart.title = "Violations by Region"
-    vio_chart.height, vio_chart.width, vio_chart.style = height, 17.5, 2
     vio_chart.add_data(Reference(summary, min_col=7, min_row=2, max_row=max(vio_end, 3)), titles_from_data=True)
     vio_chart.set_categories(Reference(summary, min_col=6, min_row=3, max_row=max(vio_end, 3)))
-    vio_chart.x_axis.scaling.orientation = "maxMin"
-    vio_chart.y_axis.title = "Violations"
+    bars(vio_chart, "Violations by Region", "outEnd")
     vio_chart.legend = None
     vio_chart.series[0].graphicalProperties.solidFill = "8C1D18"
     dash.add_chart(vio_chart, "J9")

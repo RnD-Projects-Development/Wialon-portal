@@ -32,10 +32,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     /* The violations page's grid: header row + main; main = one row of headline cards, and the charts
        taking the rest of the window, with the same gaps, padding and 120rem container */
     .app-shell { height: 100vh; height: 100dvh; overflow: hidden; }
-    .app-shell > .app-body { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+    .app-shell > .app-body { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+                             grid-template-columns: minmax(0, 1fr); }
     .app-main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 1rem; padding: 1.125rem 1.75rem 1.25rem;
                 width: 100%; max-width: 120rem; margin: 0 auto; min-height: 0; box-sizing: border-box; }
-    .charts { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; min-height: 0; }
+    /* minmax(0, ...): a chart's drawn canvas must never hold its column open when the side menu takes room */
+    .charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; min-height: 0; }
     /* SOS: two charts only, side by side at full height */
     .charts.two { grid-template-rows: minmax(0, 1fr); }
     /* headline cards that open a list in the fleet panel */
@@ -43,6 +45,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .kpi-click:hover { transform: translateY(-2px); box-shadow: 0 8px 20px color-mix(in srgb, var(--kpi) 40%, transparent); }
     .kpi-click.on { outline: 2px solid var(--ink); outline-offset: 2px; }
     .rrow { cursor: pointer; }
+    /* SOS has 70+ regions: a bar each, 22px apart, and the chart scrolls rather than squeezing the names */
+    .chart-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; }
+    .chart-scroll.hidden { display: none; }
+    .chart-scroll > .chart-box { flex: none; height: max(100%, calc(var(--rows, 0) * 22px + 90px)); }
 
     .presets { background: var(--slate-deep); border: 1px solid var(--slate-deep); }
     .preset { color: var(--ice); }
@@ -80,7 +86,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     .kpi-alert.surface   { --kpi: var(--danger); }
     .kpi-wide.surface    { --kpi: var(--slate-deep); }
 
-    .panel { display: flex; flex-direction: column; min-height: 0; position: relative; padding: 0.9rem 1.25rem 0.75rem; }
+    .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; padding: 0.9rem 1.25rem 0.75rem; }
     .panel h2 { font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 0.15rem; }
     .panel .hint { font-size: 12px; color: var(--ink2); margin-bottom: 0.5rem; }
     .chart-box { position: relative; flex: 1; min-height: 0; }
@@ -130,10 +136,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       .app-shell { height: auto; overflow: visible; }
       .app-shell > .app-body { height: auto; display: flex; }
       .app-main { grid-template-rows: none; }
-      .charts { grid-template-columns: 1fr; grid-template-rows: none; }
+      .charts { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
       .chart-box { height: 22rem; flex: none; }
       /* a bar per region: tall enough that no two region names touch */
-      .charts.two .chart-box { height: max(22rem, calc(var(--rows, 12) * 26px + 90px)); }
+      .charts.two .chart-scroll { height: 34rem; flex: none; }
+      .charts.two .chart-scroll > .chart-box { height: max(100%, calc(var(--rows, 0) * 22px + 90px)); }
       .charts.two .list-box { max-height: 34rem; flex: none; }
     }
     @media (max-width: 1023px) {
@@ -283,7 +290,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </span>
         </div>
         <div class="hint" id="fleet-hint">Vehicles per depot region in Wialon; reporting = a message in the last 30 minutes</div>
-        <div class="chart-box" id="fleet-chart-box"><canvas id="c-fleet"></canvas><div class="empty">Waiting for Wialon</div></div>
+        <div class="chart-scroll" id="fleet-chart-box"><div class="chart-box"><canvas id="c-fleet"></canvas><div class="empty">Waiting for Wialon</div></div></div>
         <div class="list-box hidden" id="fleet-list-box"></div>
       </div>
       <div class="panel surface rounded-2xl">
@@ -300,7 +307,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </span>
         </div>
         <div class="hint" id="region-hint">Grouped by the vehicle's depot region in Wialon: where it works, not where the violation happened</div>
-        <div class="chart-box"><canvas id="c-region"></canvas><div class="empty">No violations in this period</div></div>
+        <div class="chart-scroll"><div class="chart-box"><canvas id="c-region"></canvas><div class="empty">No violations in this period</div></div></div>
       </div>
 """) + theme.client_block(r"""      <div class="panel surface rounded-2xl">
         <h2>Region-wise Violation Mix by Event Type</h2>
@@ -621,6 +628,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const all = region.vehicles || [];          // already sorted by violation count, worst first
     if (!all.length) { toast(`No vehicle detail stored for ${region.region}`); return; }
     activeRegion = region;
+    document.getElementById('c-region').parentElement.style.setProperty('--rows', 0);   // the bubbles fit the panel
 
     // Laid out biggest first across a grid, so nothing overlaps and every vehicle in the region fits:
     // a bar per vehicle cannot label 40 plates in this panel's height.
@@ -1078,7 +1086,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       `Vehicles per depot region in Wialon; reporting = a message in the last ${f.window_min} minutes`
       + (hidden ? ` · ${num(hidden.total)} vehicle(s) with no region set in Wialon are not shown` : ''),
       'Click bar to list its vehicles', false);
-    document.getElementById('fleet-chart-box').style.setProperty('--rows', fleetRows.length);
+    document.querySelector('#fleet-chart-box > .chart-box').style.setProperty('--rows', fleetRows.length);
     draw('c-fleet', {
       type: 'bar',
       data: {
