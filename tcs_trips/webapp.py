@@ -232,6 +232,13 @@ def api_days():
 
 
 # ---------------------------------------------------------------- pages
+# The portal's side menu on both pages (_portal_nav.html): its styles, and the menu with this page marked
+import theme as _theme, fleetview_page as _fleetview_page
+app.jinja_env.globals.update(
+    portal_rail_kit=_theme.rail_kit(),
+    portal_side=lambda active: _fleetview_page.side({"settings": "trip-settings"}.get(active, active)))
+
+
 @app.route("/")
 def index():
     return render_template("index.html", s=settings())

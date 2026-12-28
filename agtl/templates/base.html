@@ -10,18 +10,19 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='agtl.css') }}">
 <style id="tplnav-skin">
-/* ---- TPL-Locator-style sidebar: always dark, hover to expand (overlay) ---- */
+/* ---- TPL-Locator-style sidebar: always dark, hover to expand. Part of the page, as the portal's other
+   pages: opening it widens the rail and the page beside it shrinks, nothing is covered ---- */
 .shell::before{display:none!important}
-.main{margin-left:56px!important}
-@media print{.main{margin-left:0!important}}
+.main{margin-left:0!important;min-width:0}
+@media print{.tplnav{display:none}}
 /* Leaflet's controls/panes use z-index up to 1000; isolate the map so none of it paints over the
    sticky topbar (z-index:20) or the fixed sidebar — it stays inside its own card. */
 #map{isolation:isolate}
 
-.tplnav{position:fixed;left:0;top:0;bottom:0;height:100vh;width:56px;z-index:60;
+.tplnav{position:sticky;top:0;align-self:flex-start;flex:none;height:100vh;height:100dvh;width:56px;z-index:60;
   background:#000;color:#fff;display:flex;flex-direction:column;overflow:hidden;
-  transition:width .3s ease, box-shadow .3s ease}
-.tplnav:hover{width:256px;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+  transition:width .3s ease}
+.tplnav:hover{width:256px}
 
 /* brand */
 .tn-brand{display:flex;align-items:center;gap:12px;padding:0 12px;height:60px;overflow:hidden;flex-shrink:0}
@@ -133,6 +134,16 @@ window.SR = {{ request.script_root|tojson }};
     return nf(u, ...rest);
   };
 })();
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var nav = document.querySelector('.tplnav'); if (!nav) return;
+  function refit() {   // Leaflet refits only on a window resize: send one each frame while the rail eases
+    var t0 = performance.now();
+    (function tick(now) { window.dispatchEvent(new Event('resize')); if (now - t0 < 360) requestAnimationFrame(tick); })(t0);
+  }
+  nav.addEventListener('mouseenter', refit); nav.addEventListener('mouseleave', refit);
+});
 </script>
 {% block head %}{% endblock %}
 </head>

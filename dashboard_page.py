@@ -60,6 +60,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
        numbers shrink with the cards on smaller windows */
     .kpis { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)) minmax(0, 1.8fr); gap: 0.75rem; }
     .kpis.six { grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(0, 1.8fr); }
+    /* nine cards need the room: when the page beside the side menu is narrow they take two rows of five,
+       so no number is cut (a container query: the menu, not the window, decides the page's width) */
+    .app-main { container: dash / inline-size; }
+    @container dash (min-width: 700px) and (max-width: 1180px) {
+      .kpis:not(.six) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .kpis:not(.six) .kpi-wide { grid-column: auto; }
+    }
     .kpi { padding: 1rem; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;
            border: none; }
     .kpi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.4rem; }
@@ -175,7 +182,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="side-label">Actions</div>
     <button onclick="downloadExcel()" title="Export: the same dashboard as an Excel workbook, with the data behind it" class="ffc-link"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export</span></button>""",
-    """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + r"""
+    """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.SIDE_RAIL + r"""
 
   <div class="app-body">
   <main class="app-main">

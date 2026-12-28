@@ -2143,7 +2143,7 @@ PORTAL_HTML = """
       """ + theme.client_block("""<button onclick="openReviewModal()" title="Review: mark violations Genuine or False across the whole fleet" class="ffc-btn">
         <i class="fa-solid fa-gavel"></i><span class="side-text">Review</span>
         <span id="review-pending-badge" class="hidden ml-auto px-1.5 py-0.5 rounded-full bg-card text-brand-deep text-[10px] font-extrabold font-mono">0</span>
-      </button>"""), """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.client_block("", theme.SIDE_RAIL) + """
+      </button>"""), """<button onclick="portalSignOut()" title="Sign out" class="ffc-btn dark"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></button>""") + theme.SIDE_RAIL + """
 
     <div class="app-body">
     <main class="app-main">
@@ -2205,8 +2205,8 @@ PORTAL_HTML = """
         <!-- VIEW A: VIOLATING VEHICLES -->
         <div id="view-primary" class="view grid">
           <div class="px-5 py-3 bg-rail flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5 flex-1 min-w-[15rem]">
-              <div class="relative flex-1 max-w-sm">
+            <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[15rem]">
+              <div class="relative flex-1 min-w-[12rem] max-w-sm">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3 text-sm pointer-events-none"></i>
                 <input type="text" id="search-input" autocomplete="off" oninput="handleSearchInput(event)" onkeydown="handleSearchKeyDown(event)" placeholder="Search vehicle plate or driver..." class="w-full bg-card border border-edge rounded-xl pl-10 pr-8 py-2.5 text-sm text-ink placeholder-ink3 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50">
                 <button id="search-clear-btn" onclick="clearSearchInput()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink3 hover:text-ink text-xs hidden w-4 h-4 flex items-center justify-center rounded-full" title="Clear">

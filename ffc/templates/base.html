@@ -11,47 +11,36 @@
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
-<nav class="navbar navbar-expand-lg navbar-dark bg-brand-dark sticky-top">
-  <div class="container-fluid px-3 px-lg-4">
-    <a class="navbar-brand d-flex align-items-center gap-2 me-4" href="{{ url_for('dashboard') }}">
-      <img class="brand-logo" src="{{ url_for('static', filename='img/tpl-logo.svg') }}" alt="TPL Trakker">
-      <span class="brand-text">Trakker <span class="text-brand-red">|</span> FFC Fleet Safety</span>
-    </a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
-    <div class="collapse navbar-collapse" id="nav">
-      <ul class="navbar-nav me-auto gap-lg-1">
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2"></i> Dashboard</a></li>
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'vehicles_page' %}active{% endif %}" href="{{ url_for('vehicles_page') }}"><i class="bi bi-truck-front"></i> Vehicles</a></li>
-        <li class="nav-item"><a class="nav-link {% if request.endpoint == 'events_page' %}active{% endif %}" href="{{ url_for('events_page') }}"><i class="bi bi-list-ul"></i> Events</a></li>
-        {% if is_admin %}
-        <li class="nav-item"><a class="nav-link {% if request.endpoint and request.endpoint.startswith('settings') %}active{% endif %}" href="{{ url_for('settings_users') }}"><i class="bi bi-people"></i> Users</a></li>
-        {% endif %}
-      </ul>
-      {% if request.endpoint in ('dashboard', 'events_page') %}
-      <div class="btn-group btn-group-sm me-4 group-switch" role="group" aria-label="Fleet group">
-        {% for g, meta in fleet_groups.items() %}
-        {% set args = request.args.to_dict() %}{% set _ = args.update({'group': g, 'page': None}) %}
-        <a class="btn {% if group == g %}btn-brand{% else %}btn-nav{% endif %}" href="{{ url_for(request.endpoint, **args) }}">{{ meta.short }}</a>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <span class="navbar-text small text-white-50 me-3 d-none d-xl-inline">{{ customer_name }}</span>
-      {% if current_user %}
-      <div class="dropdown">
-        <a class="btn btn-sm btn-user dropdown-toggle" href="#" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> {{ current_user.username }}
-          <span class="badge {% if is_admin %}text-bg-danger{% else %}text-bg-secondary{% endif %} ms-1">{{ current_user.role }}</span></a>
-        <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
-          <li><a class="dropdown-item" href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right"></i> Sign out</a></li>
-        </ul>
-      </div>
-      {% endif %}
-    </div>
-  </div>
-</nav>
+{# The portal's side menu (theme.side_menu + SIDE_RAIL via theme.rail_kit), as on every portal page: a rail of
+   icons that opens while the pointer is on it and pushes the page aside. Pages, the fleet group, Sign out. #}
+{% set side_body %}
+  <div class="side-label">Pages</div>
+  <a class="ffc-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}" title="Dashboard"><i class="fa-solid fa-gauge-high"></i><span class="side-text">Dashboard</span></a>
+  <a class="ffc-link {% if request.endpoint == 'vehicles_page' %}active{% endif %}" href="{{ url_for('vehicles_page') }}" title="Vehicles"><i class="fa-solid fa-truck-front"></i><span class="side-text">Vehicles</span></a>
+  <a class="ffc-link {% if request.endpoint == 'events_page' %}active{% endif %}" href="{{ url_for('events_page') }}" title="Events"><i class="fa-solid fa-list-ul"></i><span class="side-text">Events</span></a>
+  {% if is_admin %}
+  <a class="ffc-link {% if request.endpoint and request.endpoint.startswith('settings') %}active{% endif %}" href="{{ url_for('settings_users') }}" title="Users"><i class="fa-solid fa-users"></i><span class="side-text">Users</span></a>
+  {% endif %}
+  {% if request.endpoint in ('dashboard', 'events_page') %}
+  <div class="side-label">Fleet group</div>
+  {% set group_icons = {'all': 'fa-layer-group', 'management': 'fa-user-tie', 'staff': 'fa-people-group'} %}
+  {% for g, meta in fleet_groups.items() %}
+  {% set args = request.args.to_dict() %}{% set _ = args.update({'group': g, 'page': None}) %}
+  <a class="ffc-link {% if group == g %}active{% endif %}" href="{{ url_for(request.endpoint, **args) }}" title="{{ meta.label }}"><i class="fa-solid {{ group_icons.get(g, 'fa-layer-group') }}"></i><span class="side-text">{{ meta.short }}</span></a>
+  {% endfor %}
+  {% endif %}
+{% endset %}
+{% set side_foot %}
+  {% if current_user %}
+  <a class="ffc-btn dark" href="{{ url_for('logout') }}" title="Sign out ({{ current_user.username }}, {{ current_user.role }})"><i class="fa-solid fa-right-from-bracket"></i><span class="side-text">Sign out</span></a>
+  {% endif %}
+{% endset %}
+{{ portal_rail_kit|safe }}
+{{ portal_side_menu(portal_brand, side_body, side_foot)|safe }}{{ portal_side_rail|safe }}
 <script>
-  // Navbar height as a CSS variable, so sticky table headers sit right under the fixed navbar.
+  // Navbar height as a CSS variable, so sticky table headers sit right under it (0: the menu is at the side).
   (function () {
-    function setNavH() { var n = document.querySelector("nav.navbar"); if (n) document.documentElement.style.setProperty("--nav-h", n.offsetHeight + "px"); }
+    function setNavH() { var n = document.querySelector("nav.navbar"); document.documentElement.style.setProperty("--nav-h", (n ? n.offsetHeight : 0) + "px"); }
     setNavH(); window.addEventListener("resize", setNavH); window.addEventListener("load", setNavH);
   })();
   // Tables are part of the page (no inner scrollbar). Only when a screen is too narrow for a table's

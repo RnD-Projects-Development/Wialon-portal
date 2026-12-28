@@ -12,7 +12,7 @@ one day's payload. Vendor / type / city come from tcs_vehicle_master.json.
 
 import date_picker
 import theme
-from fleetview_page import SHARED_CSS, NAV_CSS, nav
+from fleetview_page import SHARED_CSS, side
 
 SUMMARY_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -24,7 +24,7 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 """  + theme.FAVICON_TCS + theme.THEME_HEAD + r"""  <style>
-""" + SHARED_CSS + NAV_CSS + date_picker.STYLES + r"""
+""" + SHARED_CSS + date_picker.STYLES + r"""
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; }
     .tile { padding: 0.85rem 1rem; border-radius: 1rem; cursor: default; }
     .tile.clickable { cursor: pointer; }
@@ -41,20 +41,10 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- TOP NAVBAR: FFC's (theme.py .ffc-nav) -->
-    <header class="ffc-nav">
-      <div class="ffc-nav-inner">
-        <div class="ffc-nav-left">
-          """ + nav("summary") + r"""
-        </div>
-        <div class="ffc-nav-right">
-          <span class="ffc-nav-note" id="sub" hidden>Per-vehicle figures for one day</span>
-          <button id="export" class="ffc-btn" disabled><i class="fa-solid fa-file-excel"></i><span>Export to Excel</span></button>
-          <button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
-        </div>
-      </div>
-    </header>
+  <div class="app-shell side-shell">
+    <!-- SIDE MENU (theme.side_menu), as on every portal page -->
+    """ + side("summary", '<button id="export" class="ffc-link" title="Export to Excel" disabled><i class="fa-solid fa-file-excel"></i><span class="side-text">Export to Excel</span></button>') + r"""
+    <div class="app-body">
 
     <main class="app-main">
       <div class="surface rounded-2xl p-3 mb-3 flex flex-wrap items-center gap-2">
@@ -66,12 +56,14 @@ SUMMARY_HTML = r"""<!DOCTYPE html>
         <select id="f-city" class="field"><option value="">City: all</option></select>
         <select id="f-status" class="field"><option value="">Status: all</option></select>
         <span id="count" class="text-ink2 text-xs font-semibold"></span>
+        <span class="note-line" id="sub" hidden>Per-vehicle figures for one day</span>
       </div>
 
       <div id="body">
         <div class="surface rounded-2xl empty"><div class="spin mx-auto mb-3"></div>Loading...</div>
       </div>
     </main>
+    </div>
   </div>
 
 

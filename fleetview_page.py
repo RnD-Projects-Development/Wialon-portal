@@ -13,7 +13,10 @@ network request.
 import theme
 
 # Styles shared with the daily summary page (fleetview_summary_page), so both tabs look the same.
-SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; }
+    /* the feed's state (live, snapshot time) at the end of the filter row */
+    .note-line { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
+    .side .ffc-link:disabled { opacity: 0.45; cursor: not-allowed; transform: none; background: transparent; }
     .app-main { width: 100%; max-width: 120rem; margin: 0 auto; padding: 1.125rem 1.75rem 1.5rem; box-sizing: border-box; }
     .surface { background: var(--card); border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(26, 26, 25, 0.07); }
     .field { background: var(--card); border: 1px solid var(--edge2); color: var(--ink); border-radius: 0.6rem; padding: 0.5rem 0.75rem; font-size: 13.6px; }
@@ -46,8 +49,6 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
     .pill-blocked { background: var(--slate-soft); color: var(--slate-deep); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
     th.nosort { cursor: default; }
-    /* TCS tabs: keep the whole navbar on one line on a desktop screen */
-    @media (min-width: 1100px) { .ffc-nav-inner { flex-wrap: nowrap; } }
     th.nosort:hover { color: #FFFFFF; }
     .selbox { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--brand); vertical-align: middle; }
     /* report shortcut bar */
@@ -69,28 +70,25 @@ SHARED_CSS = r"""    .app-shell { min-height: 100vh; min-height: 100dvh; display
     @keyframes sp { to { transform: rotate(360deg); } }
 """
 
-# Tab strip under the title on both TCS pages; the active tab is marked by the page.
-# The tabs are FFC's navbar links (theme.py .ffc-link). On the TCS pages the bar stays on one line:
-# nothing wraps onto a second row.
-NAV_CSS = """
-    .ffc-nav-inner { flex-wrap: nowrap; }
-    .ffc-nav-left, .ffc-nav-right { flex-wrap: nowrap; }
-    .ffc-nav-left { flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; }   /* narrow window: tabs scroll, never overlap */
-    .ffc-nav-left::-webkit-scrollbar { display: none; }
-    .ffc-nav .ffc-brand { flex-shrink: 0; }
-    .ffc-nav-right { flex: 0 0 auto; }
-    .ffc-nav .ffc-link, .ffc-nav .ffc-btn { white-space: nowrap; flex-shrink: 0; }
-"""
-
-
-def nav(active):
-    tabs = [("/tcs", "stream", "fa-satellite-dish", "Data Stream"),
+# The TCS pages (here, the daily summary, the trip report) carry the portal's side menu: a rail of icons
+# that opens while the pointer is on it and pushes the page aside (theme.side_menu, theme.SIDE_RAIL).
+TCS_TABS = [("/tcs", "stream", "fa-satellite-dish", "Data Stream"),
             ("/tcs/summary", "summary", "fa-table-list", "Daily Summary"),
             ("/tcs/trips/", "trips", "fa-route", "Trip Report"),
             ("/tcs/trips/settings", "trip-settings", "fa-gear", "Trip Settings")]
-    return theme.nav_brand("TCS", logo="/static/img/tcs-logo.png") + "".join(
-        f'<a href="{href}" class="ffc-link{" active" if key == active else ""}"><i class="fa-solid {icon}"></i>{label}</a>'
-        for href, key, icon, label in tabs)
+
+
+def side(active, actions=""):
+    """The TCS side menu: the pages, then the page's own actions, Sign out at the bottom. On a page without
+    THEME_HEAD (the trip report) put theme.rail_kit() in its <head> first."""
+    pages = "".join(f'<a href="{href}" class="ffc-link{" active" if key == active else ""}" title="{label}">'
+                    f'<i class="fa-solid {icon}"></i><span class="side-text">{label}</span></a>'
+                    for href, key, icon, label in TCS_TABS)
+    return theme.side_menu(
+        theme.nav_brand("TCS", logo="/static/img/tcs-logo.png"),
+        '<div class="side-label">Pages</div>' + pages + ('<div class="side-label">Actions</div>' + actions if actions else ""),
+        '<button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i>'
+        '<span class="side-text">Sign out</span></button>') + theme.SIDE_RAIL
 
 FLEETVIEW_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -102,23 +100,13 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
   <script src="/auth.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 """  + theme.FAVICON_TCS + theme.THEME_HEAD + r"""  <style>
-""" + SHARED_CSS + NAV_CSS + r"""  </style>
+""" + SHARED_CSS + r"""  </style>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- TOP NAVBAR: FFC's (theme.py .ffc-nav) -->
-    <header class="ffc-nav">
-      <div class="ffc-nav-inner">
-        <div class="ffc-nav-left">
-          """ + nav("stream") + r"""
-        </div>
-        <div class="ffc-nav-right">
-          <span class="ffc-nav-note" id="sub" hidden>Latest fleet snapshot</span>
-          <button id="export" class="ffc-btn"><i class="fa-solid fa-file-excel"></i><span>Export to Excel</span></button>
-          <button onclick="portalSignOut()" class="ffc-btn dark" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span>Sign out</span></button>
-        </div>
-      </div>
-    </header>
+  <div class="app-shell side-shell">
+    <!-- SIDE MENU (theme.side_menu), as on every portal page -->
+    """ + side("stream", '<button id="export" class="ffc-link" title="Export to Excel"><i class="fa-solid fa-file-excel"></i><span class="side-text">Export to Excel</span></button>') + r"""
+    <div class="app-body">
 
     <main class="app-main">
       <div class="surface rounded-2xl p-3 mb-3 flex flex-wrap items-center gap-2">
@@ -139,6 +127,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
           <button class="btn-dl" data-days="30" disabled><span class="spin-sm"></span>30d</button>
         </div>
         <span id="count" class="text-ink2 text-xs font-semibold"></span>
+        <span class="note-line" id="sub" hidden>Latest fleet snapshot</span>
       </div>
 
       <div class="ffc-card ffc-fit">
@@ -162,6 +151,7 @@ FLEETVIEW_HTML = r"""<!DOCTYPE html>
         </table>
       </div>
     </main>
+    </div>
   </div>
 
   <!-- download toast -->

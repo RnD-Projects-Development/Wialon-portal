@@ -425,7 +425,7 @@ THEME_HEAD += r"""  <style>
 # its edge folds it to a rail of icons: the width eases and the words fade and slide away together, so
 # nothing jumps. The choice is kept in the browser (localStorage "side-collapsed"); a narrow window starts
 # folded. Glassy: a deep translucent gradient with two soft glows behind frosted items.
-THEME_HEAD += r"""  <style>
+SIDE_CSS = r"""  <style>
     .side-shell { display: flex; align-items: stretch; min-height: 100vh; min-height: 100dvh; }
     .side-shell > .app-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
     .side-shell > .app-body > main { flex: 1 1 auto; }
@@ -533,6 +533,7 @@ THEME_HEAD += r"""  <style>
     };
   </script>
 """
+THEME_HEAD += SIDE_CSS
 
 
 def side_menu(brand_html, body_html, foot_html):
@@ -556,34 +557,45 @@ def side_menu(brand_html, body_html, foot_html):
 # the rail and the page beside it shrinks to make room. Every icon stays exactly where it is while the
 # words fade in after the width has started to grow. Placed right after side_menu(); it drops the fold
 # button and any remembered fold.
-SIDE_RAIL = r"""<style>
+SIDE_RAIL = (r"""<style>
+    /* open: the pointer is on it, or its date picker is open (the calendar pops up outside the menu) */
     .side-wrap { width: 4.6rem; transition: width 0.3s ease; }
-    .side-wrap:hover { width: max(15.5rem, 236px); }
+    OPEN { width: max(15.5rem, 236px); }
     .side-wrap .side { position: relative; height: 100%; width: 100%;
       padding: 1rem 0.55rem 0.9rem; transition: none; }
     .side-wrap .side-toggle { display: none; }
     .side-wrap .side-top { padding: 0.15rem 0 0.9rem 0.6rem; transition: none; }
-    .side-wrap .side-top .ffc-brand-text { white-space: nowrap; font-size: 14px; opacity: 0; transform: translateX(-6px);
-      transition: opacity 120ms ease, transform 120ms ease; }
-    .side-wrap .side:hover .side-top .ffc-brand-text { opacity: 1; transform: none;
+    .side-wrap .side-top .ffc-brand-text { white-space: nowrap; font-size: 14px;
+      opacity: 0; transform: translateX(-6px); transition: opacity 120ms ease, transform 120ms ease; }
+    OPEN .side-top .ffc-brand-text { opacity: 1; transform: none;
       transition: opacity 220ms ease 120ms, transform 220ms ease 120ms; }
+    /* Unilever's brand: the U mark on the closed rail, the wordmark and Powered by once open */
+    CLOSED .ul-brand .ul-logo, CLOSED .ul-brand .ul-name { opacity: 0; transition-delay: 0s; }
+    CLOSED .ul-brand .ul-mark { opacity: 1; transform: translateY(-50%) scale(1); transition-delay: 0.12s; }
     .side-wrap .side-label { max-height: 0.7rem; padding: 0.35rem 0.75rem 0; opacity: 0; transform: translateX(-6px);
       transition: max-height 150ms ease, padding 150ms ease, opacity 100ms ease, transform 100ms ease; }
-    .side-wrap .side:hover .side-label { max-height: 2.6rem; padding: 0.95rem 0.75rem 0.4rem; opacity: 1; transform: none;
+    OPEN .side-label { max-height: 2.6rem; padding: 0.95rem 0.75rem 0.4rem; opacity: 1; transform: none;
       transition: max-height 200ms ease 80ms, padding 200ms ease 80ms, opacity 200ms ease 130ms, transform 200ms ease 130ms; }
     /* the icon keeps one place, open or closed */
-    .side-wrap .side .ffc-link, .side-wrap .side .ffc-btn { padding-left: 1.2rem; padding-right: 0.8rem;
+    .side-wrap .side .ffc-link, .side-wrap .side .ffc-btn, .side-wrap .side-range .drp-trigger {
+      padding-left: 1.2rem; padding-right: 0.8rem;
       transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; }
-    .side-wrap .side .side-text { opacity: 0; transform: translateX(-6px);
+    .side-wrap .side .side-text, .side-wrap .drp-trigger-text { opacity: 0; transform: translateX(-6px);
       transition: opacity 100ms ease, transform 100ms ease; }
-    .side-wrap .side:hover .side-text { opacity: 1; transform: none;
+    OPEN .side .side-text, OPEN .drp-trigger-text { opacity: 1; transform: none;
       transition: opacity 220ms ease 150ms, transform 220ms ease 150ms; }
+    /* the period presets (Unilever's dashboard) need the full width: shown only while open */
+    .side-wrap .presets { opacity: 0; max-height: 0; padding: 0 !important; border-width: 0 !important;
+      transition: opacity 100ms ease, max-height 150ms ease; }
+    OPEN .presets { opacity: 1; max-height: 3rem; padding: 0.125rem !important; border-width: 1px !important;
+      transition: opacity 200ms ease 130ms, max-height 200ms ease 80ms; }
+    CLOSED .drp-trigger-badge { display: none !important; }
     /* the Review count: a corner badge on the icon while closed, beside the word when open */
-    .side-wrap .side:not(:hover) #review-pending-badge { position: absolute; top: 0.2rem; right: 0.2rem; }
-    @media (prefers-reduced-motion: reduce) { .side-wrap .side, .side-wrap .side * { transition: none !important; } }
+    .side-wrap:not(:hover) #review-pending-badge { position: absolute; top: 0.2rem; right: 0.2rem; }
+    @media (prefers-reduced-motion: reduce) { .side-wrap, .side-wrap .side, .side-wrap .side * { transition: none !important; } }
   </style>
   <script>document.getElementById('side').classList.remove('collapsed');</script>
-"""
+""").replace("CLOSED", ".side-wrap:not(:hover):not(:has(.drp-trigger.open))").replace("OPEN", ".side-wrap:is(:hover, :has(.drp-trigger.open))")
 
 
 # FFC's navbar brand: the TPL logo and "TPL Trakker | name", as on FFC's own pages
@@ -592,6 +604,39 @@ def nav_brand(name, logo=None):
     client = (f'<img class="ffc-brand-client" src="{logo}" alt="{name}">' if logo else name)
     return ('<a class="ffc-brand" href="/"><img src="/static/img/tpl-logo.svg" alt="TPL Trakker">'
             f'<span class="ffc-brand-text">TPL Trakker <span class="sep">|</span> {client}</span></a>')
+
+
+def _rules(css, *prefixes):
+    """The flat rules of css whose selector starts with one of prefixes (no nesting: the nav item rules)."""
+    return "".join(f"    {sel.strip()} {{{body}}}\n" for sel, body in _re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+                   if sel.strip().startswith(prefixes))
+
+
+def rail_kit():
+    """The styles of the portal's side menu for a page that does not load THEME_HEAD (FFC, the TCS trip
+    report): the fonts, colours and item styles it needs, scoped to the menu, and SIDE_CSS. Then
+    side_menu(...) + SIDE_RAIL in the <body>, anywhere: the rail is fixed on the left and the body's left
+    padding follows its width, so the page shrinks while it is open exactly as beside the sticky rail."""
+    base = _rules(THEME_HEAD.split(SIDE_CSS)[0], ".ffc-brand", ".ffc-link", ".ffc-btn")
+    return ('<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">\n'
+            "  <style>\n"
+            '    @font-face { font-family: "Josefin Sans"; font-style: normal; font-weight: 100 700; font-display: swap; src: url(/static/fonts/josefin-sans-latin.woff2) format("woff2"); }\n'
+            '    @font-face { font-family: "Gudea"; font-style: normal; font-weight: 400; font-display: swap; src: url(/static/fonts/gudea-400-latin.woff2) format("woff2"); }\n'
+            '    @font-face { font-family: "Gudea"; font-style: normal; font-weight: 700; font-display: swap; src: url(/static/fonts/gudea-700-latin.woff2) format("woff2"); }\n'
+            "    .side-wrap { --brand: %s; --brand-deep: %s; --brand-rgb: 200, 16, 46; --slate: %s; --slate-deep: %s;\n"
+            "      --slate-hi: #2C2C2A; --slate-hi2: #3D3D3A; --shadow-rgb: 26, 26, 25;\n"
+            "      font-family: 'Gudea', system-ui, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; }\n"
+            "    .side-wrap *, .side-wrap *::before, .side-wrap *::after { box-sizing: border-box; }\n"
+            "    .side-wrap a { text-decoration: none; }\n"
+            % (TOKENS["brand"], TOKENS["brand-deep"], TOKENS["slate"], TOKENS["slate-deep"])
+            + base.replace("    .ffc-", "    .side-wrap .ffc-") + "  </style>\n" + SIDE_CSS + """  <style>
+    .side-wrap { position: fixed; left: 0; top: 0; bottom: 0; height: 100vh; height: 100dvh; z-index: 1035; }
+    body { padding-left: 4.6rem; transition: padding-left 0.3s ease; }
+    body:has(.side-wrap:is(:hover, :has(.drp-trigger.open))) { padding-left: max(15.5rem, 236px); }
+    @media print { .side-wrap { display: none; } body { padding-left: 0; } }
+    @media (prefers-reduced-motion: reduce) { body { transition: none; } }
+  </style>
+""")
 
 
 # ---------------------------------------------------------------------------------------------- clients

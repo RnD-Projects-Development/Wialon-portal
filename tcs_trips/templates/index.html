@@ -1082,7 +1082,7 @@ fetch(BASE+'/api/data').then(r=>r.json()).then(j=>{ D=j; HUB=Object.fromEntries(
 // table is wider than it (a scroll box would stop the header from sticking to the page)
 (function(){
   const root=document.documentElement;
-  function measure(){ const n=document.querySelector('.pn'), t=document.querySelector('.tabs');
+  function measure(){ const n=null, t=document.querySelector('.tabs');
     root.style.setProperty('--nav-h',(n?n.offsetHeight:0)+'px'); root.style.setProperty('--tabs-h',(t&&t.offsetParent?t.offsetHeight:0)+'px'); }
   function fit(){ document.querySelectorAll('.tbl-wrap:not([style*="max-height"])').forEach(w=>{ const tb=w.querySelector('table'); if(!tb) return;
     const need=tb.scrollWidth>w.clientWidth+1; if(w.classList.contains('scroll-x')!==need) w.classList.toggle('scroll-x',need); }); }

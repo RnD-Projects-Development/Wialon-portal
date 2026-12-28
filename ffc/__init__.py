@@ -125,6 +125,11 @@ def create_app(test_config=None, start_jobs=True):
             return "all"
         return dbm.normalize_group(request.args.get("group", "all"))
 
+    # The portal's side menu (theme.py), as on every portal page: its styles and the menu's frame
+    import theme as portal_theme
+    app.jinja_env.globals.update(portal_rail_kit=portal_theme.rail_kit(), portal_side_menu=portal_theme.side_menu,
+                                 portal_side_rail=portal_theme.SIDE_RAIL, portal_brand=portal_theme.nav_brand("FFC Fleet"))
+
     @app.context_processor
     def inject_globals():
         return {
