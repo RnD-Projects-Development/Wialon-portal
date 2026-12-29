@@ -427,8 +427,14 @@ def auth_js():
 
 
 def _api_error(e):
-    """JSON {detail} for every /api error, so Flask's HTML error pages never reach the API."""
-    if not request.path.startswith("/api/"):
+    """JSON {detail} for every /api error, so Flask's HTML error pages never reach the API. A portal that
+    is not running (503) names its cause, such as a missing .env entry, in the log only: users get a plain
+    message."""
+    is_api = request.path.startswith("/api/")
+    if isinstance(e, HTTPException) and e.code == 503:
+        print(f"[Portal] 503 on {request.path}: {e.description}")
+        return _deny(503, UNAVAILABLE) if is_api else Response(UNAVAILABLE_HTML, status=503, mimetype="text/html")
+    if not is_api:
         return e
     if isinstance(e, HTTPException):
         return _deny(e.code, e.description or e.name)
@@ -447,6 +453,43 @@ def init_app(app):
 
 
 # --------------------------------------------------------------------------- frontend
+
+UNAVAILABLE = "This portal is temporarily unavailable. Please try again shortly."
+
+# Shown in place of a portal that is not running. The reason goes to the server log (_api_error).
+UNAVAILABLE_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Temporarily unavailable · TPL Trakker</title>
+  <link rel="icon" type="image/png" href="/static/login/mark.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem;
+           font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; color: #101114; background: #f8f8f9; }
+    main { width: 100%; max-width: 27rem; padding: 2rem; text-align: center; background: #fff;
+           border: 1px solid #e7e8ec; border-radius: .75rem; box-shadow: 0 .75rem 2rem -.75rem rgba(16,17,20,.1); }
+    img { height: 3rem; }
+    h1 { margin: 1rem 0 .5rem; font-size: 1.4rem; }
+    p { margin: 0 0 1.5rem; line-height: 1.5; color: #5d616b; }
+    button { padding: .7rem 1.25rem; margin: .25rem; font: inherit; font-weight: 600; cursor: pointer;
+             border: 1px solid #ad282c; border-radius: .4rem; background: #ad282c; color: #fff; }
+    button.plain { background: #fff; color: #ad282c; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/static/login/mark.png" alt="">
+    <h1>Temporarily unavailable</h1>
+    <p>""" + UNAVAILABLE + """ If this continues, contact your administrator.</p>
+    <button onclick="location.reload()">Try again</button>
+    <button class="plain" onclick="portalSignOut()">Sign out</button>
+  </main>
+  <script src="/auth.js"></script>
+</body>
+</html>
+"""
 
 # Loaded by every portal page: sends a page back to /login when its session lapses mid-use, and
 # gives the header's sign-out button something to call.

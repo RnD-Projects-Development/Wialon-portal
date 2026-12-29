@@ -19,7 +19,11 @@ The host adapter:
     onOpen() / onClose()    -> optional hooks (the dashboard refetches its numbers on close)
 
 Clicking a row opens that violation's telemetry history beside the list, in the same window: the list
-narrows to the left and the history fills the right. The history is /api/vehicle-report over the span
+narrows to the left and the history fills the right.
+
+Overspeed alerts of one vehicle and type, each within GROUP_GAP_SEC of the one before, are one row:
+Wialon raises a new alert every time the speed dips under the limit and passes it again. The row shows
+how many there are and the top speed, and a verdict set on it is saved for every alert in it. The history is /api/vehicle-report over the span
 the alert was raised on, the same read as the portal's Inspect view.
 """
 
@@ -61,6 +65,8 @@ STYLES = """
     .rvrow-focus:hover { background: var(--brand-soft); }
     .rvrow-focus::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 0.25rem; background: var(--brand); }
     .rvrow-focus .cell:first-child { color: var(--brand-deep); font-weight: 700; }
+    .rvrow .rpt { display: block; font-size: 10.5px; line-height: 1.2; color: var(--brand-deep); font-weight: 700;
+                  overflow: hidden; text-overflow: ellipsis; }
     .rvrow .cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     :root { --rvrow-h: 2.9rem; }
 
@@ -275,6 +281,36 @@ SCRIPT = """
       return parseFloat(root.getPropertyValue('--rvrow-h')) * parseFloat(root.fontSize);
     },
 
+    GROUP_GAP_SEC: 300,
+    GROUPED: ['OVERSPEED', 'OVERSPEED_HIGHWAY', 'OVERSPEED_MOTORWAY'],
+
+    // One row per group: the group's first alert, as itself or, when others follow it within
+    // GROUP_GAP_SEC, as a copy carrying them all in .members. list is oldest first. Only alerts with the
+    // same verdict are grouped, so a row never hides a verdict that differs.
+    group(list) {
+      const last = {}, out = [];
+      list.forEach(v => {
+        if (!this.GROUPED.includes(v.type)) { out.push([v]); return; }
+        const k = `${v.vehicle_id}|${v.type}|${v.verdict || ''}`, g = last[k];
+        if (g && v.time_unix - g[g.length - 1].time_unix <= this.GROUP_GAP_SEC) g.push(v);
+        else out.push(last[k] = [v]);
+      });
+      return out.map(g => g.length === 1 ? g[0] : { ...g[0], members: g });
+    },
+    members(row) { return row.members || [row]; },
+    has(row, key) { return this.members(row).some(v => this.key(v) === key); },
+    // distinct alerts in a row: Wialon's double-fired copies of one second count once
+    alerts(row) { return new Set(this.members(row).map(v => this.key(v))).size; },
+    topSpeed(row) { return Math.max(...this.members(row).map(v => v.speed_kmh || 0)); },
+    repeatLine(row) {
+      const n = this.alerts(row);
+      if (n < 2) return '';
+      const m = this.members(row), top = this.topSpeed(row), until = m[m.length - 1].time.slice(11, 16);
+      const text = `${n} alerts to ${until}${top ? ` · max ${Math.round(top)}` : ''}`;
+      const tip = `${n} alerts from ${m[0].time.slice(11)} to ${m[m.length - 1].time.slice(11)}${top ? `, top speed ${Math.round(top)} km/h` : ''}. A verdict here is saved for all of them.`;
+      return `<span class="rpt" data-tip="${tip}">${text}</span>`;
+    },
+
     pending() { return this.all.filter(v => !v.verdict).length; },
 
     // ctx: {plate, vehicleId, focusKey} from a chart, or {} from a header button
@@ -322,7 +358,7 @@ SCRIPT = """
 
     scrollToFocus() {
       if (!this.focusKey) return;
-      const i = this.rows.findIndex(v => this.key(v) === this.focusKey);
+      const i = this.rows.findIndex(v => this.has(v, this.focusKey));
       if (i < 0) return;
       const scroll = this.el('review-scroll'), h = this.rowHeight();
       // centre it rather than pin it to the top edge, so its neighbours are visible too
@@ -380,7 +416,7 @@ SCRIPT = """
       if (!this.open) return;
       const h = this.host;
       if (!(opts && opts.keepRows)) {
-        this.rows = this.filtered();
+        this.rows = this.group(this.filtered());
         // a filter that hides the open violation closes its history rather than leave it mismatched
         if (this.selectedKey && !this.rows.some(v => this.key(v) === this.selectedKey)) this.closeTelemetry({ quiet: true });
       }
@@ -391,8 +427,9 @@ SCRIPT = """
 
       this.el('review-subtitle').textContent =
         period.label ? `${period.label}: ${period.from} to ${period.to} PKT` : '';
+      const shown = this.rows.reduce((n, v) => n + this.members(v).length, 0);
       this.el('review-count').textContent =
-        `Showing ${this.rows.length.toLocaleString()} of ${this.all.length.toLocaleString()} violations · ${this.pending().toLocaleString()} still pending`;
+        `Showing ${shown.toLocaleString()} of ${this.all.length.toLocaleString()} violations${shown > this.rows.length ? ` in ${this.rows.length.toLocaleString()} rows` : ''} · ${this.pending().toLocaleString()} still pending`;
 
       emptyEl.classList.toggle('hidden', this.rows.length > 0);
       spacer.style.height = (this.rows.length * rowH) + 'px';
@@ -406,10 +443,10 @@ SCRIPT = """
         const named = v.vehicle_region && v.vehicle_region !== UNASSIGNED_REGION;
         const key = this.key(v), selected = key === this.selectedKey;
         return `
-        <div class="rvrow${this.focusKey && key === this.focusKey ? ' rvrow-focus' : ''}${selected ? ' rvrow-selected' : ''}"
+        <div class="rvrow${this.focusKey && this.has(v, this.focusKey) ? ' rvrow-focus' : ''}${selected ? ' rvrow-selected' : ''}"
           role="button" tabindex="0" aria-pressed="${selected}"
           onclick="Review.select('${key}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); Review.select('${key}'); }">
-          <span class="cell font-mono text-ink">${h.esc(v.time)}</span>
+          <span class="cell font-mono text-ink">${h.esc(v.time)}${this.repeatLine(v)}</span>
           <span class="cell">${h.typeBadge(v.type)}</span>
           <span class="cell font-mono font-bold text-ink">${h.esc(v.vehicle)}</span>
           <span class="cell sb">${seatbeltChip((v.telemetry || {}).seatbelt)}</span>
@@ -423,27 +460,42 @@ SCRIPT = """
       }).join('');
     },
 
-    // Clicking the verdict a violation already has clears it back to pending
+    // Clicking the verdict a violation already has clears it back to pending. On a grouped row it is
+    // saved for every alert in the group.
     async setVerdict(key, verdict) {
       const h = this.host;
-      const mine = this.all.filter(v => this.key(v) === key);
-      if (!mine.length) return;
-      const next = mine[0].verdict === verdict ? null : verdict;
-      const [vehicleId, type, timeUnix] = key.split('|');
+      const row = this.rows.find(v => this.key(v) === key);
+      if (!row || this.saving) return;
+      const next = row.verdict === verdict ? null : verdict;
+      const keys = [...new Set(this.members(row).map(v => this.key(v)))];
+      const failed = [];
+      this.saving = true;
       try {
-        const res = await fetch('/api/review', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ vehicle_id: Number(vehicleId), type, time_unix: Number(timeUnix), verdict: next })
-        });
-        const data = await res.json();
-        if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Could not save the review');
-        mine.forEach(v => { v.verdict = next; });
-        if (h.onVerdict) h.onVerdict(key, next);
-        // keep the row in place while its verdict changes, even under the "Pending only" filter
-        this.render({ keepRows: true });
-      } catch (e) {
-        h.toast('Review not saved', e.message);
+        for (let i = 0; i < keys.length; i += 4) {
+          await Promise.all(keys.slice(i, i + 4).map(async k => {
+            const [vehicleId, type, timeUnix] = k.split('|');
+            try {
+              const res = await fetch('/api/review', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ vehicle_id: Number(vehicleId), type, time_unix: Number(timeUnix), verdict: next })
+              });
+              const data = await res.json();
+              if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Could not save the review');
+              this.all.forEach(v => { if (this.key(v) === k) v.verdict = next; });
+              if (h.onVerdict) h.onVerdict(k, next);
+            } catch (e) { failed.push(e.message); }
+          }));
+        }
+      } finally { this.saving = false; }
+      if (failed.length) {
+        // some alerts of the group may have been saved: list the rows again so each shows its own verdict
+        h.toast('Review not saved', keys.length > 1 ? `${failed.length} of ${keys.length} alerts: ${failed[0]}` : failed[0]);
+        this.render();
+        return;
       }
+      row.verdict = next;
+      // keep the row in place while its verdict changes, even under the "Pending only" filter
+      this.render({ keepRows: true });
     },
 
     // ------------------------------------------------------------ telemetry history (split view)
@@ -456,12 +508,13 @@ SCRIPT = """
       const t = Math.round(v.time_unix);
       if (v.type === 'SEAT_BELT_IGNITION_OFF') return { from: t - 3 * 3600, to: t + 90 * 60, seatbelt: true };
       const run = (v.type === 'FATIGUE_DRIVING' && v.continuous_drive_minutes) ? Math.round(v.continuous_drive_minutes * 60) : 0;
-      return { from: t - run - this.TEL_PAD_SEC, to: t + this.TEL_PAD_SEC };
+      const m = this.members(v);
+      return { from: t - run - this.TEL_PAD_SEC, to: Math.round(m[m.length - 1].time_unix) + this.TEL_PAD_SEC };
     },
     telChecks: {},      // review key -> the server's seatbelt hour check, for Seatbelt On - Ignition Off
 
     select(key) {
-      const v = this.all.find(x => this.key(x) === key);
+      const v = this.rows.find(x => this.key(x) === key) || this.all.find(x => this.key(x) === key);
       if (!v) return;
       if (key === this.selectedKey) return;
       this.selectedKey = key;
@@ -520,13 +573,13 @@ SCRIPT = """
     },
 
     retryTelemetry() {
-      const v = this.all.find(x => this.key(x) === this.selectedKey);
-      if (v) { delete this.telCache[this.selectedKey]; this.loadTelemetry(v); }
+      const v = this.rows.find(x => this.key(x) === this.selectedKey);
+      if (v) this.loadTelemetry(v);
     },
 
     async loadTelemetry(v) {
-      const h = this.host, key = this.key(v), seq = ++this.telSeq;
-      const cached = this.telCache[key];
+      const h = this.host, key = this.key(v), cacheKey = `${key}|${this.telWindow(v).to}`, seq = ++this.telSeq;
+      const cached = this.telCache[cacheKey];
       if (cached) { this.renderTelemetry(v, cached); return; }
       this.telState('fa-spinner fa-spin text-ink3', 'Loading telemetry history', `Reading ${h.esc(v.vehicle)} from Wialon around ${h.esc(v.time)}`);
       const w = this.telWindow(v);
@@ -539,7 +592,7 @@ SCRIPT = """
         if (data.seatbelt_check) this.telChecks[key] = data.seatbelt_check;
         // oldest first, so the history reads forwards into the alert and out the other side
         const rows = (data.timeline || []).slice().sort((a, b) => a.time_unix - b.time_unix);
-        this.telCache[key] = rows;
+        this.telCache[cacheKey] = rows;
         if (seq === this.telSeq) this.renderTelemetry(v, rows);
       } catch (e) {
         if (seq === this.telSeq) this.telState('fa-triangle-exclamation text-danger', 'Could not load telemetry', h.esc(e.message), true);
@@ -556,6 +609,8 @@ SCRIPT = """
       }
       // the message the alert was raised at: the reading nearest its time
       const mark = rows.reduce((best, r) => Math.abs(r.time_unix - v.time_unix) < Math.abs(best.time_unix - v.time_unix) ? r : best, rows[0]);
+      const nearest = at => rows.reduce((best, r) => Math.abs(r.time_unix - at) < Math.abs(best.time_unix - at) ? r : best, rows[0]);
+      const marks = new Set(this.members(v).map(m => nearest(m.time_unix)));
       this.telRows = rows;
       this.telMarkIndex = rows.indexOf(mark);
       const check = this.telChecks[this.key(v)];
@@ -571,7 +626,7 @@ SCRIPT = """
             ${HAS_FATIGUE ? '<th data-tip="Drive time without a reset stop, or how long the current stop has lasted">Drive / Stop</th>' : ''}
             <th>State</th><th>Location</th></tr></thead>
           <tbody>${rows.map((r, i) => {
-            const isMark = r === mark, spd = r.speed || 0, on = r.ignition === 'ON';
+            const isMark = marks.has(r), spd = r.speed || 0, on = r.ignition === 'ON';
             const after = hourEnd != null && r.time_unix > hourEnd;
             const tip = isMark ? `The reading this ${h.esc(h.typeLabel(v.type))} was raised at. Click a reading to see it on the map.`
               : r.blip ? 'A short ignition-on blip with no movement: counted as a tracker error'

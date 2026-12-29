@@ -120,7 +120,7 @@ def main():
     import auto_review
     import violation_store
     ruled = 0
-    for key, (verdict, _rule) in auto_review.decide(auto_review.rules(svc.tenant_key), unique).items():
+    for key, (verdict, _rule) in auto_review.decide(auto_review.rules(svc.tenant_key), unique, svc.roads).items():
         if key not in known:
             known[key] = verdict
             ruled += 1

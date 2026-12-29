@@ -20,8 +20,10 @@ from collections import Counter
 
 import auto_review
 import reports
+import road_limits
 import tenants
 import violation_store
+import wialon_alerts
 from supabase_client import db
 
 
@@ -46,11 +48,18 @@ def main():
 
     print(f"{tenant.label}: {len(done)} archived days, {first} to {last}")
     for r in rule_list:
-        print(f"  rule {r['name']}: {r['type']} -> {r['verdict']}")
+        print(f"  rule {r['name']}: {r['type']} -> {r.get('verdict') or r['check']}")
 
     violations = [v for v in store.load(first, last, types=sorted({r["type"] for r in rule_list}))
                   if reports.violation_store_day(v) in done]
-    decided = auto_review.decide(rule_list, violations)
+    env = wialon_alerts.load_env()
+    sessions = wialon_alerts.SessionPool(env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu"),
+                                         token_env=tenant.token_env)
+    try:
+        decided = auto_review.decide(rule_list, violations,
+                                     road_limits.RoadLimits(sessions.use, tenant.resource_name))
+    finally:
+        sessions.close()
     stored = store.load_reviews(today - reports.ARCHIVE_DAYS * reports.DAY_SEC)
     new = {k: d for k, d in decided.items() if k not in stored}
     kept = Counter(stored[k] for k in decided if k in stored)

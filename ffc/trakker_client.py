@@ -28,7 +28,7 @@ class TrakkerError(RuntimeError):
 def load_env(path=ENV_PATH):
     """Copy .env into the environment. Values already set in the environment win."""
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:  # -sig: Notepad may start the file with a BOM, which hid the first entry
             for line in fh:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:

@@ -78,7 +78,10 @@ def _set(**kw):
 
 
 def status():
+    """For the Settings page and /api/sync: the cause of a failure is in the server log only."""
     out = dict(STATUS)
+    if out["last_error"]:
+        out["last_error"] = "The last sync did not finish. It will be retried."
     out.update({"configured": fleetview_client.configured(), "keep_days": KEEP_DAYS,
                 "today_refresh_min": TODAY_REFRESH_MIN})
     try:
@@ -328,7 +331,9 @@ def sync(include_today=True, max_days=None):
     """Vehicles, any missing finished days (newest first), today, prune, engine. Returns a summary, or
     {"busy": True} when a sync is already running."""
     if not fleetview_client.configured():
-        _set(last_error="FleetView is not configured (FLEETVIEW_EMAIL/PASSWORD or FLEETVIEW_HASH in .env)")
+        if not STATUS["last_error"]:
+            print("[TCS trips] FleetView is not configured (FLEETVIEW_EMAIL/PASSWORD or FLEETVIEW_HASH in .env)")
+        _set(last_error="FleetView is not configured")
         return {"error": STATUS["last_error"]}
     if not _sync_lock.acquire(blocking=False):
         return {"busy": True, "status": status()}

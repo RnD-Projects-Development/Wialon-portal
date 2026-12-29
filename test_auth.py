@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-" + "x" * 32)
 
 import jwt
-from flask import Flask
+from flask import Flask, abort
 
 import auth
 
@@ -57,6 +57,8 @@ def make_app():
                  "/sos", "/sos/dashboard", "/api/sos/summary"):
         app.add_url_rule(path, path, (lambda p=path: {"ok": p}))
     app.add_url_rule("/api/review", "review", lambda: {"ok": True}, methods=["POST"])
+    for path in ("/down", "/api/down"):      # a portal that is not running
+        app.add_url_rule(path, path, lambda: abort(503, "set WIALON_TOKEN in .env and restart"))
     return app
 
 
@@ -225,6 +227,16 @@ class AuthTests(unittest.TestCase):
         auth._account_cache.clear()
         self.assertIsNone(auth.account_from_token(token))
         self.assertIsNotNone(auth.account_from_token(auth.create_token(self.uni["id"])))
+
+    def test_unavailable_portal_hides_the_cause(self):
+        self.login("Hiba.Uni", "secret123")
+        for path in ("/down", "/api/down"):
+            res = self.client.get(path)
+            self.assertEqual(res.status_code, 503)
+            self.assertIn("temporarily unavailable", res.text)
+            self.assertNotIn("TOKEN", res.text)
+            self.assertNotIn(".env", res.text)
+        self.assertEqual(self.client.get("/api/down").json, {"detail": auth.UNAVAILABLE})
 
     def test_expired_token_is_401(self):
         now = int(time.time())

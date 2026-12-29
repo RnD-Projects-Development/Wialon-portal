@@ -19,6 +19,18 @@
       "why": "Overspeed-Motorway is genuine by default, as decided by the portal's owner."
     },
     {
+      "name": "overspeed-within-road-limit",
+      "type": "OVERSPEED",
+      "check": "road_limit",
+      "why": "Wialon's 85 km/h rule also fires on highways and motorways: FALSE when the speed was within the limit of the road's geofence (105 highway, 125 motorway), left for a person when not, as decided by the portal's owner (2026-12-24)."
+    },
+    {
+      "name": "overspeed-highway-within-road-limit",
+      "type": "OVERSPEED_HIGHWAY",
+      "check": "road_limit",
+      "why": "Wialon's 105 km/h rule also fires on motorways: FALSE when the alert was inside a motorway geofence at 125 km/h or less, left for a person when not, as decided by the portal's owner (2026-12-24)."
+    },
+    {
       "name": "delay-seatbelt-conditions",
       "type": "DELAY_DRIVER_SEAT_BELT",
       "check": "seatbelt_conditions",

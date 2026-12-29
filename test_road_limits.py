@@ -1,0 +1,89 @@
+"""
+Tests for road_limits.py and its automatic review rule: which limit applies at a point, and that only an
+overspeed alert within it is marked. Wialon is an in-memory stand-in.
+
+  python -m unittest test_road_limits -v
+"""
+
+import contextlib
+import unittest
+
+import auto_review
+import road_limits
+
+RULES = [{"name": "road", "type": t, "check": "road_limit"} for t in road_limits.TYPES]
+N5, M5, CITY = 11, 21, 31
+PLACES = {(30.0, 70.0): [N5], (30.1, 70.0): [M5], (30.2, 70.0): [N5, M5], (30.3, 70.0): [], (30.4, 70.0): [CITY]}
+
+
+class FakeWialon:
+    def __init__(self, groups=None, broken=()):
+        self.groups = {"Highway": [N5], "Motorways": [M5]} if groups is None else groups
+        self.broken, self.asked = set(broken), 0
+
+    @contextlib.contextmanager
+    def session(self):
+        yield self
+
+    def search(self, _type, _flags):
+        return [{"nm": "other", "id": 1}, {"nm": "tpl_unilever", "id": 9, "zg": {
+            str(i): {"id": i, "n": n, "zns": z} for i, (n, z) in enumerate(self.groups.items())}}]
+
+    def call(self, _svc, params):
+        out = []
+        for c in params["params"]:
+            self.asked += 1
+            at = (c["params"]["spec"]["lat"], c["params"]["spec"]["lon"])
+            out.append({"error": 5} if at in self.broken else {"9": PLACES[at]} if PLACES[at] else {})
+        return out
+
+
+def vio(lat, speed, vtype="OVERSPEED", t=1, vid=1):
+    return {"vehicle_id": vid, "type": vtype, "time_unix": t, "lat": lat, "lon": 70.0, "speed_kmh": speed}
+
+
+def verdict(v, wialon=None):
+    roads = road_limits.RoadLimits((wialon or FakeWialon()).session, "tpl_unilever")
+    return {k: d[0] for k, d in auto_review.decide(RULES, [v], roads).items()}.get((1, v["type"], 1))
+
+
+class RoadLimitTests(unittest.TestCase):
+    def test_limits(self):
+        for lat, speed, vtype, want in (
+                (30.0, 90, "OVERSPEED", "FALSE"), (30.0, 105, "OVERSPEED", "FALSE"), (30.0, 106, "OVERSPEED", None),
+                (30.1, 125, "OVERSPEED", "FALSE"), (30.1, 126, "OVERSPEED", None),
+                (30.2, 111, "OVERSPEED_HIGHWAY", "FALSE"),        # highway and motorway overlap: 125
+                (30.0, 106, "OVERSPEED_HIGHWAY", None),
+                (30.3, 86, "OVERSPEED", None), (30.4, 86, "OVERSPEED", None),
+                (30.1, 110, "OVERSPEED_MOTORWAY", None)):         # not a type this check covers
+            with self.subTest(lat=lat, speed=speed, vtype=vtype):
+                self.assertEqual(verdict(vio(lat, speed, vtype)), want)
+
+    def test_missing_speed_or_position_is_left_for_a_person(self):
+        self.assertIsNone(verdict(vio(30.0, None)))
+        self.assertIsNone(verdict(vio(None, 90)))
+
+    def test_a_point_wialon_could_not_answer_is_left_and_asked_again(self):
+        w = FakeWialon(broken=[(30.0, 70.0)])
+        roads = road_limits.RoadLimits(w.session, "tpl_unilever")
+        v = vio(30.0, 90)
+        self.assertEqual(auto_review.decide(RULES, [v], roads), {})
+        w.broken.clear()
+        self.assertEqual(auto_review.decide(RULES, [v], roads), {(1, "OVERSPEED", 1): ("FALSE", "road")})
+        asked = w.asked
+        auto_review.decide(RULES, [v], roads)
+        self.assertEqual(w.asked, asked)                          # a known point is not asked for again
+
+    def test_missing_group_costs_only_the_road_verdicts(self):
+        rules = RULES + [{"name": "night", "type": "NIGHT_DRIVING", "verdict": "GENUINE"}]
+        roads = road_limits.RoadLimits(FakeWialon(groups={"Highway": [N5]}).session, "tpl_unilever")
+        night = {"vehicle_id": 2, "type": "NIGHT_DRIVING", "time_unix": 5}
+        self.assertEqual(auto_review.decide(rules, [vio(30.0, 90), night], roads),
+                         {(2, "NIGHT_DRIVING", 5): ("GENUINE", "night")})
+
+    def test_without_a_lookup_nothing_is_decided(self):
+        self.assertEqual(auto_review.decide(RULES, [vio(30.0, 90)]), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

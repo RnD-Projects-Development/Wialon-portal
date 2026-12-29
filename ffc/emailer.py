@@ -59,7 +59,7 @@ def _dotenv():
     """The .env file as a dict, read fresh each time."""
     values = {}
     try:
-        with open(ENV_PATH, encoding="utf-8") as fh:
+        with open(ENV_PATH, encoding="utf-8-sig") as fh:  # -sig: Notepad may start the file with a BOM, which hid the first entry
             for line in fh:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:

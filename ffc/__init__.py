@@ -164,7 +164,13 @@ def create_app(test_config=None, start_jobs=True):
     @app.route("/trakker/status")
     def trakker_status():
         """Where the nightly Trakker archive stands. Behind the login, unlike /api/."""
-        return jsonify(trakker_archive.status(dbm.get_db()))
+        out = trakker_archive.status(dbm.get_db())
+        if out["last_error"]:
+            out["last_error"] = "See the server log."
+        for day in out["days"]:
+            if day["status"] == "failed" and day.get("detail"):
+                day["detail"] = "See the server log."
+        return jsonify(out)
 
     # ------------------------------------------------------------------- auth
     # Signing in is the portal's (/login); passwords are reset with the portal's create_account.py.

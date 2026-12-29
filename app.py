@@ -118,6 +118,13 @@ class InspectionReportCache:
         with self._lock:
             self._cache.clear()
 
+def user_error(e, message):
+    """What a page may show for a failure. The exception itself can name tokens, settings or tables, so it
+    goes to the server log and the user gets `message`; only a live feed's own wording is passed on."""
+    print(f"[Error] {request.path}: {type(e).__name__}: {e}")
+    return str(e) if isinstance(e, live_violations.NotReady) else message
+
+
 # ---------------------------------------------------------------------------
 # Wialon Live API Helpers & GIS Geocoding
 # ---------------------------------------------------------------------------
@@ -152,8 +159,6 @@ def wialon_login(p):
     return None
 
 URDU_MAP = {
-    'قومی شاہراہ': 'National Highway N-5',
-    'موٹروے': 'Motorway M-2',
     'انڈس ہائی وے': 'Indus Highway N-55',
     'ملتان روڈ': 'Multan Road',
     'لاہور': 'Lahore',
@@ -176,6 +181,22 @@ URDU_MAP = {
     'سکھر': 'Sukkur',
     'کوئٹہ': 'Quetta'
 }
+
+def road_names(text):
+    """Wialon's Urdu names for national highways and motorways in English, with a road number only when the
+    name gives one: "قومی شاہراہ 55" is "N-55 National Highway", "قومی شاہراہ" alone is "National Highway"."""
+    text = re.sub(r'قومی شاہراہ\s*-?\s*(\d+)', lambda m: f'N-{int(m.group(1))} National Highway', text)
+    text = re.sub(r'ایم\s*-?\s*(\d+)\s*موٹروے', lambda m: f'M-{int(m.group(1))} Motorway', text)
+    return text.replace('قومی شاہراہ', 'National Highway').replace('موٹروے', 'Motorway')
+
+def archived_road_names(text):
+    """The same for a location archived before 2026-12-24, when every national highway was written
+    "National Highway N-5" and every motorway "Motorway M-2", in front of or behind its real number.
+    road_names() puts the number first, so its own labels are never touched here."""
+    text = re.sub(r'National Highway N-5(?: (\d+))?(?![\d-])',
+                  lambda m: f'N-{int(m.group(1))} National Highway' if m.group(1) else 'National Highway', text)
+    return re.sub(r'(?:ایم\s*-?\s*(\d+)\s*)?Motorway M-2(?![\d-])',
+                  lambda m: f'M-{int(m.group(1))} Motorway' if m.group(1) else 'Motorway', text)
 
 def resolve_pakistan_corridor(lat, lon):
     if 31.0 <= lat <= 32.0 and 73.8 <= lon <= 74.6:
@@ -202,6 +223,7 @@ def clean_landmark_string(addr, lat, lon):
     if not addr or not isinstance(addr, str):
         return resolve_pakistan_corridor(lat, lon)
     clean = re.sub(r'^[0-9A-Z]{6,20}\s*', '', addr).strip()
+    clean = road_names(clean)
     for u, e in URDU_MAP.items():
         clean = clean.replace(u, e)
     clean = clean.strip(', ')
@@ -558,7 +580,13 @@ def with_locations(p, violations):
     """Copies of violation records with a display location: Wialon's own address for notification
     violations, reverse geocoding for violations calculated from telemetry."""
     out = [dict(v) for v in violations]
-    todo = [v for v in out if not v.get("location")]      # archived violations already carry one
+    for v in out:
+        # Wialon's address is archived too, so its label is made afresh; one with only a label keeps it
+        if v.get("address"):
+            v["location"] = None
+        elif v.get("location"):
+            v["location"] = archived_road_names(v["location"])
+    todo = [v for v in out if not v.get("location")]      # other archived violations already carry one
     needs_geocode = [v for v in todo if not v.get("address")]
     if needs_geocode:
         geocoded = batch_geocode_coords(p, [{"lat": v["lat"] or 0.0, "lon": v["lon"] or 0.0} for v in needs_geocode])
@@ -835,7 +863,7 @@ def api_vehicle_report():
         payload, from_cache = inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypass_cache)
     except Exception as exc:
         print(f"[Vehicle Report] Failed for {vehicle_name} ({vehicle_id}): {exc}")
-        return jsonify({"error": f"Could not load telemetry for {vehicle_name} from Wialon: {exc}"}), 502
+        return jsonify({"error": user_error(exc, f"Could not load telemetry for {vehicle_name}. Please try again shortly.")}), 502
 
     # a Seatbelt On - Ignition Off alert: start the stream at the last ignition-on reading and say what
     # the hour after the alert shows (seatbelt_check.py)
@@ -921,8 +949,7 @@ def api_generate_report():
             "report": report_payload
         })
     except Exception as e:
-        print(f"[Generate Report] Error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": user_error(e, "The report could not be created. Please try again shortly.")}), 500
 
 @api_route("/export-csv", methods=["GET"])
 def api_export_csv():
@@ -977,8 +1004,7 @@ def api_export_csv():
                         headers={"Content-Disposition": attachment(filename),
                                  "Content-Type": "text/csv; charset=utf-8"})
     except Exception as e:
-        print(f"[Export CSV] Error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": user_error(e, "The file could not be created. Please try again shortly.")}), 500
 
 
 def wialon_alert_limits(p):
@@ -1039,8 +1065,7 @@ def api_wialon_limits():
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[Wialon limits] {e}")
-        return jsonify({"limits": [], "error": str(e)}), 502
+        return jsonify({"limits": [], "error": user_error(e, "Could not read the limits. Please try again shortly.")}), 502
 
 
 def write_styled_sheet(ws, columns, rows, start_row=1):
@@ -1134,9 +1159,10 @@ def api_export_xlsx():
         preset = request.args.get("preset", "").upper()
         if preset:
             try:
-                rep = p.reports.build_report(*period_window(p, preset))
+                window = period_window(p, preset)
             except ValueError as e:
                 return jsonify({"status": "error", "message": str(e)}), 400
+            rep = p.reports.build_report(*window)
         else:
             rep = p.reports.report(request.args.get("report_id", "").strip())
         if not rep:
@@ -1205,8 +1231,7 @@ def api_export_xlsx():
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[Export XLSX] Error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": user_error(e, "The file could not be created. Please try again shortly.")}), 500
 
 
 @api_route("/export-telemetry-xlsx", methods=["GET"])
@@ -1299,8 +1324,7 @@ def api_export_telemetry_xlsx():
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[Export Telemetry XLSX] Error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": user_error(e, "The file could not be created. Please try again shortly.")}), 500
 
 
 @api_route("/export-dashboard-xlsx", methods=["GET"])
@@ -1311,9 +1335,10 @@ def api_export_dashboard_xlsx():
         preset = request.args.get("preset", "").upper()
         if preset:
             try:
-                rep = p.reports.build_report(*period_window(p, preset))
+                window = period_window(p, preset)
             except ValueError as e:
                 return jsonify({"status": "error", "message": str(e)}), 400
+            rep = p.reports.build_report(*window)
         else:
             rep = p.reports.report(request.args.get("report_id", "").strip())
         if not rep:
@@ -1324,7 +1349,7 @@ def api_export_dashboard_xlsx():
             try:
                 fleet = fleet_status_payload(p)
             except Exception as e:
-                return jsonify({"status": "error", "message": f"Could not read the fleet from Wialon: {e}"}), 502
+                return jsonify({"status": "error", "message": user_error(e, "Could not read the fleet. Please try again shortly.")}), 502
             blob = dashboard_export.build_fleet_workbook(payload, p.tenant.violation_types, fleet, p.tenant.label,
                                                          p.tenant.max_plausible_kmh,
                                                          seatbelt=bool(p.tenant.seatbelt_sensor))
@@ -1341,8 +1366,7 @@ def api_export_dashboard_xlsx():
     except HTTPException:
         raise
     except Exception as e:
-        print(f"[Export dashboard] Error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": user_error(e, "The file could not be created. Please try again shortly.")}), 500
 
 PERIOD_PRESETS = {"1D": 1, "7D": 7, "15D": 15, "30D": 30}
 
@@ -1503,8 +1527,8 @@ def report_version(rep):
 
 
 # Bump when what a cached payload carries changes without the archive changing, so browsers holding the
-# old body by its ETag fetch the new one (2: seat belt state on each violation).
-PAYLOAD_FORMAT = 2
+# old body by its ETag fetch the new one (2: seat belt state on each violation, 3: road names).
+PAYLOAD_FORMAT = 3
 
 
 CUSTOM_PAYLOADS_KEPT = 40
@@ -1636,8 +1660,7 @@ def api_dashboard():
     try:
         entry = dashboard_payload(p, preset)
     except Exception as e:
-        print(f"[Dashboard] {e}")
-        return jsonify({"error": f"Could not build the dashboard: {e}"}), 500
+        return jsonify({"error": user_error(e, "Could not load the dashboard. Please try again shortly.")}), 500
     return send_cached(entry)
 
 
@@ -1711,8 +1734,7 @@ def api_fleet_status():
     try:
         return jsonify(fleet_status_payload(current_portal()))
     except Exception as e:
-        print(f"[Fleet status] {e}")
-        return jsonify({"error": f"Could not read the fleet from Wialon: {e}"}), 502
+        return jsonify({"error": user_error(e, "Could not read the fleet. Please try again shortly.")}), 502
 
 
 # The dashboard's charts are counts; this is the one view that needs the violations behind a count, so
@@ -1791,8 +1813,7 @@ def api_dashboard_vehicle_violations():
     try:
         entry = vehicle_violations_payload(p, preset, int(vehicle_id))
     except Exception as e:
-        print(f"[Dashboard] vehicle-violations {vehicle_id}: {e}")
-        return jsonify({"error": f"Could not load violations for this vehicle: {e}"}), 500
+        return jsonify({"error": user_error(e, "Could not load violations for this vehicle. Please try again shortly.")}), 500
     return send_cached(entry)
 
 
@@ -1811,8 +1832,7 @@ def api_dashboard_type_violations():
     try:
         entry = type_violations_payload(p, preset, vtype)
     except Exception as e:
-        print(f"[Dashboard] type-violations {vtype}: {e}")
-        return jsonify({"error": f"Could not load {vtype} violations: {e}"}), 500
+        return jsonify({"error": user_error(e, "Could not load these violations. Please try again shortly.")}), 500
     return send_cached(entry)
 
 
@@ -1835,8 +1855,8 @@ def api_review():
         p.reports.set_review(key, verdict)
     except Exception as e:
         problem = p.reports.store.reviews_problem() if p.reports.store else None
-        print(f"[Review] {e}")
-        return jsonify({"status": "error", "message": problem or str(e)}), 502
+        print(f"[Review] {problem or 'the reviews table answers'}")
+        return jsonify({"status": "error", "message": user_error(e, "The review could not be saved. Please try again shortly.")}), 502
     return jsonify({"status": "success", "verdict": verdict})
 
 
@@ -1872,7 +1892,12 @@ def api_v1_genuine_violation(vehicle_id, vtype, time_unix):
 @api_route("/archive/status")
 def api_archive_status():
     """Where the nightly archive stands: tables found, days stored, and any calculation running."""
-    return jsonify(current_portal().reports.archive_status())
+    status = current_portal().reports.archive_status()
+    for key in ("problems", "read_error", "last_error"):      # they name tables and settings: log only
+        if status.get(key):
+            print(f"[Archive] {key}: {status[key]}")
+            status[key] = "See the server log."
+    return jsonify(status)
 
 
 @api_route("/report/<report_id>")
@@ -3579,7 +3604,11 @@ def tcs():
 def api_tcs_devices():
     """Latest stored FleetView snapshot (rows + meta). Reads the warm cache / store only - never calls
     FleetView on a page hit - and never exposes the user_api_hash."""
-    return jsonify(fleetview_archive.get_rows(viewer=True))
+    out = fleetview_archive.get_rows(viewer=True)
+    for key in ("error", "live_error"):                       # already in the server log
+        if out.get(key):
+            out[key] = "The latest update did not arrive. Retrying."
+    return jsonify(out)
 
 
 # Columns for the FleetView Stream table and its Excel export, in one place.
@@ -3644,7 +3673,7 @@ def api_tcs_history():
     try:
         return jsonify(_tcs_report(device_id, request.args.get("name"), request.args.get("days", 30)))
     except Exception as e:
-        return jsonify({"error": str(e)}), 502
+        return jsonify({"error": user_error(e, "Could not load this vehicle's history. Please try again shortly.")}), 502
 
 
 # History report columns for the Excel export.
@@ -3696,7 +3725,7 @@ def api_tcs_history_export():
     try:
         rep = _tcs_report(device_id, request.args.get("name"), request.args.get("days", 30))
     except Exception as e:
-        return jsonify({"error": str(e)}), 502
+        return jsonify({"error": user_error(e, "Could not load this vehicle's history. Please try again shortly.")}), 502
 
     from openpyxl.styles import Font
     w = rep["window"]
@@ -3774,6 +3803,8 @@ def _tcs_summary_range(f, t):
             data.update({"from": data["day"], "to": data["day"], "days": [data["day"]]})
             for r in data["rows"]:
                 r["days_reporting"] = 1 if r.get("status") == "Reporting" else 0
+                if r.get("error"):
+                    r["error"] = "no data received"
         return data
     per_day = [x for x in (_tcs_summary_rows(d) for d in days) if x is not None]
     if not per_day:
@@ -3804,7 +3835,7 @@ def _tcs_summary_range(f, t):
                     a["first_packet"] = f"{x['day']} {r.get('first_packet') or ''}".strip()
                 a["last_packet"] = f"{x['day']} {r.get('last_packet') or ''}".strip()
             if r.get("error"):
-                a["error"] = f"{x['day']}: {r['error']}"
+                a["error"] = f"{x['day']}: no data received"
     rows = list(agg.values())
     for r in rows:
         r["km"] = round(r["km"], 2)
@@ -3822,7 +3853,7 @@ def api_tcs_summary_days():
     st = fleetview_archive.status()
     return jsonify({"days": fleetview_store.summary_days(),
                     "today": datetime.now(fleetview_archive.PKT).strftime("%Y-%m-%d"),
-                    "building": st.get("summary_building"), "error": st.get("summary_error")})
+                    "building": st.get("summary_building"), "error": "Retrying automatically." if st.get("summary_error") else None})
 
 
 @app.route("/api/tcs/summary")

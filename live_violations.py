@@ -25,6 +25,10 @@ WAITING = "Waiting for the first read from Wialon"
 UNREACHABLE = "Could not read Wialon. Retrying."
 
 
+class NotReady(RuntimeError):
+    """No read to show yet. Its text is one of the messages above, so a page may show it as it is."""
+
+
 class LiveFeed:
     def __init__(self, service):
         """service is the tenant's reports.ReportService, for its Wialon session and event read."""
@@ -130,5 +134,5 @@ class LiveFeed:
         """The newest read. Raises before the first one: an empty page would look like a clean fleet."""
         with self._lock:
             if self._report is None:
-                raise RuntimeError(self._status["error"] or WAITING)
+                raise NotReady(self._status["error"] or WAITING)
             return self._report

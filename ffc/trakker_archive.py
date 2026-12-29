@@ -304,6 +304,7 @@ def archive_day(db, day):
     except Exception as exc:  # noqa: BLE001 - stored on the day and retried by the scheduler
         detail = api.scrub(f"{type(exc).__name__}: {exc}")
         _status["last_error"] = f"{day}: {detail}"
+        print(f"[FFC] archive {day} failed: {detail}")
         previous = db.execute("SELECT status FROM trakker_days WHERE day = ?", (day,)).fetchone()
         # a refresh that fails must not hide a day that is already stored complete
         if not (previous and previous["status"] == "ok"):

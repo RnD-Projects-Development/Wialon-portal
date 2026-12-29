@@ -74,7 +74,7 @@ def load_env():
     env = dict(os.environ)
     path = os.path.join(BASE_DIR, ".env")
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:  # -sig: Notepad may start the file with a BOM, which hid the first entry
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:

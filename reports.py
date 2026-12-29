@@ -51,6 +51,7 @@ import auto_review
 import fatigue_engine
 import fleet_violations as fv
 import regions
+import road_limits
 import seatbelt_conditions
 import violation_store
 from wialon_alerts import AlertReader, SessionPool, load_env
@@ -151,6 +152,8 @@ class ReportService:
         # A service built without them may still read the archive, but must not write to it.
         self.can_archive = driver_lookup is not None and locate is not None
         self.sessions = SessionPool(self.base_url, token_env=self.token_env)
+        # the road limit at an overspeed alert, for the automatic review (Unilever's geofence groups)
+        self.roads = road_limits.RoadLimits(self._session, self.resource_name or "tpl_unilever")
         self.jobs = {}
         self.reports = {}
         self._lock = threading.Lock()
@@ -597,7 +600,8 @@ class ReportService:
                         self.reviews_error = None
                         self.reviews_version += 1
                     except Exception:
-                        self.reviews_error = self.store.reviews_problem() or "reviews could not be read"
+                        print(f"[Reviews] {self.store.reviews_problem() or 'could not be read'}")
+                        self.reviews_error = "please try again later"     # shown to users: no table names
         return self._reviews
 
     def set_review(self, key, verdict):
@@ -932,7 +936,8 @@ class ReportService:
             except Exception as e:
                 traceback.print_exc()
                 with self._lock:
-                    self.jobs[job_id].update(state="error", error=str(e))
+                    self.jobs[job_id].update(       # shown to users: the cause is in the log
+                        state="error", error="The report could not be created. Please try again shortly.")
 
         threading.Thread(target=run, name=f"report-{job_id}", daemon=True).start()
         return job_id

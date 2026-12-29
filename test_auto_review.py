@@ -58,7 +58,8 @@ class AutoReviewTests(unittest.TestCase):
     def test_configured_rules(self):
         rule_list = auto_review.rules("unilever")
         self.assertEqual([(r["type"], r.get("verdict") or r.get("check")) for r in rule_list],
-                         [("FATIGUE_DRIVING", "GENUINE"), ("NIGHT_DRIVING", "GENUINE"), ("OVERSPEED_MOTORWAY", "GENUINE"),
+                         [("FATIGUE_DRIVING", "GENUINE"), ("NIGHT_DRIVING", "GENUINE"), ("OVERSPEED_MOTORWAY", "GENUINE"), ("OVERSPEED", "road_limit"),
+                          ("OVERSPEED_HIGHWAY", "road_limit"),
                           ("DELAY_DRIVER_SEAT_BELT", "seatbelt_conditions"),
                           ("SEAT_BELT_DISCONNECTED", "seatbelt_conditions")])
         self.assertEqual(auto_review.rules("sos"), [])
