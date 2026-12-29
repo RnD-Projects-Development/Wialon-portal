@@ -56,8 +56,10 @@ def main():
     sessions = wialon_alerts.SessionPool(env.get("WIALON_BASE_URL", "https://hst-api.wialon.eu"),
                                          token_env=tenant.token_env)
     try:
-        decided = auto_review.decide(rule_list, violations,
-                                     road_limits.RoadLimits(sessions.use, tenant.resource_name))
+        roads = road_limits.RoadLimits(sessions.use, tenant.resource_name)
+        if any(r.get("check") == road_limits.CHECK for r in rule_list):
+            violations, _sure = roads.settle(violations, tenant.type_labels)     # as the portal shows them
+        decided = auto_review.decide(rule_list, violations, roads)
     finally:
         sessions.close()
     stored = store.load_reviews(today - reports.ARCHIVE_DAYS * reports.DAY_SEC)

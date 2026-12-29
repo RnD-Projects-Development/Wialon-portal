@@ -84,6 +84,39 @@ class RoadLimitTests(unittest.TestCase):
     def test_without_a_lookup_nothing_is_decided(self):
         self.assertEqual(auto_review.decide(RULES, [vio(30.0, 90)]), {})
 
+    # ---- settle(): what the portal shows
+    def settle(self, *violations, wialon=None):
+        roads = road_limits.RoadLimits((wialon or FakeWialon()).session, "tpl_unilever")
+        out, sure = roads.settle(list(violations), {"OVERSPEED_HIGHWAY": "Overspeed-Highway"})
+        return [(v["type"], v["speed_kmh"]) for v in out], sure
+
+    def test_general_overspeed_is_left_out_on_a_highway_or_motorway(self):
+        self.assertEqual(self.settle(vio(30.0, 94), vio(30.1, 120), vio(30.1, 115, "OVERSPEED_HIGHWAY")), ([], True))
+
+    def test_other_roads_and_the_roads_own_rules_stay(self):
+        kept = [vio(30.3, 87), vio(30.0, 110, "OVERSPEED_HIGHWAY"), vio(30.1, 130, "OVERSPEED_MOTORWAY"),
+                {"vehicle_id": 1, "type": "NIGHT_DRIVING", "time_unix": 1, "speed_kmh": None}]
+        self.assertEqual(self.settle(*kept), ([(v["type"], v["speed_kmh"]) for v in kept], True))
+
+    def test_above_the_roads_limit_becomes_that_roads_violation_once(self):
+        self.assertEqual(self.settle(vio(30.0, 108))[0], [("OVERSPEED_HIGHWAY", 108)])
+        self.assertEqual(self.settle(vio(30.0, 109), vio(30.0, 109, "OVERSPEED_HIGHWAY", t=60))[0],
+                         [("OVERSPEED_HIGHWAY", 109)])
+
+    def test_road_name_decides_where_the_geofence_is_off_the_road(self):
+        for address, speed, want in (
+                ("مُلتان- سكھر موٹروے, Punjab, Pakistan, 3.21 km from Hāji Yūnis", 87, []),
+                ("قومی شاہراہ 55, Sindh, Pakistan", 89, []),
+                ("قومی شاہراہ 55, Sindh, Pakistan", 107, [("OVERSPEED_HIGHWAY", 107)]),
+                ("Jacobabad-Shahdadkot Provincial Highway, Sindh", 87, [("OVERSPEED", 87)]),
+                ("College Road, Punjab, 2 km from Motorway City", 87, [("OVERSPEED", 87)])):
+            with self.subTest(address=address, speed=speed):
+                self.assertEqual(self.settle({**vio(30.3, speed), "address": address})[0], want)
+
+    def test_nothing_is_lost_and_the_answer_not_kept_when_wialon_fails(self):
+        self.assertEqual(self.settle(vio(30.0, 94), wialon=FakeWialon(broken=[(30.0, 70.0)])), ([("OVERSPEED", 94)], False))
+        self.assertEqual(self.settle(vio(30.0, 94), wialon=FakeWialon(groups={})), ([("OVERSPEED", 94)], False))
+
 
 if __name__ == "__main__":
     unittest.main()

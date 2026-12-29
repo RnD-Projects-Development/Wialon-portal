@@ -121,6 +121,7 @@ def genuine(service, first, last):
     else:
         # a day still being calculated may be half written, so only whole days are kept
         violations = [v for v in service.store.load(days[0], days[-1]) if reports.violation_store_day(v) in done]
+        violations, _sure = service.settle(violations)
 
     # copies, so the cached archive the portal shares is never written to
     picked = [dict(v) for v in violations if verdicts.get(violation_store.review_key(v)) == "GENUINE"]

@@ -59,6 +59,9 @@ class FakeService:
         first, last = reports.day_name(days[0]), reports.day_name(days[-1])
         return self.store.load(first, last), {}
 
+    def settle(self, violations):
+        return violations, True
+
     def annotate(self, violations):
         for v in violations:
             v["verdict"] = self._verdicts.get((v["vehicle_id"], v["type"], v["time_unix"]))

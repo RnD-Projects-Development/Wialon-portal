@@ -106,6 +106,10 @@ def main():
         print(f"  [{i}/{len(days)}] {name}: {len(got)} violations ({sources[name]}, "
               f"{round(time.time() - started)} s)", flush=True)
 
+    violations, sure = svc.settle(violations)
+    if not sure:
+        sys.exit("Wialon's geofences could not be read, so overspeed alerts cannot be sorted by road. Try again.")
+
     # the same de-duplication build_report() does
     seen, unique = set(), []
     for v in sorted(violations, key=lambda v: v["time_unix"], reverse=True):

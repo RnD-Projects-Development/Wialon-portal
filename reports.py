@@ -518,6 +518,7 @@ class ReportService:
                 else:
                     got = self.build_window(max(day, time_from), min(day + DAY_SEC, time_to), progress)["violations"]
                 violations += [v for v in got if time_from <= v["time_unix"] < time_to]
+            violations, _sure = self.settle(violations)
 
         seen, unique = set(), []
         for v in sorted(violations, key=lambda v: v["time_unix"], reverse=True):
@@ -562,8 +563,11 @@ class ReportService:
 
         if progress:
             progress("Reading the archive")
-        violations = self.store.load(first, last)
+        violations, sure = self.settle(self.store.load(first, last))
         meta = self._archive_meta(rows, [day_name(d) for d in missing])
+        if not sure:
+            meta["roads_unchecked"] = True     # not kept: the next read asks Wialon again
+            return violations, meta
         with self._lock:
             self._built[(first, last)] = (generation, violations, meta)
         return violations, meta
@@ -577,6 +581,13 @@ class ReportService:
             "archived_at": max([r.get("built_at") or "" for r in rows.values()] or [""])[:19].replace("T", " "),
             "calculated_now": list(calculated_now),
         }
+
+    def settle(self, violations):
+        """(violations, sure): overspeed alerts only under the rule of the road they happened on
+        (road_limits.settle), for a tenant whose review rules check road limits."""
+        if not any(r.get("check") == road_limits.CHECK for r in auto_review.rules(self.tenant_key)):
+            return violations, True
+        return self.roads.settle(violations, self.type_labels)
 
     # ------------------------------------------------------------------ reviews and regions
     def reviews(self, retry=False):
@@ -688,7 +699,10 @@ class ReportService:
         longest = max(WARM_PERIODS)
         days = [today - (longest - i) * DAY_SEC for i in range(longest)]
         try:
-            violations, _meta = self._from_archive(days)
+            violations, meta = self._from_archive(days)
+            if meta.get("roads_unchecked"):
+                print("[Archive] shortcuts not pre-loaded: Wialon's geofences could not be read")
+                return
             rows = self.store.days(day_name(days[0]), day_name(days[-1]))
         except Exception as e:
             print(f"[Archive] could not pre-load the shortcuts: {e}")
@@ -780,7 +794,7 @@ class ReportService:
         # Like the alerts below, never allowed to fail the archive: an unmarked violation just stays
         # pending for a person, and the next rebuild or apply_auto_reviews.py marks it.
         try:
-            covered = auto_review.apply(self, violations)
+            covered = auto_review.apply(self, self.settle(violations)[0])
             if covered:
                 print(f"[Archive] {name}: {covered} violations covered by automatic review rules")
         except Exception as e:

@@ -1523,12 +1523,14 @@ def report_version(rep):
     a = rep.get("archive") or {}
     if a.get("source") != "archive":
         return ("live", rep["id"])              # calculated on the spot: never reused
-    return ("archive", rep["from"], rep["to"], a.get("archived_at"), tuple(a.get("stale_days") or ()))
+    return ("archive", rep["from"], rep["to"], a.get("archived_at"), tuple(a.get("stale_days") or ()),
+            bool(a.get("roads_unchecked")))
 
 
 # Bump when what a cached payload carries changes without the archive changing, so browsers holding the
-# old body by its ETag fetch the new one (2: seat belt state on each violation, 3: road names).
-PAYLOAD_FORMAT = 3
+# old body by its ETag fetch the new one (2: seat belt state on each violation, 3: road names,
+# 4: overspeed only under its own road's rule).
+PAYLOAD_FORMAT = 4
 
 
 CUSTOM_PAYLOADS_KEPT = 40
