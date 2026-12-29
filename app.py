@@ -1529,8 +1529,8 @@ def report_version(rep):
 
 # Bump when what a cached payload carries changes without the archive changing, so browsers holding the
 # old body by its ETag fetch the new one (2: seat belt state on each violation, 3: road names,
-# 4: overspeed only under its own road's rule).
-PAYLOAD_FORMAT = 4
+# 4 and 5: overspeed only under its own road's rule).
+PAYLOAD_FORMAT = 5
 
 
 CUSTOM_PAYLOADS_KEPT = 40

@@ -98,20 +98,25 @@ class RoadLimitTests(unittest.TestCase):
                 {"vehicle_id": 1, "type": "NIGHT_DRIVING", "time_unix": 1, "speed_kmh": None}]
         self.assertEqual(self.settle(*kept), ([(v["type"], v["speed_kmh"]) for v in kept], True))
 
+    def test_highway_and_motorway_never_overlap(self):
+        # a motorway alert on a highway is that highway's violation, listed once
+        self.assertEqual(self.settle(vio(30.0, 130, "OVERSPEED_MOTORWAY"))[0], [("OVERSPEED_HIGHWAY", 130)])
+        self.assertEqual(self.settle(vio(30.0, 130, "OVERSPEED_MOTORWAY"), vio(30.0, 128, "OVERSPEED_HIGHWAY", t=9))[0],
+                         [("OVERSPEED_HIGHWAY", 128)])
+        # one drive that raised both on a motorway, and a point where the two fences overlap
+        for lat in (30.1, 30.2):
+            self.assertEqual(self.settle(vio(lat, 107, "OVERSPEED_HIGHWAY"), vio(lat, 127, "OVERSPEED_MOTORWAY", t=264))[0],
+                             [("OVERSPEED_MOTORWAY", 127)])
+
     def test_above_the_roads_limit_becomes_that_roads_violation_once(self):
         self.assertEqual(self.settle(vio(30.0, 108))[0], [("OVERSPEED_HIGHWAY", 108)])
         self.assertEqual(self.settle(vio(30.0, 109), vio(30.0, 109, "OVERSPEED_HIGHWAY", t=60))[0],
                          [("OVERSPEED_HIGHWAY", 109)])
 
-    def test_road_name_decides_where_the_geofence_is_off_the_road(self):
-        for address, speed, want in (
-                ("مُلتان- سكھر موٹروے, Punjab, Pakistan, 3.21 km from Hāji Yūnis", 87, []),
-                ("قومی شاہراہ 55, Sindh, Pakistan", 89, []),
-                ("قومی شاہراہ 55, Sindh, Pakistan", 107, [("OVERSPEED_HIGHWAY", 107)]),
-                ("Jacobabad-Shahdadkot Provincial Highway, Sindh", 87, [("OVERSPEED", 87)]),
-                ("College Road, Punjab, 2 km from Motorway City", 87, [("OVERSPEED", 87)])):
-            with self.subTest(address=address, speed=speed):
-                self.assertEqual(self.settle({**vio(30.3, speed), "address": address})[0], want)
+    def test_the_road_named_in_the_address_does_not_decide(self):
+        """Wialon names the nearest big road: this vehicle was on an ordinary road 3.4 km from the M-5."""
+        v = {**vio(30.3, 87), "address": "مُلتان- سكھر موٹروے, Punjab, Pakistan, 3.21 km from Hāji Yūnis"}
+        self.assertEqual(self.settle(v), ([("OVERSPEED", 87)], True))
 
     def test_nothing_is_lost_and_the_answer_not_kept_when_wialon_fails(self):
         self.assertEqual(self.settle(vio(30.0, 94), wialon=FakeWialon(broken=[(30.0, 70.0)])), ([("OVERSPEED", 94)], False))

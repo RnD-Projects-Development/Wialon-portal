@@ -18,14 +18,13 @@ point is Wialon's own answer (resource/get_zones_by_point), so the shapes are ne
 
 The portal goes further (settle(), decided by the portal's owner on 2026-12-29): each road has its own
 rule, so the general Overspeed alert is not a violation at all on a highway or motorway, nor is
-Overspeed-Highway on a motorway. Those alerts are left out of everything the portal shows. One above the
+Overspeed-Highway on a motorway or Overspeed-Motorway on a highway. Those alerts are left out of everything the portal shows. One above the
 road's own limit is still speeding, so it is shown as that road's violation unless Wialon raised that one
-too. Some geofences are drawn off the road (M-5 near Rahim Yar Khan is 3.4 km away), so for the general
-alert a motorway or national highway named in Wialon's address counts as well. The archive keeps every
-alert as Wialon sent it: they are left out when read.
+too. Only the geofences decide. The road in Wialon's address must not: it is the nearest big road, so an
+ordinary road 3.4 km from the M-5 is named after the motorway. The archive keeps every alert as Wialon
+sent it: they are left out when read.
 """
 
-import re
 import threading
 import time
 
@@ -36,10 +35,9 @@ HIGHWAY_KMH, MOTORWAY_KMH = 105, 125                        # the limits of the 
 BATCH_POINTS = 50                                           # points per core/batch request
 ZONE_GROUPS_FLAG = 0x100000
 OWN_TYPE = {HIGHWAY_KMH: "OVERSPEED_HIGHWAY", MOTORWAY_KMH: "OVERSPEED_MOTORWAY"}   # the rule of each road
+ROAD_TYPES = ("OVERSPEED", "OVERSPEED_HIGHWAY", "OVERSPEED_MOTORWAY")                # what settle() sorts by road
 SAME_DRIVE_SEC = 300                                        # the road's own alert this near is the same speeding
 RETRY_SEC = 300                                             # after Wialon fails, how long reads do not ask again
-MOTORWAY_NAME = re.compile(r"موٹروے|\bmotorway\b", re.I)
-HIGHWAY_NAME = re.compile(r"قومی شاہراہ|\bnational highway\b", re.I)
 
 
 def road_limit(zones, highways, motorways):
@@ -49,14 +47,6 @@ def road_limit(zones, highways, motorways):
     if zones & highways:
         return HIGHWAY_KMH
     return None
-
-
-def named_limit(v):
-    """The limit by the road Wialon's address starts with, or None when it is neither kind."""
-    road = re.split(r"[,،]", str(v.get("address") or v.get("location") or ""))[0]
-    if MOTORWAY_NAME.search(road):
-        return MOTORWAY_KMH
-    return HIGHWAY_KMH if HIGHWAY_NAME.search(road) else None
 
 
 def result(v, limit):
@@ -89,9 +79,9 @@ class RoadLimits:
                 raise RuntimeError(f"geofence group '{name}' is missing or empty in {self.resource_name}")
         return str(resource["id"]), groups[HIGHWAY_GROUP], groups[MOTORWAY_GROUP]
 
-    def verdicts(self, violations):
-        """{id(violation): "FALSE" | None} for the overspeed alerts among these."""
-        alerts = [v for v in violations if v["type"] in TYPES and v.get("speed_kmh") is not None
+    def verdicts(self, violations, types=TYPES):
+        """{id(violation): "FALSE" | None} for the overspeed alerts of these types among these."""
+        alerts = [v for v in violations if v["type"] in types and v.get("speed_kmh") is not None
                   and v.get("lat") and v.get("lon")]
         with self._lock:
             points = sorted({(v["lat"], v["lon"]) for v in alerts} - set(self._limits))
@@ -113,17 +103,17 @@ class RoadLimits:
 
     def settle(self, violations, type_labels):
         """(violations without the alerts another road's rule covers, True when every position was
-        checked). When Wialon cannot be asked, only the address decides, and the caller should not keep
-        the answer for long."""
+        checked). An alert whose position could not be checked stays, and the caller should not keep the
+        answer for long."""
         sure = True
         try:
             if time.time() - self._failed_at < RETRY_SEC:
                 raise RuntimeError("Wialon did not answer a moment ago")
-            self.verdicts(violations)
+            self.verdicts(violations, ROAD_TYPES)
         except Exception as e:
             if time.time() - self._failed_at >= RETRY_SEC:
                 self._failed_at = time.time()
-                print(f"[RoadLimits] geofences not checked, using road names only: {e}")
+                print(f"[RoadLimits] geofences not checked, overspeed alerts left as they are: {e}")
             sure = False
         own = {}
         for v in violations:
@@ -131,13 +121,13 @@ class RoadLimits:
                 own.setdefault((v["vehicle_id"], v["type"]), []).append(v["time_unix"])
         out = []
         for v in violations:
-            if v["type"] not in TYPES or v.get("speed_kmh") is None:
+            if v["type"] not in ROAD_TYPES or v.get("speed_kmh") is None:
                 out.append(v)
                 continue
             point = (v.get("lat"), v.get("lon"))
             if all(point) and point not in self._limits:
                 sure = False
-            limit = self._limits.get(point) or (named_limit(v) if v["type"] == "OVERSPEED" else None)
+            limit = self._limits.get(point)
             road = OWN_TYPE.get(limit)
             if road is None or road == v["type"]:
                 out.append(v)
