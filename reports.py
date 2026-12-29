@@ -585,9 +585,16 @@ class ReportService:
     def settle(self, violations):
         """(violations, sure): overspeed alerts only under the rule of the road they happened on
         (road_limits.settle), for a tenant whose review rules check road limits."""
-        if not any(r.get("check") == road_limits.CHECK for r in auto_review.rules(self.tenant_key)):
+        if not self._checks_roads():
             return violations, True
         return self.roads.settle(violations, self.type_labels)
+
+    def _checks_roads(self):
+        return any(r.get("check") == road_limits.CHECK for r in auto_review.rules(self.tenant_key))
+
+    def name_places(self, rows):
+        """Rows whose location names no motorway or national highway they were not on (road_limits)."""
+        return self.roads.relabel(rows) if self._checks_roads() else rows
 
     # ------------------------------------------------------------------ reviews and regions
     def reviews(self, retry=False):

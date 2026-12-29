@@ -553,7 +553,7 @@ def fatigue_violations_by_key(keys):
     p = PORTALS["unilever"]
     days = sorted({notifier.key_day(k) for k in keys})
     stored = p.reports.store.load(days[0], days[-1], types=[notifier.ALERT_TYPE])
-    return {notifier.alert_key(v): v for v in with_locations(p, stored)}
+    return {notifier.alert_key(v): v for v in p.reports.name_places(with_locations(p, stored))}
 
 
 def start_background_jobs():
@@ -778,8 +778,9 @@ def inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypa
         for row, g in zip(timeline, batch_geocode_coords(p, coords_to_geo)):
             if g and g != "No GPS Fix":
                 row["location"] = g
+        timeline = p.reports.name_places(timeline)
 
-    violations = with_locations(p, report["violations"])
+    violations = p.reports.name_places(with_locations(p, report["violations"]))
 
     # Tag telemetry message rows with any violations that occurred at that time
     if timeline and violations:
@@ -1529,8 +1530,8 @@ def report_version(rep):
 
 # Bump when what a cached payload carries changes without the archive changing, so browsers holding the
 # old body by its ETag fetch the new one (2: seat belt state on each violation, 3: road names,
-# 4 and 5: overspeed only under its own road's rule).
-PAYLOAD_FORMAT = 5
+# 4 and 5: overspeed only under its own road's rule, 6: locations name only the road the vehicle was on).
+PAYLOAD_FORMAT = 6
 
 
 CUSTOM_PAYLOADS_KEPT = 40

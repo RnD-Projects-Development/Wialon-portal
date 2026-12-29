@@ -115,8 +115,29 @@ class RoadLimitTests(unittest.TestCase):
 
     def test_the_road_named_in_the_address_does_not_decide(self):
         """Wialon names the nearest big road: this vehicle was on an ordinary road 3.4 km from the M-5."""
-        v = {**vio(30.3, 87), "address": "مُلتان- سكھر موٹروے, Punjab, Pakistan, 3.21 km from Hāji Yūnis"}
+        address = "مُلتان- سكھر موٹروے, Punjab, Pakistan, 3.21 km from Hāji Yūnis"
+        v = {**vio(30.3, 87), "address": address, "details": f"moved with speed 87 km/h near '{address}'."}
         self.assertEqual(self.settle(v), ([("OVERSPEED", 87)], True))
+        # nor is it named as the place
+        out = road_limits.RoadLimits(FakeWialon().session, "tpl_unilever").settle([v], {})[0][0]
+        self.assertEqual(out["address"], "3.21 km from Hāji Yūnis, Punjab, Pakistan")
+        self.assertEqual(out["details"], "moved with speed 87 km/h near '3.21 km from Hāji Yūnis, Punjab, Pakistan'.")
+        self.assertEqual(v["address"], address)                   # the caller's own record is not changed
+
+    def test_locations_name_only_the_road_the_vehicle_was_on(self):
+        for lat, text, want in (
+                (30.1, "M-5 Motorway, Punjab", "M-5 Motorway, Punjab"),
+                (30.0, "N-5 National Highway, Punjab", "N-5 National Highway, Punjab"),
+                (30.0, "M-5 Motorway, Punjab", "Other road, Punjab"),               # on a highway, not the motorway
+                (30.3, "N-55 National Highway, Sindh, Pakistan, 1.2 km from Losran", "1.2 km from Losran, Sindh, Pakistan"),
+                (30.3, "College Road, Punjab, 2 km from Motorway City", "College Road, Punjab, 2 km from Motorway City"),
+                (30.3, None, None)):
+            with self.subTest(text=text, lat=lat):
+                roads = road_limits.RoadLimits(FakeWialon().session, "tpl_unilever")
+                self.assertEqual(roads.relabel([{"lat": lat, "lon": 70.0, "location": text}])[0]["location"], want)
+        broken = road_limits.RoadLimits(FakeWialon(groups={}).session, "tpl_unilever")
+        row = {"lat": 30.3, "lon": 70.0, "location": "M-5 Motorway, Punjab"}
+        self.assertEqual(broken.relabel([row]), [row])            # not checked: left as it is
 
     def test_nothing_is_lost_and_the_answer_not_kept_when_wialon_fails(self):
         self.assertEqual(self.settle(vio(30.0, 94), wialon=FakeWialon(broken=[(30.0, 70.0)])), ([("OVERSPEED", 94)], False))
