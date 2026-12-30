@@ -27,22 +27,29 @@ from .classify import normalize_event, parse_time
 from . import auth
 from . import emailer
 from . import trakker_archive
+from . import user_alerts
+from .report import km_value
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 URL_PREFIX = "/fleet-safety"   # where the portal mounts this app (app.py)
 
 
 def start_background_jobs(app):
-    """The nightly Trakker archive and the daily mail thread. Each starts once per process; the portal
+    """The nightly Trakker archive, the report mail thread and the user alert thread. Each starts once per process; the portal
     calls this with its own jobs, only in the process that serves pages. FFC_BACKGROUND_JOBS=false in the
-    environment keeps both off (a PC running a copy next to the server, which would mail reports twice)."""
-    if os.environ.get("FFC_BACKGROUND_JOBS", "true").strip().lower() in ("0", "false", "no", "off"):
+    environment keeps them all off (a PC running a copy next to the server, which would mail reports twice)."""
+    # A development run (app.py's auto-reload) starts half-finished code the moment a file is saved. On
+    # 2026-12-30 that mailed the client and fought the server over the archive, so there the jobs run only
+    # when FFC_BACKGROUND_JOBS=true asks for them. The server (waitress) has no reloader and runs them as before.
+    default = "false" if os.environ.get("WERKZEUG_RUN_MAIN") == "true" else "true"
+    if os.environ.get("FFC_BACKGROUND_JOBS", default).strip().lower() in ("0", "false", "no", "off"):
         if not getattr(start_background_jobs, "_noted", False):
             start_background_jobs._noted = True
-            print("[FFC] FFC_BACKGROUND_JOBS=false: no Trakker archive and no daily e-mails in this process")
+            print("[FFC] background jobs off (FFC_BACKGROUND_JOBS=false, or a development run): no Trakker archive, report e-mails or user alerts in this process")
         return
     trakker_archive.start_scheduler(app)
     emailer.start_worker(app)   # its own thread: a slow mail server never holds up the archive
+    user_alerts.start_worker(app)
 
 
 def create_app(test_config=None, start_jobs=True):
@@ -138,6 +145,10 @@ def create_app(test_config=None, start_jobs=True):
             "fleet_groups": dbm.FLEET_GROUPS,
             "speed_limits": dbm.SPEED_LIMITS,
             "speed_legend": dbm.SPEED_LEGEND,
+            "violation_criteria": dbm.VIOLATION_CRITERIA,
+            "disclaimer": dbm.DISCLAIMER,
+            "kam_email": dbm.KAM_EMAIL,
+            "safety_score_on": dbm.SAFETY_SCORE_ENABLED,
             "group": current_group(),
             "now": datetime.now(),
             "current_user": getattr(g, "user", None),
@@ -153,6 +164,8 @@ def create_app(test_config=None, start_jobs=True):
         except OSError:
             v = 0
         return url_for("static", filename=filename, v=v)
+
+    app.template_filter("km")(km_value)
 
     @app.template_filter("fmt_date")
     def fmt_date(s):
@@ -185,7 +198,7 @@ def create_app(test_config=None, start_jobs=True):
         db = dbm.get_db()
         d_from, d_to, dates = resolve_range()
         group = current_group()
-        rows = dbm.vehicle_day_rows(db, d_from, d_to, group=group)
+        rows = trakker_archive.deduce_status(dbm.vehicle_day_rows(db, d_from, d_to, group=group), d_to)
         summary = dbm.summarize(rows)
         trends, trend_label = kpi_trends(db, summary, d_from, d_to, dates, group)
         rows.sort(key=lambda r: (-r["total_violations"], -r["distance_km"], r["reg_no"]))
@@ -241,6 +254,7 @@ def create_app(test_config=None, start_jobs=True):
         for v in vehicles:
             v["fleet_group"] = dbm.vehicle_group(v["category"])
         return render_template("vehicles.html", vehicles=vehicles, departments=depts, categories=cats,
+                               without_email=sum(1 for v in vehicles if v["active"] and not emailer.valid_addresses(v["email"])),
                                fields=dbm.VEHICLE_FIELDS, management_categories=dbm.MANAGEMENT_CATEGORIES)
 
     @app.route("/events")
@@ -283,6 +297,10 @@ def create_app(test_config=None, start_jobs=True):
         if not new_reg:
             flash("Registration number is required.", "danger")
             return redirect(url_for("vehicles_page"))
+        bad = emailer.bad_addresses(form["email"])
+        if bad:
+            flash(f"Not a valid e-mail address: {', '.join(bad)}. Nothing was saved.", "danger")
+            return redirect(url_for("vehicles_page"))
         if original and original != new_reg:
             # Renaming a registration: move the row and its history.
             db.execute("UPDATE vehicles SET reg_no = ? WHERE reg_no = ?", (new_reg, original))
@@ -322,6 +340,12 @@ def create_app(test_config=None, start_jobs=True):
         except Exception as exc:  # noqa: BLE001
             flash(f"Could not read file: {exc}", "danger")
             return redirect(url_for("vehicles_page"))
+        bad = []      # a wrong address is left out, so the stored one stays; the rest of the row is loaded
+        for rec in records:
+            wrong = emailer.bad_addresses(rec.get("email"))
+            if wrong:
+                bad.append(f"{rec.get('reg_no')} ({', '.join(wrong)})")
+                rec["email"] = ""
         if mode == "replace":
             db.execute("UPDATE vehicles SET active = 0")
         # one batch: a vehicle on the uploaded sheet is shown, whatever its earlier state
@@ -330,6 +354,8 @@ def create_app(test_config=None, start_jobs=True):
         vehicle_master_changed(db, regs=regs)
         flash(f"Vehicle master loaded: {counts['inserted']} added, {counts['updated']} updated, "
               f"{counts['skipped']} skipped.", "success")
+        if bad:
+            flash(f"E-mail addresses not loaded, not valid: {', '.join(bad[:10])}" + (f" and {len(bad) - 10} more" if len(bad) > 10 else ""), "warning")
         return redirect(url_for("vehicles_page"))
 
     @app.route("/vehicles/export.csv")
@@ -349,7 +375,7 @@ def create_app(test_config=None, start_jobs=True):
         w = csv.writer(buf)
         w.writerow(dbm.VEHICLE_FIELDS)
         w.writerow(["ABC-123", "Employee Name", "AM-SLS", "SR Multan", "SD Muzaffargarh",
-                    "Toyota Yaris", "2024", "1234", "Management Cars"])
+                    "Toyota Yaris", "2024", "1234", "Management Cars", "name@example.com"])
         return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv",
                          as_attachment=True, download_name="vehicle_master_template.csv")
 
@@ -477,7 +503,7 @@ def create_app(test_config=None, start_jobs=True):
         db = dbm.get_db()
         d_from, d_to, _ = resolve_range()
         group = current_group()
-        rows = dbm.vehicle_day_rows(db, d_from, d_to, group=group)
+        rows = trakker_archive.deduce_status(dbm.vehicle_day_rows(db, d_from, d_to, group=group), d_to)
         summary = dbm.summarize(rows)
         by_dept = {}
         for r in rows:
@@ -595,7 +621,18 @@ def create_app(test_config=None, start_jobs=True):
     def settings_users():
         db = dbm.get_db()
         return render_template("settings_users.html", tab="users", users=dbm.list_users(db),
-                               mail=emailer.status(db))
+                               mail=emailer.status(db), alerts=user_alerts.status())
+
+    @app.route("/settings/user-mail", methods=["POST"])
+    @auth.admin_required
+    def user_mail_save():
+        """Switch the vehicle users' reports and alerts on or off, and the management extras."""
+        reports, alerts = request.form.get("reports") == "1", request.form.get("alerts") == "1"
+        scheduled = request.form.get("scheduled") == "1"
+        emailer.save_scheduled(dbm.get_db(), scheduled)
+        emailer.save_user_mail(dbm.get_db(), reports, alerts)
+        flash(f"E-mail settings saved: management extras {'on' if scheduled else 'off'}, user reports {'on' if reports else 'off'}, user alerts {'on' if alerts else 'off'}.", "success")
+        return redirect(url_for("settings_users"))
 
     @app.route("/settings/users/save", methods=["POST"])
     @auth.admin_required
@@ -649,6 +686,7 @@ HEADER_ALIASES = {
     "designation": "designation", "department": "department", "dept": "department",
     "base location": "base_location", "location": "base_location", "base": "base_location",
     "make": "make", "model": "model", "p.no.": "p_no", "p no": "p_no", "p_no": "p_no", "phone": "p_no",
+    "email": "email", "e-mail": "email", "email address": "email", "e-mail address": "email", "user email": "email",
     "category": "category", "type": "category", "vehicle type": "category",
     "time": "time", "event_time": "time", "timestamp": "time", "date": "date",
     "message": "message", "event": "message", "alert": "message",

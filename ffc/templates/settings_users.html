@@ -69,6 +69,27 @@
     {% else %}<div class="card-body pt-0 small text-muted">No e-mails sent yet.</div>{% endif %}
 </div>
 
+{% set um = mail.users %}
+<div class="card table-card table-flow mt-4 mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Other e-mails</span>
+    {% if not (um.scheduled or um.reports or um.alerts) %}<span class="badge text-bg-light border">off</span>
+    {% elif um.test_to and (um.reports or um.alerts) %}<span class="badge text-bg-warning">user e-mails in test</span>
+    {% else %}<span class="badge text-bg-success">live</span>{% endif %}
+  </div>
+  <form class="card-body small" method="post" action="{{ url_for('user_mail_save') }}">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="scheduled" value="1" id="umSched" {% if um.scheduled %}checked{% endif %}><label class="form-check-label" for="umSched"><b>Management extras</b>: daily non-reporting vehicles, fortnightly and monthly reports, to the daily report's recipients</label></div>
+    <div class="fw-semibold mt-3 mb-1">Vehicle users</div>
+    <p class="text-muted mb-2">Each person gets e-mails about their own vehicles only, at the address on the Vehicles page. {{ um.people }} address{{ '' if um.people == 1 else 'es' }} on file; {{ um.without }} of {{ um.vehicles }} active vehicles have none.</p>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="reports" value="1" id="umReports" {% if um.reports %}checked{% endif %}><label class="form-check-label" for="umReports"><b>Reports</b>: daily, and monthly on the 1st</label></div>
+    <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" name="alerts" value="1" id="umAlerts" {% if um.alerts %}checked{% endif %}><label class="form-check-label" for="umAlerts"><b>Alerts</b>: highway and motorway overspeed, fatigue and tampering, checked every 15 minutes</label></div>
+    <button class="btn btn-sm btn-brand mt-3">Save</button>
+    {% if alerts.last_error %}<div class="text-danger mt-3"><i class="bi bi-x-circle"></i> Alerts: {{ alerts.last_error }}</div>{% endif %}
+    {% if um.last_alert %}<div class="text-muted mt-3">Last alert sent {{ um.last_alert|replace('T', ' ') }}</div>{% endif %}
+    {% for r in um.log %}<div class="text-muted mt-1">{{ 'Monthly' if r.fleet_group == 'user:monthly' else 'Daily' }} reports, {{ r.date_from|fmt_date }}{% if r.date_to != r.date_from %} – {{ r.date_to|fmt_date }}{% endif %}: {{ r.sent }} sent{% if r.failed %}, {{ r.failed }} failed{% endif %}</div>{% endfor %}
+  </form>
+</div>
+
 <div class="modal fade" id="userModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" action="{{ url_for('user_save') }}">
     <input type="hidden" name="id" id="u_id">

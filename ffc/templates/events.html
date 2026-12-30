@@ -1,11 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Events{% endblock %}
+{% block title %}Audit Log{% endblock %}
 {% block body_class %}sheet-page{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
   <div>
-    <h4 class="mb-0 fw-bold">Event explorer</h4>
-    <div class="small text-muted">Raw alerts received from the tracking platform, classified into dashboard categories.</div>
+    <h4 class="mb-0 fw-bold">Audit Log</h4>
   </div>
   {% if is_admin %}<button class="btn btn-sm btn-ink" data-bs-toggle="modal" data-bs-target="#uploadModal"><i class="bi bi-upload"></i> Backfill audit log (CSV / Excel)</button>{% endif %}
 </div>

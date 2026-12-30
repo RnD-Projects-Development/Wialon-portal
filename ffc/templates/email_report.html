@@ -9,7 +9,7 @@
     <span style="float:right;color:#c3c2b7;font-size:12px;padding-top:4px;">{{ customer }}</span>
   </td></tr>
   <tr><td style="padding:18px 20px 6px;">
-    <div style="font-size:18px;font-weight:700;">Daily Fleet Safety Report · <span style="color:#c8102e;">{{ title_label }}</span></div>
+    <div style="font-size:18px;font-weight:700;">{{ heading }} · <span style="color:#c8102e;">{{ title_label }}</span></div>
     <div style="font-size:13px;color:#52514e;">Report period: {{ period }}</div>
   </td></tr>
 
@@ -26,7 +26,7 @@
     <table width="100%" cellpadding="0" cellspacing="6">
       {% set summary = s.summary %}
       {% set kpis = [
-        ("Total vehicles", summary.total_vehicles, summary.active_vehicles ~ " with activity"),
+        ("Total vehicles", summary.total_vehicles, summary.fleet_note),
         ("Total distance", "{:,} km".format(summary.total_distance), summary.violations_per_100km ~ " violations / 100 km"),
         ("Max speed", summary.max_speed ~ " km/h", "highest recorded"),
         ("Total violations", summary.total_violations, "all categories"),
@@ -54,22 +54,25 @@
 
   {# Top violators #}
   <tr><td style="padding:8px 20px;">
-    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#52514e;margin-bottom:6px;">Top vehicles by violations</div>
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#52514e;margin-bottom:6px;">{% if for_user %}Your vehicles{% else %}Top vehicles by violations{% endif %}</div>
     {% if s.top %}
     <table width="100%" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
       <tr style="background:#2c2c2a;color:#fff;">
         <th align="left">Reg No</th><th align="left">Employee</th><th align="left">Department</th>
-        <th align="right">Km</th><th align="right">Max</th><th align="right">OS City</th><th align="right">OS Hwy</th><th align="right">OS Mwy</th><th align="right">Harsh</th><th align="right">Tamper</th><th align="right">Fatigue</th><th align="right">Total</th>
+        <th align="right">Km</th><th align="right">Max</th><th align="right">OS City</th><th align="right">OS Hwy</th><th align="right">OS Mwy</th><th align="right">Harsh</th><th align="right">Tamper</th><th align="right">Fatigue</th><th align="right">Total</th><th align="right">Per 100 km</th>{% if safety_score_on %}<th align="right">Score</th>{% endif %}<th align="left">Status</th>
       </tr>
       {% for r in s.top %}
       <tr style="border-bottom:1px solid #e1e0d9;{% if loop.index is even %}background:#fafaf8;{% endif %}">
         <td><b>{{ r.reg_no }}</b></td><td>{{ r.employee_name }}</td><td>{{ r.department }}</td>
-        <td align="right">{{ r.distance_km|round|int }}</td>
+        <td align="right">{{ r.distance_km|km }}</td>
         <td align="right" {% if r.max_speed >= 100 %}style="color:#c8102e;font-weight:700;"{% endif %}>{{ r.max_speed }}</td>
         <td align="right">{{ r.sv_city }}</td><td align="right">{{ r.sv_highway }}</td><td align="right">{{ r.sv_motorway }}</td><td align="right">{{ r.harsh_braking + r.harsh_accel }}</td>
         <td align="right" {% if r.tampering %}style="color:#c8102e;font-weight:700;"{% endif %}>{{ r.tampering }}</td>
         <td align="right">{{ r.fatigue }}</td>
         <td align="right" style="font-weight:700;{% if r.total_violations >= 10 %}background:#fde8e8;{% endif %}">{{ r.total_violations }}</td>
+        <td align="right">{{ '%.2f'|format(r.per_100km) if r.per_100km is not none else 'N/A' }}</td>
+        {% if safety_score_on %}<td align="right">{{ r.safety_score if r.safety_score is not none else 'N/A' }}</td>{% endif %}
+        <td {% if r.reporting_status == 'Not reporting' %}style="color:#c8102e;font-weight:700;"{% endif %}>{{ r.reporting_status }}</td>
       </tr>
       {% endfor %}
     </table>
@@ -103,13 +106,21 @@
   </td></tr>
   {% endif %}
 
+  <tr><td style="padding:8px 20px;">
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#52514e;margin-bottom:6px;">Legend</div>
+    <table width="100%" cellpadding="3" cellspacing="0" style="border-collapse:collapse;font-size:11px;color:#52514e;">
+      {% for name, text in violation_criteria %}<tr><td width="150" valign="top"><b>{{ name }}</b></td><td>{{ text }}</td></tr>{% endfor %}
+    </table>
+  </td></tr>
+
   <tr><td style="padding:14px 20px 18px;font-size:12px;color:#52514e;">
     {% if sections|length > 1 %}The full vehicle-wise report and raw audit log for each group are attached as Excel ({{ sections|length }} files).
     {% else %}The full vehicle-wise report and raw audit log are attached as Excel.{% endif %}
-    {% if base_url %}<br>Live dashboard: <a href="{{ base_url }}/?from={{ d_from }}&to={{ d_to }}{% if sections|length == 1 %}&group={{ sections[0].group }}{% endif %}" style="color:#c8102e;">{{ base_url }}</a>{% endif %}
+    {% if base_url and not for_user %}<br>Live dashboard: <a href="{{ base_url }}/?from={{ d_from }}&to={{ d_to }}{% if sections|length == 1 %}&group={{ sections[0].group }}{% endif %}" style="color:#c8102e;">{{ base_url }}</a>{% endif %}
   </td></tr>
   <tr><td style="background:#f4f4f1;border-top:1px solid #e1e0d9;padding:10px 20px;font-size:11px;color:#898781;">
-    Unified Fleet Safety Dashboard · powered by TPL Trakker. This is an automated report; replies are not monitored.
+    Unified Fleet Safety Dashboard · powered by TPL Trakker. This is an automated report; replies are not monitored.<br>
+    <i>{{ disclaimer }}<a href="mailto:{{ kam_email }}" style="color:#c8102e;">{{ kam_email }}</a>.</i>
   </td></tr>
 </table>
 </td></tr></table>

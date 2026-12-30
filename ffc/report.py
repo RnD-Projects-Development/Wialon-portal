@@ -1,18 +1,21 @@
 """Excel report in the client's own workbook layout (FAUJI FERTILIZER - Unified Fleet Safety Dashboard):
-two sheets, no charts. One builder, so the dashboard download and every e-mail attachment are the same file.
+three sheets, no charts. One builder, so the dashboard download and every e-mail attachment are the same file.
 
-    Dashboard   title, report date, two KPI blocks, then the 21-column vehicle table with a Grand Total row
+    Dashboard   title, report date, two KPI blocks, then the vehicle table with a Grand Total row and the disclaimer;
+                each registration links to its first row on Audit_Logs
     Audit_Logs  every violation event (device, time, message, speed, lat, lon, Google Maps link)
+    Legend      what counts as each violation, and the disclaimer
 
 The sample's Metadata sheet (the vehicle master) is left out: the Dashboard table already carries those columns.
 Colours, fonts, number formats and column widths follow sample/FFC_Fleet_Safety_Dashboard_03-Nov-2026.xlsx.
 """
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 from . import db as dbm
 
@@ -53,6 +56,9 @@ COLUMNS = [
     ("Night Time (KM)", "night_km", None, 17.7),
     ("Night KM %", "night_pct", "0%", 11),
     ("Total Violations", "total_violations", "#,##0", 15),
+    ("Violations per 100 KM", "per_100km", "0.00", 21),
+    *([("Safety Score", "safety_score", "0", 13)] if dbm.SAFETY_SCORE_ENABLED else []),
+    ("Reporting Status", "reporting_status", None, 17),
 ]
 NCOL = len(COLUMNS)
 
@@ -76,6 +82,18 @@ def _whole_month(d_from, d_to):
     if a.day == 1 and (a.year, a.month) == (b.year, b.month) and b.day == calendar.monthrange(b.year, b.month)[1]:
         return a.strftime("%B %Y")
     return None
+
+
+def period_name(d_from, d_to):
+    """Daily / Fortnightly / Monthly, or '' for any other range."""
+    a, b = datetime.strptime(d_from, "%Y-%m-%d"), datetime.strptime(d_to, "%Y-%m-%d")
+    if a == b:
+        return "Daily"
+    if _whole_month(d_from, d_to):
+        return "Monthly"
+    if (a.year, a.month) == (b.year, b.month) and ((a.day, b.day) == (1, 15) or (a.day == 16 and (b + timedelta(days=1)).day == 1)):
+        return "Fortnightly"
+    return ""
 
 
 def _company(customer):
@@ -124,10 +142,58 @@ def _header_row(ws, row, headers):
         c.alignment = CENTER
 
 
+def km_value(km):
+    """Whole km, but one decimal under 1 km: a vehicle that moved a little does not read as 0."""
+    km = km or 0
+    return round(km, 1) if 0 < km < 1 else round(km)
+
+
+def _link(cell, sheet, ref, tip):
+    cell.hyperlink = Hyperlink(ref=cell.coordinate, location=f"'{sheet}'!{ref}", tooltip=tip)
+
+
+def _disclaimer(ws, row, last_col):
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_col)
+    c = ws.cell(row=row, column=1, value=f"{dbm.DISCLAIMER}{dbm.KAM_EMAIL}.")
+    c.font = Font(name="Calibri", italic=True, color=_argb(LABEL_INK))
+    c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    c.hyperlink = f"mailto:{dbm.KAM_EMAIL}"
+
+
 def _ordered(rows, vehicles):
     """Vehicle master order (as uploaded); vehicles missing from the master go last."""
     pos = {v["reg_no"]: i for i, v in enumerate(vehicles or [])}
     return sorted(rows, key=lambda r: (pos.get(r["reg_no"], len(pos)), r["reg_no"]))
+
+
+def build_list_xlsx(sheet, title, subtitle, headers, rows, widths):
+    """A plain one-sheet list in the report's style (the non-reporting vehicles). A ("url", "text") cell is a link."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = sheet
+    for r, (text, fill, size) in enumerate(((title, NAVY, 14), (subtitle, NAVY2, 10)), start=1):
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=len(headers))
+        c = ws.cell(row=r, column=1, value=text)
+        c.font, c.fill, c.alignment = Font(name="Calibri", size=size, bold=True, color=_argb("FFFFFF")), _fill(fill), LEFT
+    _header_row(ws, 4, headers)
+    r = 4
+    for r, row in enumerate(rows, start=5):
+        for c, value in enumerate(row, start=1):
+            link = isinstance(value, tuple)
+            cell = ws.cell(row=r, column=c, value=value[1] if link else value)
+            cell.font = Font(name="Calibri", color=_argb(LINK), underline="single") if link else Font(name="Calibri")
+            cell.alignment = CENTER
+            if link:
+                cell.hyperlink = value[0]
+            if isinstance(value, datetime):
+                cell.number_format = "yyyy-mm-dd hh:mm"
+    _disclaimer(ws, r + 2, len(headers))
+    ws.row_dimensions[r + 2].height = 32
+    for c, width in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(c)].width = width
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title_suffix="", vehicles=None, **_unused):
@@ -141,13 +207,17 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
         period = f"{month} ({period})"
     scope = title_suffix or "All Vehicles"
     rows = _ordered(rows, vehicles)
+    evs = sorted(events, key=lambda e: (e["reg_no"], e["event_time"]))
+    audit_row, dash_row = {}, {}      # registration -> its first row on the other sheet
+    for i, e in enumerate(evs, start=4):
+        audit_row.setdefault(e["reg_no"], i)
 
     wb = Workbook()
 
     # ---- Dashboard ------------------------------------------------------------------------
     ws = wb.active
     ws.title = "Dashboard"
-    kind = "Daily Fleet Safety Dashboard" if single else ("Monthly Fleet Safety Dashboard" if month else "Fleet Safety Dashboard")
+    kind = f"{period_name(d_from, d_to)} Fleet Safety Dashboard".strip()
     _band(ws, 1, f"{_company(customer)} - {kind} - {scope}", NAVY, 14, "FFFFFF")
     _band(ws, 2, f"Report Date: {period}", NAVY2, 10, LABEL_BG)
 
@@ -172,9 +242,12 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
         vals = dict(row)
         vals["model"] = _num(row["model"]) if row["model"] else "Not Available"
         vals["p_no"] = _num(row["p_no"])
-        vals["distance_km"] = round(dist)
+        vals["distance_km"] = km_value(dist)
         vals["total_sv"] = row["sv_city"] + row["sv_highway"] + row["sv_motorway"]
         vals["night_km"] = round(row["night_km"] or 0)
+        for key in ("per_100km", "safety_score"):
+            vals[key] = "N/A" if row[key] is None else row[key]
+        dash_row[row["reg_no"]] = r
         vals["night_pct"] = round((row["night_km"] or 0) / dist, 2) if dist else 0
         for c, (_h, key, fmt, _w) in enumerate(COLUMNS, start=1):
             cell = ws.cell(row=r, column=c, value=vals[key])
@@ -182,7 +255,12 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
             cell.fill = _fill("FFFFFF")
             cell.alignment = CENTER
             if fmt:
-                cell.number_format = fmt
+                cell.number_format = "0.0" if key == "distance_km" and 0 < vals[key] < 1 else fmt
+            if key == "reg_no" and row["reg_no"] in audit_row:
+                _link(cell, "Audit_Logs", f"A{audit_row[row['reg_no']]}", "Open this vehicle's audit log")
+                cell.font = Font(name="Calibri", color=_argb(LINK), underline="single")
+            elif key == "reporting_status" and vals[key] == dbm.NOT_REPORTING:
+                cell.font = Font(name="Calibri", bold=True, color=_argb(RED))
 
     total = r + 1
     tot = {"reg_no": "Grand Total", "distance_km": s["total_distance"], "max_speed": s["max_speed"],
@@ -190,7 +268,8 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
            "harsh_braking": s["harsh_braking"], "harsh_accel": s["harsh_accel"], "tampering": s["tampering"],
            "fatigue": s["fatigue"], "night_km": s["night_km"],
            "night_pct": round(s["night_km"] / s["total_distance"], 2) if s["total_distance"] else 0,
-           "total_violations": s["total_violations"]}
+           "total_violations": s["total_violations"], "per_100km": s["violations_per_100km"],
+           "reporting_status": s["reporting_note"]}
     for c, (_h, key, fmt, _w) in enumerate(COLUMNS, start=1):
         cell = ws.cell(row=total, column=c, value=tot.get(key, "-"))
         cell.font = Font(name="Calibri", bold=True, color=_argb(NAVY))
@@ -200,12 +279,12 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
             cell.number_format = fmt
     for c, (_h, _k, _f, width) in enumerate(COLUMNS, start=1):
         ws.column_dimensions[get_column_letter(c)].width = width
+    _disclaimer(ws, total + 2, 8)
 
     # ---- Audit_Logs -----------------------------------------------------------------------
     al = wb.create_sheet("Audit_Logs")
-    _band(al, 1, f"Audit Logs - {'Daily Report' if single else ('Monthly Report' if month else 'Report')} ({period})", NAVY, 14, "FFFFFF")
+    _band(al, 1, f"Audit Logs - {(period_name(d_from, d_to) + ' Report').strip()} ({period})", NAVY, 14, "FFFFFF")
     _header_row(al, 3, ["device_name", "time", "message", "speed", "latitude", "longitude", "location"])
-    evs = sorted(events, key=lambda e: (e["reg_no"], e["event_time"]))
     for r, e in enumerate(evs, start=4):
         try:
             when = datetime.fromisoformat(str(e["event_time"]).replace("T", " ")[:19])
@@ -218,10 +297,24 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
             cell = al.cell(row=r, column=c, value=v)
             cell.font = Font(name="Calibri", color=_argb(LINK), underline="single") if c == 7 else Font(name="Calibri")
             cell.alignment = CENTER
+            if c == 1 and v in dash_row and audit_row[v] == r:   # first row only: Excel allows 65,530 links a sheet
+                _link(cell, "Dashboard", f"A{dash_row[v]}", "Back to this vehicle on the dashboard")
             if c == 2 and isinstance(v, datetime):
                 cell.number_format = "yyyy-mm-dd h:mm:ss"
     for col, width in (("A", 14), ("B", 27.4), ("C", 39), ("D", 9), ("E", 14), ("F", 14), ("G", 15)):
         al.column_dimensions[col].width = width
+
+    # ---- Legend ---------------------------------------------------------------------------
+    lg = wb.create_sheet("Legend")
+    _band(lg, 1, "Legend - how each figure is counted", NAVY, 14, "FFFFFF")
+    _header_row(lg, 3, ["Item", "Criteria"])
+    for r, (name, text) in enumerate(dbm.VIOLATION_CRITERIA, start=4):
+        lg.cell(row=r, column=1, value=name).font = Font(name="Calibri", bold=True)
+        lg.cell(row=r, column=2, value=text).font = Font(name="Calibri")
+    _disclaimer(lg, r + 2, 2)
+    lg.row_dimensions[r + 2].height = 32
+    lg.column_dimensions["A"].width = 26
+    lg.column_dimensions["B"].width = 110
 
     wb.active = 0   # opens on Dashboard
     ws.sheet_view.tabSelected = True

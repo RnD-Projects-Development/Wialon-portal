@@ -18,7 +18,7 @@
 
 <div class="card table-card table-flow">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span>Registered vehicles</span>
+    <span>Registered vehicles{% if without_email %} <span class="text-muted fw-normal text-lowercase">({{ without_email }} active without an e-mail address)</span>{% endif %}</span>
     <div class="d-flex gap-2">
       <select id="fltDept" class="form-select form-select-sm w-auto"><option value="">All departments</option>{% for d in departments %}<option>{{ d }}</option>{% endfor %}</select>
       <select id="fltCat" class="form-select form-select-sm w-auto"><option value="">All categories</option>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
@@ -29,13 +29,13 @@
     <table class="table table-sm table-hover mb-0 sheet-table" id="vehTable">
       <thead><tr>
         <th>Reg No</th><th>Employee</th><th>Designation</th><th>Department</th><th>Base location</th>
-        <th>Make</th><th>Model</th><th>P.No.</th><th>Category</th><th>Report group</th><th>Status</th><th>Updated</th><th></th>
+        <th>Make</th><th>Model</th><th>P.No.</th><th>E-mail</th><th>Category</th><th>Report group</th><th>Status</th><th>Updated</th><th></th>
       </tr></thead>
       <tbody>
       {% for v in vehicles %}
       <tr data-v='{{ v|tojson|forceescape }}' data-dept="{{ v.department }}" data-cat="{{ v.category }}" class="{% if not v.active %}table-secondary text-muted{% endif %}">
         <td class="fw-semibold">{{ v.reg_no }}</td><td>{{ v.employee_name }}</td><td>{{ v.designation }}</td><td>{{ v.department }}</td>
-        <td>{{ v.base_location }}</td><td>{{ v.make }}</td><td>{{ v.model }}</td><td>{{ v.p_no }}</td>
+        <td>{{ v.base_location }}</td><td>{{ v.make }}</td><td>{{ v.model }}</td><td>{{ v.p_no }}</td><td>{{ v.email or '' }}</td>
         <td>{{ v.category }}</td>
         <td>{% if v.fleet_group == 'management' %}<span class="badge text-bg-dark">Management</span>{% else %}<span class="badge text-bg-secondary">Staff / Pool</span>{% endif %}</td>
         <td>{% if v.active %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-light border">inactive</span>{% endif %}</td>
@@ -69,6 +69,7 @@
       <div class="col-md-4"><label class="form-label small">Make</label><input class="form-control" name="make" id="f_make"></div>
       <div class="col-md-2"><label class="form-label small">Model (year)</label><input class="form-control" name="model" id="f_model"></div>
       <div class="col-md-2"><label class="form-label small">P.No.</label><input class="form-control" name="p_no" id="f_p_no"></div>
+      <div class="col-md-12"><label class="form-label small">User's e-mail <span class="text-muted">(for this vehicle's own reports and alerts; separate several with commas)</span></label><input class="form-control" name="email" id="f_email"></div>
       <div class="col-md-2"><label class="form-label small">Category</label>
         <select class="form-select" name="category" id="f_category"><option>Management Cars</option><option>Pool Car</option><option>Staff Car</option><option>Other</option></select></div>
       <div class="col-md-2"><label class="form-label small">Status</label>
@@ -98,7 +99,7 @@
 <script>
 (function () {
   const modal = new bootstrap.Modal(document.getElementById("editModal"));
-  const fields = ["reg_no", "employee_name", "designation", "department", "base_location", "make", "model", "p_no", "category"];
+  const fields = ["reg_no", "employee_name", "designation", "department", "base_location", "make", "model", "p_no", "category", "email"];
   function open(v) {
     document.getElementById("editTitle").textContent = v ? `Edit ${v.reg_no}` : "Add vehicle";
     document.getElementById("f_original").value = v ? v.reg_no : "";

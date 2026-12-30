@@ -9,7 +9,8 @@ Where each number comes from:
     vehicles        get_devices (every vehicle on the account); employee, department and the rest from the
                     vehicle master uploaded on the Vehicles page (ffc_vehicle_master.json is its copy)
     overspeed       get_events: the account's own alert rules
-    fatigue         get_events: move_duration
+    fatigue         get_events: move_duration, kept only when the vehicle's own packets show the drive (verify_fatigue)
+    reporting       get_devices: 'online' as it stood just after midnight; last packet of the day otherwise
     distance, max   generate_report type 1
     harsh driving   get_history_messages: tag io253 (Teltonika), <alarm> (GT06)
     night km        generate_report type 1: whole-day distance minus the 06:00-21:00 distance
@@ -27,12 +28,12 @@ from datetime import datetime, timedelta, timezone
 
 from . import db as dbm
 from . import trakker_client as api
-from .classify import normalize_event
+from .classify import classify_message, normalize_event, parse_time, to_float
 
 PKT = timezone(timedelta(hours=5), "PKT")
 SOURCE = "trakker"
-ARCHIVE_DAYS = 30
-PRUNE_KEEP_DAYS = ARCHIVE_DAYS + 5
+ARCHIVE_DAYS = 35              # a 31-day month is still whole when its report goes out
+PRUNE_KEEP_DAYS = ARCHIVE_DAYS + 10
 REFRESH_DAYS = 3
 ARCHIVE_AFTER_MIDNIGHT_MIN = 3
 RETRY_FAILED_SEC = 15 * 60
@@ -41,12 +42,20 @@ WORKERS = 4
 MAX_FAILED_SHARE = 0.05       # more failed vehicles than this and the day is not stored
 HARSH_MERGE_SEC = 10          # the same harsh signal repeated this close together is one event
 DAYTIME_FROM, DAYTIME_TO = "06:00", "21:00"   # night km = whole day minus this window
-CALC_VERSION = "8"        # bump when a stored day's numbers would change: every day is rebuilt (8: every Trakker vehicle, master from uploads)
+FATIGUE_MIN = 120             # a drive this long without a rest is a fatigue violation (Trakker's own alert limit)
+REST_MIN = 15                 # standing still, or silent, this long ends a drive
+MOVING_KPH = 5                # at or below this the vehicle is standing
+IGNITION_TRUST_KPH = 30       # "ignition off" means parked only up to this speed: a parked tracker drifts at up to
+                              # about 20 km/h, and three FFC trackers report ignition off on the open road
+STATUS_BEFORE_HOUR = 3        # get_devices tells the status now: it stands for yesterday only this soon after midnight
+DEVICES_KEEP_SEC = 300
+CALC_VERSION = "9"        # bump when a stored day's numbers would change: every day is rebuilt (9: fatigue checked against packets)
 
 SKIPPED_EVENT_TYPES = {"ignition_on", "ignition_off", "offline_duration"}   # routine, not violations
 TAG_253 = {"1": "harsh_accel", "2": "harsh_braking", "3": "harsh_cornering"}
 HARSH_MESSAGES = {"harsh_accel": "Harsh acceleration", "harsh_braking": "Harsh braking",
                   "harsh_cornering": "Harsh cornering"}
+IGNITION_RE = re.compile(r"<ignition>(\w+)<")
 IO253_RE = re.compile(r"<io253>([^<]*)<")
 ALARM_RE = re.compile(r"<alarm>([^<]*)<")
 PACKET_TIME_FORMAT = "%d-%m-%Y %I:%M:%S %p"
@@ -109,6 +118,82 @@ def analyse_packets(reg_no, packets):
                        "speed": packet.get("speed"), "latitude": packet.get("latitude"),
                        "longitude": packet.get("longitude")})
     return events, signals
+
+
+# ---- driver fatigue ---------------------------------------------------------------------------
+# Trakker's "Move duration longer than" alert counts the time between two packets as driving, however long
+# the tracker was silent: BUE-032, parked all day on 2026-12-20, got one of 1064 minutes. So each alert is
+# checked against the vehicle's own packets, and what is stored is the drive they show.
+def moving_times(packets):
+    """Sorted times at which the vehicle was driving."""
+    out = []
+    for packet in packets:
+        when = _packet_time(packet)
+        try:
+            speed = float(packet.get("speed") or 0)
+        except (TypeError, ValueError):
+            continue
+        if when is None or speed <= MOVING_KPH:
+            continue
+        ignition = IGNITION_RE.search(str(packet.get("other") or ""))
+        if ignition and ignition.group(1).lower() == "false" and speed <= IGNITION_TRUST_KPH:
+            continue
+        out.append(when)
+    return sorted(out)
+
+
+def drives(moving):
+    """[(start, end)]: runs of driving with no rest (standing or silent) of REST_MIN or more between them."""
+    out = []
+    for when in moving:
+        if out and when - out[-1][1] < timedelta(minutes=REST_MIN):
+            out[-1][1] = when
+        else:
+            out.append([when, when])
+    return [tuple(d) for d in out]
+
+
+def verify_fatigue(alerts, moving):
+    """The alerts that belong to a real drive of FATIGUE_MIN or more, one per drive, for one vehicle.
+    alerts: Trakker's events; moving: moving_times(). Each one kept is a copy with the drive's true length
+    in its message, and 'drive_start'. Its time and place are those of the first alert after FATIGUE_MIN of
+    driving, or the drive's last alert when all came sooner."""
+    timed = sorted(((parse_time(a.get("time")), a) for a in alerts), key=lambda ta: ta[0])
+    out = []
+    for start, end in drives(moving):
+        if end - start < timedelta(minutes=FATIGUE_MIN):
+            continue
+        mine = [(t, a) for t, a in timed if start <= t < end + timedelta(minutes=REST_MIN)]
+        if not mine:
+            continue
+        _when, alert = next(((t, a) for t, a in mine if t - start >= timedelta(minutes=FATIGUE_MIN)), mine[-1])
+        minutes = int((end - start).total_seconds() // 60)
+        out.append({**alert, "message": f"Move duration longer than ({minutes} minutes)", "drive_start": start})
+    return out
+
+
+def is_fatigue(event):
+    return classify_message(event.get("message"), event.get("type"))[0] == "fatigue"
+
+
+def check_fatigue(alerts, moving, day, fetch_moving, fetch_alerts):
+    """verify_fatigue for one vehicle's day, looking back past midnight when the first drive was already
+    under way. fetch_moving() and fetch_alerts() give the day before; each is called only when needed.
+    A drive that already counted as a violation on the day before is not counted again."""
+    if not alerts:
+        return []
+    midnight = datetime.fromisoformat(day)
+    if not moving or moving[0] - midnight >= timedelta(minutes=REST_MIN):
+        return verify_fatigue(alerts, moving)
+    before = fetch_moving()
+    kept = []
+    for alert in verify_fatigue(alerts, sorted(before + moving)):
+        start = alert["drive_start"]
+        if start < midnight and before and before[-1] - start >= timedelta(minutes=FATIGUE_MIN):
+            if any(start <= parse_time(a.get("time")) < midnight for a in fetch_alerts()):
+                continue
+        kept.append(alert)
+    return kept
 
 
 def fleet_category(group_title):
@@ -184,7 +269,9 @@ def collect_day(day):
     def one(device):
         reg_no = str(device.get("name") or "").strip().upper()
         try:
-            return reg_no, analyse_packets(reg_no, api.get_history_messages(device["id"], day)), None
+            packets = api.get_history_messages(device["id"], day)
+            times = [t for t in map(_packet_time, packets) if t]
+            return reg_no, (analyse_packets(reg_no, packets), moving_times(packets), max(times, default=None)), None
         except Exception as exc:  # noqa: BLE001 - counted against MAX_FAILED_SHARE below
             return reg_no, None, api.scrub(exc)
 
@@ -195,10 +282,144 @@ def collect_day(day):
         raise api.TrakkerError(f"{len(failed)} of {len(devices)} vehicles failed, first: {failed[0][1]}")
 
     ids = [d["id"] for d in devices]
-    return {"devices": devices, "packets": {r: a for r, a, e in results if not e},
-            "failed": [r for r, _ in failed], "events": api.get_events(day),
+    read = {r: a for r, a, e in results if not e}
+    events, fatigue = _collect_fatigue(day, devices, api.get_events(day), {r: a[1] for r, a in read.items()})
+    return {"devices": devices, "packets": {r: a[0] for r, a in read.items()},
+            "last_packet": {r: a[2] for r, a in read.items()}, "status": _status_snapshot(devices, day),
+            "failed": [r for r, _ in failed], "events": events, "fatigue": fatigue,
             "stats": api.general_report(ids, day),
             "daytime": api.general_report(ids, day, DAYTIME_FROM, DAYTIME_TO)}
+
+
+def _collect_fatigue(day, devices, events, moving):
+    """Swap Trakker's fatigue alerts for the verified ones. moving: {device name: moving_times()}, without the
+    vehicles whose packets could not be read: their alerts cannot be checked, so they are left out.
+    Returns (events, counts for the day's detail)."""
+    names = {d["id"]: str(d.get("name") or "").strip().upper() for d in devices}
+    alerts, others = {}, []
+    for event in events:
+        if is_fatigue(event) and event.get("device_id") in names:
+            alerts.setdefault(event["device_id"], []).append(event)
+        else:
+            others.append(event)
+    day_before = (datetime.fromisoformat(day) - timedelta(days=1)).date().isoformat()
+    earlier = []     # the day before's events: read once, and only if some drive needs them
+
+    def alerts_before(device_id):
+        if not earlier:
+            earlier.append([e for e in api.get_events(day_before) if is_fatigue(e)])
+        return [e for e in earlier[0] if e.get("device_id") == device_id]
+
+    kept, unchecked = [], 0
+    for device_id, mine in alerts.items():
+        if names[device_id] not in moving:
+            unchecked += len(mine)
+            continue
+        kept += check_fatigue(mine, moving[names[device_id]], day,
+                              lambda: moving_times(api.get_history_messages(device_id, day_before)),
+                              lambda: alerts_before(device_id))
+    total = sum(map(len, alerts.values()))
+    return others + kept, {"alerts": total, "kept": len(kept), "unchecked": unchecked}
+
+
+def _status_snapshot(devices, day, now=None):
+    """{device name: Trakker's status, last report and place} when it can stand for `day`, else {}. The API
+    has no history, so only a run soon after that day's midnight can use it."""
+    now = now or datetime.now(PKT)
+    if now.date() - timedelta(days=1) != datetime.fromisoformat(day).date() or now.hour >= STATUS_BEFORE_HOUR:
+        return {}
+    out = {}
+    for device in devices:
+        stamp = device.get("timestamp")
+        seen = datetime.fromtimestamp(stamp, PKT).replace(tzinfo=None, microsecond=0) if stamp else None
+        out[str(device.get("name") or "").strip().upper()] = {
+            "api_status": str(device.get("online") or "").strip().lower() or None, "last_seen": seen,
+            "lat": device.get("lat"), "lng": device.get("lng")}
+    return out
+
+
+_contact_lock = threading.Lock()
+_devices = {"at": 0.0, "list": []}      # get_devices for the pages, kept DEVICES_KEEP_SEC (an empty list after a failure too)
+_day_packets = {}                       # (device id, finished day) -> its last packet, '' = none
+
+
+def _devices_now():
+    if not _devices["at"] or time.time() - _devices["at"] > DEVICES_KEEP_SEC:
+        try:
+            _devices["list"] = api.get_devices()
+        except Exception as exc:  # noqa: BLE001 - the page then says Unknown
+            _devices["list"] = []
+            print(f"[FFC] vehicle status: {api.scrub(exc)}", file=sys.stderr)
+        _devices["at"] = time.time()
+    return _devices["list"]
+
+
+def _last_packet_of(device_id, day):
+    """The day's last packet as ISO text, '' when there was none, None when it could not be read."""
+    if (device_id, day) not in _day_packets:
+        try:
+            times = [t for t in map(_packet_time, api.get_history_messages(device_id, day)) if t]
+        except Exception:  # noqa: BLE001
+            return None
+        last = max(times).isoformat() if times else ""
+        if day >= datetime.now(PKT).date().isoformat():
+            return last
+        _day_packets[(device_id, day)] = last
+    return _day_packets[(device_id, day)]
+
+
+def deduce_status(rows, day):
+    """Settle the vehicles vehicle_day_rows left Unknown (nothing stored for the day) by asking Trakker for
+    their last contact, under the same 24-hour rule. One that has been in contact since `day` ended is
+    judged on that day's packets. A vehicle Trakker does not have has no contact. Nothing is stored."""
+    unknown = [r for r in rows if r["reporting_status"] == dbm.STATUS_UNKNOWN]
+    if not unknown or not api.configured():
+        return rows
+    day_end = (datetime.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+    def settle(row):
+        device = devices.get(_norm_reg(row["reg_no"]))
+        stamp = device.get("timestamp") if device else None
+        seen = datetime.fromtimestamp(stamp, PKT).replace(tzinfo=None, microsecond=0).isoformat() if stamp else ""
+        packet = ""
+        if seen >= day_end:
+            seen, packet = "", _last_packet_of(device["id"], day)
+            if packet is None:
+                return
+        elif seen:
+            row["last_lat"], row["last_lng"] = to_float(device.get("lat")), to_float(device.get("lng"))
+        row["reporting_status"] = dbm.reporting_status(day, False, packet, seen)
+        row["last_reported"] = max(row["last_reported"], (seen or packet).replace("T", " "))
+
+    with _contact_lock:
+        devices = {_norm_reg(d.get("name")): d for d in _devices_now()}
+        if devices:
+            with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                list(pool.map(settle, unknown))
+    return rows
+
+
+def _reporting_rows(day, aliases, data, saved):
+    """(registration, day, last_packet, api_status, last_seen, lat, lng) per vehicle for daily_stats.
+    last_packet is '' when the day was read and held no packet, None when it could not be read.
+    saved: the rows stored before, whose status a later re-read must keep."""
+    day_end = datetime.fromisoformat(day) + timedelta(days=1)
+    rows = []
+    for name, reg in aliases.items():
+        packet = data["last_packet"].get(name)
+        last_packet = packet.isoformat() if packet else ("" if name in data["last_packet"] else None)
+        snap, old = data["status"].get(name), saved.get(reg)
+        if old and old["api_status"]:
+            status = (old["api_status"], old["last_seen"], old["last_lat"], old["last_lng"])
+        elif snap:
+            seen = snap["last_seen"]
+            if seen and seen >= day_end:       # it has reported since midnight already
+                seen = packet or seen
+            status = (snap["api_status"], seen.isoformat() if seen else None, to_float(snap["lat"]), to_float(snap["lng"]))
+        else:
+            status = (None, None, None, None)
+        rows.append((reg, day, last_packet, *status))
+    return rows
 
 
 def _sync_devices(db, devices):
@@ -271,15 +492,20 @@ def store_day(db, day, data):
                 records.append(rec)
                 harsh += 1
         db.execute("DELETE FROM events WHERE event_date = ? AND source = ?", (day, SOURCE))
+        saved = {r["reg_no"]: r for r in db.execute(
+            "SELECT reg_no, api_status, last_seen, last_lat, last_lng FROM daily_stats WHERE stat_date = ?", (day,)).fetchall()}
         db.execute("DELETE FROM daily_stats WHERE stat_date = ? AND source = ?", (day, SOURCE))
         inserted, _dup = dbm.insert_events(db, [r for r in records if r["event_date"] == day], source=SOURCE)
         dbm.upsert_daily_stats(db, [(aliases[name], day, stat["distance_km"], stat["max_speed"],
                                      night_km(stat, data["daytime"].get(name)))
                                     for name, stat in data["stats"].items() if name in aliases], source=SOURCE)
+        dbm.upsert_reporting(db, _reporting_rows(day, aliases, data, saved), source=SOURCE)
+        fat = data["fatigue"]
         no_device = db.execute("SELECT COUNT(*) FROM vehicles WHERE active = 1").fetchone()[0] - len(set(aliases.values()))
         detail = (f"v{CALC_VERSION}: {len(aliases)} Trakker vehicles stored ({added} new added to the master, "
                   f"{max(no_device, 0)} master vehicles with no Trakker device), "
-                  f"{inserted} events, {harsh} harsh ({signals} raw signals), {rejected} rejected, "
+                  f"{inserted} events, {harsh} harsh ({signals} raw signals), "
+                  f"{fat['kept']} fatigue verified of {fat['alerts']} alerts ({fat['unchecked']} not checkable), {rejected} rejected, "
                   f"{left_out} events from vehicles switched off, failed vehicles: {data['failed'] or 'none'}")
         mark_day(db, day, "ok", detail)
         db.commit()

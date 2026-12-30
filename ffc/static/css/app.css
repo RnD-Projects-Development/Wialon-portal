@@ -211,3 +211,9 @@ nav.navbar.sticky-top { position: sticky; top: 0; z-index: 1030; }
 .ant-notify-close:hover { background: rgba(0,0,0,.06); color: rgba(0,0,0,.88); }
 .ant-notify-close:focus-visible { outline: 2px solid #91caff; outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .ant-notify, .ant-notify.leaving { animation-duration: .01s; } }
+
+/* Legend under the dashboard table: what counts as each violation */
+.legend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .35rem 1.5rem; }
+.legend-grid dt { display: inline; font-weight: 600; }
+.legend-grid dt::after { content: ":"; }
+.legend-grid dd { display: inline; margin: 0 0 0 .3rem; }

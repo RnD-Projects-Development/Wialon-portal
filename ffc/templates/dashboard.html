@@ -30,7 +30,7 @@
   <div class="kpi-head"><div class="label">{{ label }}</div><span class="kpi-icon"><i class="bi {{ icon }}"></i></span></div>
   {{ caller() }}{{ trend(key) }}</div></div>{% endmacro %}
 <div class="row g-3 mb-4 kpi-row">
-  {% call tile('total_vehicles', 'Total vehicles', 'bi-truck-front', 'dark') %}<div class="value">{{ summary.total_vehicles }}</div><div class="sub">{{ summary.active_vehicles }} with activity</div>{% endcall %}
+  {% call tile('total_vehicles', 'Total vehicles', 'bi-truck-front', 'dark') %}<div class="value">{{ summary.total_vehicles }}</div><div class="sub">{{ summary.fleet_note }}</div>{% endcall %}
   {% call tile('total_distance', 'Total distance', 'bi-signpost-2') %}<div class="value">{{ "{:,}".format(summary.total_distance) }} <small class="fs-6 text-muted">km</small></div><div class="sub">{{ summary.violations_per_100km }} violations / 100 km</div>{% endcall %}
   {% call tile('max_speed', 'Max speed', 'bi-speedometer2') %}<div class="value">{{ summary.max_speed }} <small class="fs-6 text-muted">km/h</small></div><div class="sub">highest recorded</div>{% endcall %}
   {% call tile('total_violations', 'Total violations', 'bi-exclamation-octagon') %}<div class="value text-brand-red">{{ summary.total_violations }}</div><div class="sub">all categories</div>{% endcall %}
@@ -53,7 +53,7 @@
   </div>
   <div class="table-flow-wrap">
     <table class="table table-sm table-hover mb-0 sheet-table" id="vehTable">
-      <thead><tr><th class="sortable" data-k="0">Vehicle Regis&shy;tration No</th><th class="sortable" data-k="1">Employee Name</th><th class="sortable" data-k="2">Designation</th><th class="sortable" data-k="3">Department</th><th class="sortable" data-k="4">Base Location</th><th class="sortable" data-k="5">Make</th><th class="sortable" data-k="6">Model</th><th class="sortable" data-k="7">P.No.</th><th class="sortable num" data-k="8" data-num>Dis&shy;tance Cov&shy;ered (KM)</th><th class="sortable num" data-k="9" data-num>Max Speed (Kmph)</th><th class="sortable num" data-k="10" data-num>SV City ({{ speed_limits.sv_city }})</th><th class="sortable num" data-k="11" data-num>SV High&shy;way ({{ speed_limits.sv_highway }})</th><th class="sortable num" data-k="12" data-num>SV Motor&shy;way ({{ speed_limits.sv_motorway }})</th><th class="sortable num" data-k="13" data-num>Total SV Viola&shy;tions</th><th class="sortable num" data-k="14" data-num>Harsh Braking</th><th class="sortable num" data-k="15" data-num>Harsh Accel&shy;eration</th><th class="sortable num" data-k="16" data-num>Tracker Tamper&shy;ing</th><th class="sortable num" data-k="17" data-num>Driver Fat&shy;igue</th><th class="sortable num" data-k="18" data-num>Night Time (KM)</th><th class="sortable num" data-k="19" data-num>Night KM %</th><th class="sortable num" data-k="20" data-num>Total Viola&shy;tions</th></tr></thead>
+      <thead><tr><th class="sortable" data-k="0">Vehicle Regis&shy;tration No</th><th class="sortable" data-k="1">Employee Name</th><th class="sortable" data-k="2">Designation</th><th class="sortable" data-k="3">Department</th><th class="sortable" data-k="4">Base Location</th><th class="sortable" data-k="5">Make</th><th class="sortable" data-k="6">Model</th><th class="sortable" data-k="7">P.No.</th><th class="sortable num" data-k="8" data-num>Dis&shy;tance Cov&shy;ered (KM)</th><th class="sortable num" data-k="9" data-num>Max Speed (Kmph)</th><th class="sortable num" data-k="10" data-num>SV City ({{ speed_limits.sv_city }})</th><th class="sortable num" data-k="11" data-num>SV High&shy;way ({{ speed_limits.sv_highway }})</th><th class="sortable num" data-k="12" data-num>SV Motor&shy;way ({{ speed_limits.sv_motorway }})</th><th class="sortable num" data-k="13" data-num>Total SV Viola&shy;tions</th><th class="sortable num" data-k="14" data-num>Harsh Braking</th><th class="sortable num" data-k="15" data-num>Harsh Accel&shy;eration</th><th class="sortable num" data-k="16" data-num>Tracker Tamper&shy;ing</th><th class="sortable num" data-k="17" data-num>Driver Fat&shy;igue</th><th class="sortable num" data-k="18" data-num>Night Time (KM)</th><th class="sortable num" data-k="19" data-num>Night KM %</th><th class="sortable num" data-k="20" data-num>Total Viola&shy;tions</th><th class="sortable num" data-k="21" data-num>Viola&shy;tions per 100 KM</th>{% if safety_score_on %}<th class="sortable num" data-k="22" data-num>Safety Score</th>{% endif %}{% set k = 23 if safety_score_on else 22 %}<th class="sortable" data-k="{{ k }}">Report&shy;ing Status</th></tr></thead>
       <tbody>
       {% for r in rows %}
       {% set total_sv = r.sv_city + r.sv_highway + r.sv_motorway %}
@@ -62,14 +62,17 @@
           {% if r.unregistered %}<span class="badge text-bg-warning ms-1" title="Not in vehicle master – add it on the Vehicles page">new</span>{% endif %}</td>
         <td>{{ r.employee_name }}</td><td>{{ r.designation }}</td><td>{{ r.department }}</td><td>{{ r.base_location }}</td>
         <td>{{ r.make }}</td><td>{{ r.model }}</td><td>{{ r.p_no or 'Not Available' }}</td>
-        <td class="num">{{ r.distance_km|round|int }}</td>
+        <td class="num">{{ r.distance_km|km }}</td>
         <td class="num {% if r.max_speed >= 120 %}cell-hot{% elif r.max_speed >= 100 %}cell-warm{% endif %}">{{ r.max_speed }}</td>
         <td class="num">{{ r.sv_city }}</td><td class="num">{{ r.sv_highway }}</td><td class="num">{{ r.sv_motorway }}</td>
         <td class="num fw-semibold">{{ total_sv }}</td>
         <td class="num">{{ r.harsh_braking }}</td><td class="num">{{ r.harsh_accel }}</td>
         <td class="num {% if r.tampering %}cell-hot{% endif %}">{{ r.tampering }}</td><td class="num">{{ r.fatigue }}</td>
         <td class="num">{{ r.night_km|round|int }}</td><td class="num">{{ r.night_pct|round|int }}%</td>
-        <td class="num {% if r.total_violations >= 10 %}cell-hot{% elif r.total_violations >= 5 %}cell-warm{% endif %}">{{ r.total_violations }}</td>
+        <td class="num {% if r.total_violations >= 10 %}cell-hot{% elif r.total_violations >= 5 %}cell-warm{% endif %}">{% if r.total_violations %}<a class="text-reset" title="Open this vehicle's audit log" href="{{ url_for('events_page', from=d_from, to=d_to, reg_no=r.reg_no, group=group) }}">{{ r.total_violations }}</a>{% else %}0{% endif %}</td>
+        <td class="num">{{ '%.2f'|format(r.per_100km) if r.per_100km is not none else 'N/A' }}</td>
+        {% if safety_score_on %}<td class="num fw-semibold">{{ r.safety_score if r.safety_score is not none else 'N/A' }}</td>{% endif %}
+        <td class="{% if r.reporting_status == 'Not reporting' %}cell-hot{% elif r.reporting_status == 'Unknown' %}text-muted{% endif %}">{{ r.reporting_status }}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -80,10 +83,14 @@
         <td class="num">{{ summary.total_sv }}</td>
         <td class="num">{{ summary.harsh_braking }}</td><td class="num">{{ summary.harsh_accel }}</td><td class="num">{{ summary.tampering }}</td><td class="num">{{ summary.fatigue }}</td>
         <td class="num">{{ summary.night_km }}</td><td class="num">{{ summary.night_pct|round|int }}%</td><td class="num">{{ summary.total_violations }}</td>
+        <td class="num">{{ '%.2f'|format(summary.violations_per_100km) }}</td>{% if safety_score_on %}<td></td>{% endif %}<td>{{ summary.reporting_note }}</td>
       </tr></tfoot>
     </table>
   </div>
-  <div class="card-footer small text-muted">SV = speed violation. Thresholds: {{ speed_legend }}. Total violations = SV + harsh braking + harsh acceleration + tampering + fatigue.</div>
+  <div class="card-footer small text-muted">
+    <div class="fw-semibold text-body mb-2">Legend <span class="fw-normal text-muted">(SV = speed violation)</span></div>
+    <dl class="legend-grid mb-0">{% for name, text in violation_criteria %}<div><dt>{{ name }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl>
+  </div>
 </div>
 
 {# ------------------------------------------------------------ Send modal #}

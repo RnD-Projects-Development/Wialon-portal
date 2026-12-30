@@ -14,7 +14,7 @@ import atexit
 import os
 import re
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from flask import g
 
@@ -135,6 +135,23 @@ CREATE TABLE IF NOT EXISTS trakker_days (
     detail TEXT DEFAULT '',
     attempted_at TEXT NOT NULL
 );
+
+-- Added 2026-12-30: reporting status, and the vehicle users' e-mail addresses and alerts
+ALTER TABLE daily_stats ADD COLUMN IF NOT EXISTS last_packet TEXT;            -- the day's last packet; '' = none that day, NULL = not known
+ALTER TABLE daily_stats ADD COLUMN IF NOT EXISTS api_status TEXT;             -- Trakker's 'online' just after midnight: online | ack | engine | offline
+ALTER TABLE daily_stats ADD COLUMN IF NOT EXISTS last_seen TEXT;              -- last report, from the same reply
+ALTER TABLE daily_stats ADD COLUMN IF NOT EXISTS last_lat DOUBLE PRECISION;
+ALTER TABLE daily_stats ADD COLUMN IF NOT EXISTS last_lng DOUBLE PRECISION;
+ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '';          -- the vehicle user's address(es), comma-separated
+
+CREATE TABLE IF NOT EXISTS alert_log (
+    reg_no TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    event_time TEXT NOT NULL,
+    recipients TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (reg_no, event_type, event_time)
+);
 """
 
 # Supabase exposes only the public schema through its REST API; this keeps its anon and authenticated
@@ -150,7 +167,7 @@ END $$;
 
 VEHICLE_FIELDS = [
     "reg_no", "employee_name", "designation", "department",
-    "base_location", "make", "model", "p_no", "category",
+    "base_location", "make", "model", "p_no", "category", "email",
 ]
 
 
@@ -426,6 +443,17 @@ def upsert_daily_stats(db, rows, source="api"):
                                        for r, d, km, mx, night in rows])
 
 
+def upsert_reporting(db, rows, source="api"):
+    """rows: (reg_no, stat_date, last_packet, api_status, last_seen, last_lat, last_lng) tuples. A vehicle with
+    no distance row for the day gets one, so a silent vehicle still has its status."""
+    ts = now_iso()
+    db.executemany("""INSERT INTO daily_stats (reg_no, stat_date, last_packet, api_status, last_seen, last_lat, last_lng, source, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(reg_no, stat_date) DO UPDATE SET last_packet = excluded.last_packet, api_status = excluded.api_status,
+             last_seen = excluded.last_seen, last_lat = excluded.last_lat, last_lng = excluded.last_lng""",
+                   [(*r, source, ts) for r in rows])
+
+
 # --------------------------------------------------------------------------
 # Fleet groups: management vs staff/pool get separate dashboards and emails
 # --------------------------------------------------------------------------
@@ -483,6 +511,62 @@ EVENT_LABELS = {
 }
 
 
+# What counts as what: shown under the dashboard table, in the e-mails and on the Excel file's Legend sheet
+VIOLATION_CRITERIA = [
+    ("SV City", f"Overspeed alert at the {SPEED_LIMITS['sv_city']} km/h limit."),
+    ("SV Highway", f"Overspeed alert at the {SPEED_LIMITS['sv_highway']} km/h limit."),
+    ("SV Motorway", f"Overspeed alert at the {SPEED_LIMITS['sv_motorway']} km/h limit."),
+    ("Harsh Braking", "Sudden braking, as reported by the tracking device."),
+    ("Harsh Acceleration", "Sudden acceleration, as reported by the tracking device."),
+    ("Tracker Tampering", "Tracker power or antenna disconnected, or signal jamming, as reported by the tracking platform."),
+    ("Driver Fatigue", "Driving for 2 hours or more without a stop of at least 15 minutes. Counted once per drive."),
+    ("Total Violations", "All speed violations + harsh braking + harsh acceleration + tampering + fatigue."),
+    ("Violations per 100 KM", "Total violations / distance covered x 100. N/A when the vehicle covered less than 1 km."),
+    ("Night Time (KM)", "Distance covered between 21:00 and 06:00. Not counted as a violation."),
+    ("Reporting Status", "Not reporting: the tracker had been out of contact for about 24 hours at the end of the report period."),
+]
+KAM_EMAIL = "abdul.wahab@tpltrakker.com"
+DISCLAIMER = ("This is a system-generated report and may contain some errors. In case you observe any ambiguity, "
+              "kindly coordinate with TPL Key Account Manager at ")      # followed by KAM_EMAIL and a full stop
+
+PER_100_MIN_KM = 1       # below this, violations per 100 km says nothing
+
+# The client is to supply the Safety Score formula. Until then the score is not shown anywhere: the one below
+# is a stand-in, only there to try the column out with FFC_SAFETY_SCORE=true. Put the client's formula in
+# safety_score(), then make this True.
+SAFETY_SCORE_ENABLED = os.environ.get("FFC_SAFETY_SCORE", "false").strip().lower() in ("1", "true", "yes", "on")
+SCORE_WEIGHTS = {"sv_city": 1, "sv_highway": 2, "sv_motorway": 3, "harsh_braking": 2, "harsh_accel": 2,
+                 "fatigue": 5, "tampering": 10}
+SCORE_MIN_KM = 10
+
+
+def safety_score(row):
+    """0 (worst) to 100, or None when the vehicle was hardly driven. STAND-IN formula, see above."""
+    if row["distance_km"] < SCORE_MIN_KM:
+        return None
+    points = sum(row[t] * w for t, w in SCORE_WEIGHTS.items())
+    return round(max(0.0, 100 - 100.0 * points / row["distance_km"]))
+
+
+def per_100km(violations, km):
+    return round(100.0 * violations / km, 2) if km and km >= PER_100_MIN_KM else None
+
+
+REPORTING, NOT_REPORTING, STATUS_UNKNOWN = "Reporting", "Not reporting", "Unknown"
+
+
+def reporting_status(day, active, last_packet, last_seen, now=None):
+    """A vehicle's status at the end of `day` (today: now): Reporting when it was in contact in the 24 hours
+    before, else Not reporting. active: it moved or raised an alert that day. last_packet, last_seen: ISO
+    times; last_packet '' = the day was read and held none. With none of these it is Unknown, and
+    trakker_archive.deduce_status asks Trakker."""
+    now = now or datetime.now(timezone(timedelta(hours=5))).replace(tzinfo=None)     # Pakistan time
+    since = (min(datetime.fromisoformat(day) + timedelta(days=1), now) - timedelta(hours=24)).isoformat()
+    if active or max(last_packet or "", last_seen or "") >= since:
+        return REPORTING
+    return STATUS_UNKNOWN if last_packet is None and not last_seen else NOT_REPORTING
+
+
 def available_dates(db):
     rows = db.execute(
         """SELECT d FROM (
@@ -493,9 +577,19 @@ def available_dates(db):
     return [r["d"] for r in rows]
 
 
-def vehicle_day_rows(db, date_from, date_to, group="all"):
-    """One row per active vehicle with aggregated counts over [date_from, date_to]."""
+def reg_clause(regs, column):
+    """SQL fragment keeping only these registrations (a vehicle user's own); None = no restriction."""
+    if regs is None:
+        return "1=1", []
+    regs = list(regs)
+    return (f"{column} IN ({','.join('?' for _ in regs)})", regs) if regs else ("1=0", [])
+
+
+def vehicle_day_rows(db, date_from, date_to, group="all", regs=None):
+    """One row per active vehicle with aggregated counts over [date_from, date_to]. The reporting status is
+    the one at the end of date_to. regs: only these vehicles."""
     gclause, gparams = group_clause(group)
+    rclause, rparams = reg_clause(regs, "r.reg_no")
     type_cols = ",\n".join(
         f"COALESCE(SUM(CASE WHEN e.event_type='{t}' THEN 1 ELSE 0 END),0) AS {t}" for t in EVENT_TYPES
     )
@@ -509,6 +603,10 @@ def vehicle_day_rows(db, date_from, date_to, group="all"):
         SELECT reg_no, SUM(distance_km) AS distance_km, MAX(max_speed) AS max_speed,
                SUM(night_km) AS night_km
         FROM daily_stats WHERE stat_date BETWEEN ? AND ? GROUP BY reg_no
+    ),
+    seen AS (
+        SELECT reg_no, MAX(GREATEST(last_packet, last_seen)) AS last_reported
+        FROM daily_stats WHERE stat_date <= ? GROUP BY reg_no
     ),
     regs AS (
         SELECT reg_no FROM vehicles WHERE active = 1
@@ -527,15 +625,20 @@ def vehicle_day_rows(db, date_from, date_to, group="all"):
            COALESCE(st.distance_km,0) AS distance_km,
            GREATEST(COALESCE(st.max_speed,0), COALESCE(ev.ev_max_speed,0)) AS max_speed,
            COALESCE(st.night_km,0) AS night_km,
+           ed.last_packet, ed.last_seen, ed.last_lat, ed.last_lng, seen.last_reported,
+           (COALESCE(ed.distance_km,0) > 0 OR COALESCE(ed.max_speed,0) > 0 OR ae.reg_no IS NOT NULL) AS active_last_day,
            {", ".join(f"COALESCE(ev.{t},0) AS {t}" for t in EVENT_TYPES)}
     FROM regs r
     LEFT JOIN vehicles v ON v.reg_no = r.reg_no
     LEFT JOIN ev ON ev.reg_no = r.reg_no
     LEFT JOIN st ON st.reg_no = r.reg_no
-    WHERE {gclause}
+    LEFT JOIN seen ON seen.reg_no = r.reg_no
+    LEFT JOIN daily_stats ed ON ed.reg_no = r.reg_no AND ed.stat_date = ?
+    LEFT JOIN (SELECT DISTINCT reg_no FROM events WHERE event_date = ?) ae ON ae.reg_no = r.reg_no
+    WHERE {gclause} AND {rclause}
     ORDER BY r.reg_no
     """
-    rows = [dict(r) for r in db.execute(sql, (date_from, date_to, date_from, date_to, *gparams)).fetchall()]
+    rows = [dict(r) for r in db.execute(sql, (date_from, date_to, date_from, date_to, date_to, date_to, date_to, *gparams, *rparams)).fetchall()]
     for r in rows:
         r["fleet_group"] = vehicle_group(r["category"])
         r["total_sv"] = r["sv_city"] + r["sv_highway"] + r["sv_motorway"]
@@ -544,20 +647,46 @@ def vehicle_day_rows(db, date_from, date_to, group="all"):
         r["distance_km"] = round(r["distance_km"], 1)
         r["night_km"] = round(r["night_km"], 1)
         r["max_speed"] = round(r["max_speed"] or 0)
+        r["per_100km"] = per_100km(r["total_violations"], r["distance_km"])
+        r["safety_score"] = safety_score(r)
+        r["reporting_status"] = reporting_status(date_to, r["active_last_day"], r["last_packet"], r["last_seen"])
+        r["last_reported"] = (r["last_reported"] or "").replace("T", " ")
     return rows
+
+
+def reporting_note(total, not_reporting, unknown):
+    """The totals' words for the reporting status. A status that was never saved is not "0 not reporting"."""
+    if total and unknown == total:
+        return "Reporting status not recorded"
+    return f"{not_reporting} not reporting" + (f", {unknown} unknown" if unknown else "")
+
+
+def fleet_note(rows):
+    """The fleet split so that the parts add up to it: each vehicle is counted once, as not reporting (or
+    unknown) first, else as active (moved or had a violation) or parked."""
+    n = {"active": 0, "parked": 0, "not reporting": 0, "unknown": 0}
+    for r in rows:
+        silent = {NOT_REPORTING: "not reporting", STATUS_UNKNOWN: "unknown"}.get(r["reporting_status"])
+        n[silent or ("active" if r["distance_km"] > 0 or r["total_violations"] > 0 else "parked")] += 1
+    return " · ".join(f"{v} {k}".replace(" ", "\u00a0") for k, v in n.items() if v or k != "unknown")     # a part never breaks over two lines
 
 
 def summarize(rows):
     s = {t: sum(r[t] for r in rows) for t in EVENT_TYPES}
     s["total_vehicles"] = len(rows)
     s["active_vehicles"] = sum(1 for r in rows if r["distance_km"] > 0 or r["total_violations"] > 0)
+    s["fleet_note"] = fleet_note(rows)
+    s["not_reporting"] = sum(1 for r in rows if r["reporting_status"] == NOT_REPORTING)
+    s["reporting_note"] = reporting_note(len(rows), s["not_reporting"],
+                                         sum(1 for r in rows if r["reporting_status"] == STATUS_UNKNOWN))
     s["total_distance"] = round(sum(r["distance_km"] for r in rows))
     s["max_speed"] = max((r["max_speed"] for r in rows), default=0)
     s["total_sv"] = s["sv_city"] + s["sv_highway"] + s["sv_motorway"]
     s["total_violations"] = sum(r["total_violations"] for r in rows)
     s["night_km"] = round(sum(r["night_km"] for r in rows))
     s["night_pct"] = round(100.0 * s["night_km"] / s["total_distance"], 1) if s["total_distance"] else 0
-    s["violations_per_100km"] = round(100.0 * s["total_violations"] / s["total_distance"], 2) if s["total_distance"] else 0
+    # on the unrounded km, so one vehicle's row and its total agree
+    s["violations_per_100km"] = per_100km(s["total_violations"], sum(r["distance_km"] for r in rows)) or 0
     return s
 
 

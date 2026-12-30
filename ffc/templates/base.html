@@ -17,7 +17,7 @@
   <div class="side-label">Pages</div>
   <a class="ffc-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}" title="Dashboard"><i class="fa-solid fa-gauge-high"></i><span class="side-text">Dashboard</span></a>
   <a class="ffc-link {% if request.endpoint == 'vehicles_page' %}active{% endif %}" href="{{ url_for('vehicles_page') }}" title="Vehicles"><i class="fa-solid fa-truck-front"></i><span class="side-text">Vehicles</span></a>
-  <a class="ffc-link {% if request.endpoint == 'events_page' %}active{% endif %}" href="{{ url_for('events_page') }}" title="Events"><i class="fa-solid fa-list-ul"></i><span class="side-text">Events</span></a>
+  <a class="ffc-link {% if request.endpoint == 'events_page' %}active{% endif %}" href="{{ url_for('events_page') }}" title="Audit Log"><i class="fa-solid fa-list-ul"></i><span class="side-text">Audit Log</span></a>
   {% if is_admin %}
   <a class="ffc-link {% if request.endpoint and request.endpoint.startswith('settings') %}active{% endif %}" href="{{ url_for('settings_users') }}" title="Users"><i class="fa-solid fa-users"></i><span class="side-text">Users</span></a>
   {% endif %}
@@ -115,6 +115,7 @@
 
 
 <footer class="text-center small text-muted py-4 mt-3 border-top">
+  <p class="fst-italic mb-2">{{ disclaimer }}<a href="mailto:{{ kam_email }}">{{ kam_email }}</a>.</p>
   <img class="brand-logo" src="{{ url_for('static', filename='img/tpl-logo.svg') }}" alt="">Unified Fleet Safety Dashboard · powered by TPL Trakker · {{ now.year }}
 </footer>
 
