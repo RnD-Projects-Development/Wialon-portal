@@ -130,11 +130,12 @@ class AccountStore:
         with self._lock:
             if self._client is None:
                 from supabase import create_client
+                import supabase_http
                 url = os.environ.get("SUPABASE_URL", "").strip()
                 key = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_KEY") or "").strip()
                 if not (url and key):
                     raise RuntimeError("Supabase is not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)")
-                self._client = create_client(url, key)
+                self._client = create_client(url, key, supabase_http.options())
             return self._client
 
     def find(self, column, value):

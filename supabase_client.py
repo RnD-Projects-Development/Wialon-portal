@@ -10,6 +10,8 @@ import json
 import sqlite3
 from datetime import datetime
 
+import supabase_http
+
 # Simple .env loader
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENV_PATH = os.path.join(BASE_DIR, ".env")
@@ -98,7 +100,7 @@ class HybridDBClient:
 
         if url and key and url.startswith("http"):
             try:
-                self.supabase_client = create_client(url, key)
+                self.supabase_client = create_client(url, key, supabase_http.options())
                 self.supabase_configured = True
                 print("[Database] Supabase Cloud connected successfully.")
             except Exception as e:
