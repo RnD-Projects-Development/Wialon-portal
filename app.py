@@ -780,7 +780,7 @@ def inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to, bypa
                 row["location"] = g
         timeline = p.reports.name_places(timeline)
 
-    violations = p.reports.name_places(with_locations(p, report["violations"]))
+    violations, _sure = p.reports.settle(p.reports.name_places(with_locations(p, report["violations"])))
 
     # Tag telemetry message rows with any violations that occurred at that time
     if timeline and violations:
@@ -952,6 +952,67 @@ def api_generate_report():
     except Exception as e:
         return jsonify({"status": "error", "message": user_error(e, "The report could not be created. Please try again shortly.")}), 500
 
+def violation_sheet(p, payload):
+    """(columns, rows) of the violation exports, Excel and CSV alike: one row per violation, with the values
+    the pages show for it."""
+    rows = sorted((v for item in payload["vehicles"] for v in item["violations"]),
+                  key=lambda v: v["time_unix"])
+
+    # column, width, horizontal alignment, wrap, number format
+    columns = [
+        ("#", 6, "center", False, "0"),
+        ("Vehicle", 16, "center", False, None),
+        ("Driver", 26, "left", False, None),
+        ("Region", 16, "center", False, None),
+        ("Violation Time (PKT)", 21, "center", False, None),
+        ("Violation Type", 30, "left", False, None),
+        ("Review", 11, "center", False, None),
+        ("Continuous Drive (min)", 15, "center", False, "0.0"),
+        ("Day / Night", 11, "center", False, None),
+        ("Rest Taken (min)", 13, "center", False, "0.0"),
+        ("Speed (km/h)", 12, "center", False, "0"),
+        ("Ignition", 11, "center", False, None),
+        ("Seatbelt", 14, "center", False, None),
+        ("Odometer (km)", 14, "center", False, "#,##0.0"),
+        ("Location", 46, "left", True, None),
+        ("Latitude", 12, "center", False, "0.000000"),
+        ("Longitude", 12, "center", False, "0.000000"),
+        ("Details", 80, "left", True, None),
+    ]
+
+    values = []
+    for number, vio in enumerate(rows, start=1):
+        tel = vio.get("telemetry") or {}
+        values.append([
+            number,
+            vio.get("vehicle", "Unknown"),
+            vio.get("driver", "Unassigned"),
+            # a vehicle with no region set in Wialon is left blank, so the column filters cleanly
+            None if (vio.get("vehicle_region") or regions.UNASSIGNED) == regions.UNASSIGNED
+            else vio.get("vehicle_region"),
+            vio.get("time", "-"),
+            vio.get("type_label", vio.get("type")),
+            {"GENUINE": "Genuine", "FALSE": "False"}.get(vio.get("verdict"), "Pending"),
+            vio.get("continuous_drive_minutes"),
+            vio.get("period"),
+            vio.get("rest_minutes"),
+            dashboard_data.speed_of(vio),
+            ("IGN ON" if tel.get("ignition") == 1 else "IGN OFF") if tel else None,
+            tel.get("seatbelt"),
+            tel.get("odometer_km"),
+            vio.get("location") or vio.get("address") or "",
+            vio.get("lat"),
+            vio.get("lon"),
+            vio.get("details", ""),
+        ])
+
+    if not p.tenant.seatbelt_sensor:
+        columns, values = drop_column(columns, values, "Seatbelt")
+    if p.tenant.live_only:                      # its violations are not reviewed, on the pages either
+        columns, values = drop_column(columns, values, "Review")
+    return columns, values
+
+
 @api_route("/export-csv", methods=["GET"])
 def api_export_csv():
     """Flat CSV of every violation in the report being viewed: one row per violation."""
@@ -963,41 +1024,12 @@ def api_export_csv():
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
         payload = report_payload(p, rep)
 
+        columns, values = violation_sheet(p, payload)
         output = io.StringIO()
-        output.write("﻿")  # UTF-8 BOM for Microsoft Excel
+        output.write("\ufeff")  # UTF-8 BOM for Microsoft Excel
         writer = csv.writer(output)
-        seatbelt = bool(p.tenant.seatbelt_sensor)
-        writer.writerow(["#", "Vehicle", "Driver", "Region", "Violation Time (PKT)", "Violation Type",
-                         "Continuous Drive (min)", "Day / Night", "Rest Taken (min)", "Speed (km/h)", "Ignition"]
-                        + (["Seatbelt"] if seatbelt else [])
-                        + ["Odometer (km)", "Location", "Latitude", "Longitude", "Details"])
-
-        rows = sorted((v for item in payload["vehicles"] for v in item["violations"]),
-                      key=lambda v: v["time_unix"])
-        for idx, vio in enumerate(rows, 1):
-            tel = vio.get("telemetry") or {}
-            speed = tel.get("speed_kmh", vio.get("speed_kmh"))
-            writer.writerow([
-                idx,
-                vio.get("vehicle", "Unknown"),
-                vio.get("driver", "Unassigned"),
-                # a vehicle with no region set in Wialon is left blank, so the column filters cleanly
-                None if (vio.get("vehicle_region") or regions.UNASSIGNED) == regions.UNASSIGNED
-                else vio.get("vehicle_region"),
-                vio.get("time", "-"),
-                vio.get("type_label", vio.get("type")),
-                vio["continuous_drive_minutes"] if vio.get("continuous_drive_minutes") else "",
-                vio.get("period") or "",
-                vio["rest_minutes"] if vio.get("rest_minutes") is not None else "",
-                speed if speed is not None else "",
-                ("IGN ON" if tel.get("ignition") == 1 else "IGN OFF") if tel else "",
-            ] + ([tel.get("seatbelt") or ""] if seatbelt else []) + [
-                tel.get("odometer_km") or "",
-                vio.get("location", ""),
-                vio.get("lat"),
-                vio.get("lon"),
-                vio.get("details", ""),
-            ])
+        writer.writerow([c[0] for c in columns])
+        writer.writerows(values)
 
         period = payload["label"].replace(" ", "_")
         filename = f"Violations_{period}_{datetime.now(fleet_violations.PKT):%Y%m%d_%H%M}.csv"
@@ -1169,59 +1201,7 @@ def api_export_xlsx():
         if not rep:
             return jsonify({"status": "error", "message": "Build a report first, then export it."}), 404
         payload = report_payload(p, rep)
-        rows = sorted((v for item in payload["vehicles"] for v in item["violations"]),
-                      key=lambda v: v["time_unix"])
-
-        # column, width, horizontal alignment, wrap, number format
-        columns = [
-            ("#", 6, "center", False, "0"),
-            ("Vehicle", 16, "center", False, None),
-            ("Driver", 26, "left", False, None),
-            ("Region", 16, "center", False, None),
-            ("Violation Time (PKT)", 21, "center", False, None),
-            ("Violation Type", 30, "left", False, None),
-            ("Review", 11, "center", False, None),
-            ("Continuous Drive (min)", 15, "center", False, "0.0"),
-            ("Day / Night", 11, "center", False, None),
-            ("Rest Taken (min)", 13, "center", False, "0.0"),
-            ("Speed (km/h)", 12, "center", False, "0"),
-            ("Ignition", 11, "center", False, None),
-            ("Seatbelt", 14, "center", False, None),
-            ("Odometer (km)", 14, "center", False, "#,##0.0"),
-            ("Location", 46, "left", True, None),
-            ("Latitude", 12, "center", False, "0.000000"),
-            ("Longitude", 12, "center", False, "0.000000"),
-            ("Details", 80, "left", True, None),
-        ]
-
-        values = []
-        for number, vio in enumerate(rows, start=1):
-            tel = vio.get("telemetry") or {}
-            values.append([
-                number,
-                vio.get("vehicle", "Unknown"),
-                vio.get("driver", "Unassigned"),
-                # a vehicle with no region set in Wialon is left blank, so the column filters cleanly
-                None if (vio.get("vehicle_region") or regions.UNASSIGNED) == regions.UNASSIGNED
-                else vio.get("vehicle_region"),
-                vio.get("time", "-"),
-                vio.get("type_label", vio.get("type")),
-                {"GENUINE": "Genuine", "FALSE": "False"}.get(vio.get("verdict"), "Pending"),
-                vio.get("continuous_drive_minutes"),
-                vio.get("period"),
-                vio.get("rest_minutes"),
-                tel.get("speed_kmh", vio.get("speed_kmh")),
-                ("IGN ON" if tel.get("ignition") == 1 else "IGN OFF") if tel else None,
-                tel.get("seatbelt"),
-                tel.get("odometer_km"),
-                vio.get("location", ""),
-                vio.get("lat"),
-                vio.get("lon"),
-                vio.get("details", ""),
-            ])
-
-        if not p.tenant.seatbelt_sensor:
-            columns, values = drop_column(columns, values, "Seatbelt")
+        columns, values = violation_sheet(p, payload)
         wb = Workbook()
         ws = wb.active
         ws.title = "Violations"
@@ -1235,6 +1215,20 @@ def api_export_xlsx():
         return jsonify({"status": "error", "message": user_error(e, "The file could not be created. Please try again shortly.")}), 500
 
 
+def stream_status(p, row, raised=None):
+    """The Status the inspection view shows for a telemetry row: the violation's name, or Normal. raised is
+    the type of the alert the stream was opened for, on the row it was raised at."""
+    status = row.get("status") or ""
+    if raised:
+        return p.tenant.type_labels.get(raised, raised)
+    named = re.search(r"VIOLATION \((.+)\)", status)
+    if named:
+        return named.group(1)
+    if "BREACH" in status or "EXCEEDED" in status:
+        return p.tenant.type_labels.get("FATIGUE_DRIVING", "Violation")
+    return "Violation" if "VIOLATION" in status else "Normal"
+
+
 @api_route("/export-telemetry-xlsx", methods=["GET"])
 def api_export_telemetry_xlsx():
     """
@@ -1243,7 +1237,8 @@ def api_export_telemetry_xlsx():
 
     Takes the same vehicleId/from/to as /api/vehicle-report, so it serves the stream already on screen
     straight out of the inspection cache. 'order' follows the table's Oldest/Newest first toggle;
-    'runFrom'/'runTo' bracket the continuous drive run, which fills the In Run column.
+    'runFrom'/'runTo' bracket the continuous drive run, which fills the In Run column. 'at' and 'type' are
+    the alert the stream was opened for, named in the Status column on the row it was raised at.
     """
     try:
         from openpyxl import Workbook
@@ -1263,7 +1258,14 @@ def api_export_telemetry_xlsx():
         run_to = int(run_to) if run_to.isdigit() else None
         newest_first = request.args.get("order", "asc").lower() == "desc"
 
+        at, alert_type = request.args.get("at", "").strip(), request.args.get("type", "").strip()
+        at = int(at) if at.isdigit() and alert_type in p.tenant.type_keys else None
+
         payload, _ = inspection_payload(p, vehicle_id, vehicle_name, window_from, window_to)
+        if at is not None and alert_type == seatbelt_check.TYPE and window_from is not None:
+            payload = seatbelt_view(payload, at)            # trimmed and its blips marked, as on screen
+        raised_row = (min(payload["timeline"], key=lambda r: abs(r.get("time_unix", 0) - at))
+                      if at is not None and payload["timeline"] else None)
         # the engine returns the stream newest first; the sheet follows the table's toggle
         timeline = payload["timeline"] if newest_first else list(reversed(payload["timeline"]))
 
@@ -1271,7 +1273,7 @@ def api_export_telemetry_xlsx():
             ("#", 6, "center", False, "0"),
             ("Message Time (PKT)", 21, "center", False, None),
             ("Speed (km/h)", 12, "center", False, "0.0"),
-            ("Ignition", 11, "center", False, None),
+            ("Ignition", 15, "center", False, None),
             ("Seatbelt", 14, "center", False, None),
             ("Drive / Stop Timer", 16, "center", False, None),
             ("State", 22, "left", False, None),
@@ -1293,7 +1295,7 @@ def api_export_telemetry_xlsx():
                 number,
                 row.get("time", "-"),
                 row.get("speed"),
-                "IGN ON" if row.get("ignition") == "ON" else "IGN OFF",
+                ("IGN ON" if row.get("ignition") == "ON" else "IGN OFF") + (" (blip)" if row.get("blip") else ""),
                 row.get("seatbelt"),
                 row.get("dwell_rest"),
                 row.get("state"),
@@ -1301,7 +1303,7 @@ def api_export_telemetry_xlsx():
                 row.get("location", ""),
                 row.get("lat"),
                 row.get("lon"),
-                row.get("status", ""),
+                stream_status(p, row, alert_type if row is raised_row else None),
             ])
 
         if not p.tenant.seatbelt_sensor:
@@ -3365,7 +3367,7 @@ PORTAL_HTML = """
       let url = `/api/export-telemetry-xlsx?vehicleId=${encodeURIComponent(selectedVehicleId)}` +
                 `&vehicleName=${encodeURIComponent(selectedVehicleName)}&order=${timelineOrder}`;
       if (w) {
-        url += `&from=${w.from}&to=${w.to}`;
+        url += `&from=${w.readFrom || w.from}&to=${w.to}&at=${Math.round(v.time_unix)}&type=${encodeURIComponent(v.type)}`;
         // the drive run the alert was raised on, so the sheet can flag what is context either side
         if (w.run) url += `&runFrom=${Math.round(v.time_unix) - w.run}&runTo=${Math.round(v.time_unix)}`;
       }

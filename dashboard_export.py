@@ -27,12 +27,17 @@ from collections import Counter
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.data_source import NumFmt
+from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.text import RichText
+from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from regions import ALIASES, CITIES, UNASSIGNED, city_in, group_region  # noqa: F401  (shared with the portal)
-from dashboard_data import speed_of   # the same speed the portal dashboard uses
+from dashboard_data import OVERSPEED_TYPES, build as dashboard_build, speed_of   # the portal dashboard's own figures
+from theme import UNILEVER_TOKENS
 
 # Wialon writes the region into the notification text as "Region: <name>" before the verb, sometimes with
 # no space: "CCJ-123-Region: Karachitriggered Seat Belt ...", "CCF-480 -Region: Islamabad recorded 93 km/h".
@@ -47,10 +52,27 @@ BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 REMARKS = {"GENUINE": "Genuine", "FALSE": "False"}   # portal review verdict -> Remarks column
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+NO_REGION = "No region set"                          # as the portal words it: not a region, so in no chart
+# The portal dashboard's chart colours (dashboard_page.py VERDICT_COLORS, TYPE_COLORS)
+VERDICT_TOKENS = {"Genuine": "ok", "False": "danger", "Pending": "edge2"}
+TYPE_TOKENS = {"OVERSPEED": "danger", "OVERSPEED_HIGHWAY": "warn", "OVERSPEED_MOTORWAY": "danger-deep",
+               "FATIGUE_DRIVING": "plum", "NIGHT_DRIVING": "info", "SEAT_BELT_DISCONNECTED": "teal",
+               "DELAY_DRIVER_SEAT_BELT": "coffee", "SEAT_BELT_IGNITION_OFF": "slate"}
+HIDE_ZERO = '0;-0;;'                                 # bar labels take the cells' format: no "0" on empty segments
+
+
+CHART_WIDTH = 16.6                                   # cm: nine of the Dashboard sheet's columns, half its width
+
+
+def token(name):
+    return UNILEVER_TOKENS[name].lstrip("#")
+
 
 def region_of(violation):
     """(region as written, grouped city, where it came from) for one violation. The portal attaches the
     vehicle's own region (from its Wialon record); without that, the Region tag in the alert text."""
+    if violation.get("vehicle_region") == UNASSIGNED:
+        return violation.get("vehicle_region_raw") or NO_REGION, NO_REGION, violation.get("vehicle_region_source") or "Not set in Wialon"
     if violation.get("vehicle_region"):
         return (violation.get("vehicle_region_raw") or violation["vehicle_region"],
                 violation["vehicle_region"], violation.get("vehicle_region_source") or "Vehicle record")
@@ -121,13 +143,44 @@ DATA_COLUMNS = [
 SEATBELT_COLUMN = ("Seatbelt", 14, "center", False, None)
 
 
+def horizontal_bars(chart, chart_title, position, height):
+    """A horizontal bar chart that shows what the page shows: every region name, the value axis, and
+    the number on each bar (openpyxl hides both axes unless told otherwise)."""
+    chart.title = chart_title
+    chart.title.overlay = False                      # the title above the bars, not on the top one
+    chart.height, chart.width, chart.style = height, CHART_WIDTH, 2
+    chart.type = "bar"
+    chart.gapWidth = 45
+    chart.x_axis.delete = False                      # region names
+    chart.y_axis.delete = False                      # the count scale
+    chart.x_axis.scaling.orientation = "maxMin"      # biggest region on top, as on the page
+    chart.y_axis.crosses = "max"                     # ... with the scale along the bottom
+    chart.x_axis.title = chart.y_axis.title = None
+    chart.y_axis.majorGridlines = None
+    chart.y_axis.numFmt = NumFmt(formatCode="0", sourceLinked=False)   # the scale reads 0, not the cells' blank
+    small = lambda size, bold=False: RichText(p=[Paragraph(pPr=ParagraphProperties(   # noqa: E731
+        defRPr=CharacterProperties(sz=size, b=bold)), endParaRPr=CharacterProperties(sz=size))])
+    chart.x_axis.txPr = small(800)
+    chart.y_axis.txPr = small(800)
+    chart.dataLabels = DataLabelList()
+    chart.dataLabels.showVal = True                  # the number alone: Excel adds the series and
+    chart.dataLabels.showSerName = chart.dataLabels.showCatName = False   # region name unless told not to
+    chart.dataLabels.showLegendKey = chart.dataLabels.showPercent = False
+    chart.dataLabels.position = position
+    chart.dataLabels.txPr = small(800, True)
+    return chart
+
+
 def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False):
     """payload is the portal's report_payload(); type_labels is key -> label; seatbelt adds the seat belt
     state at each violation as the Violation Data sheet's last column. Returns workbook bytes."""
     columns = DATA_COLUMNS + ([SEATBELT_COLUMN] if seatbelt else [])
     violations = sorted((v for item in payload["vehicles"] for v in item["violations"]),
                         key=lambda v: v["time_unix"])
-    labels = list(type_labels.values())
+    present = {v["type"] for v in violations}          # as on the page: only the types that occurred
+    types = [k for k in type_labels if k in present] or list(type_labels)
+    labels = [type_labels[k] for k in types]
+    figures = dashboard_build(violations, [{"key": k, "label": v} for k, v in type_labels.items()])["cards"]
     wb = Workbook()
 
     # ------------------------------------------------------------------ Violation Data
@@ -184,7 +237,9 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
                 % (rng(col), cell, rng("H"), verdict))
 
     summary = wb.create_sheet("Summary")
-    regions = [r for r, _ in Counter(region_of(v)[1] for v in violations).most_common()] or ["Unknown"]
+    by_region = Counter(region_of(v)[1] for v in violations)
+    regions = sorted(by_region, key=lambda r: (r == NO_REGION, -by_region[r], r)) or [NO_REGION]
+    named = [r for r in regions if r != NO_REGION]
     plates = [v for v, _ in Counter(v.get("vehicle", "Unknown") for v in violations).most_common(10)] or ["-"]
 
     for title, col in [("Violations by Region", 1), ("Violations by Event Type", 6),
@@ -234,12 +289,14 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
                 cell.alignment = Alignment(vertical="center",
                                            horizontal="left" if cell.column in (1, 6, 11, 17) else "center")
                 cell.border = BORDER
+                if cell.column in (7, 8, 9):
+                    cell.number_format = HIDE_ZERO
     summary.sheet_view.showGridLines = False
 
     # ------------------------------------------------------------------ Dashboard
     dash = wb.active
     dash.title = "Dashboard"
-    region_end, type_end = 2 + len(regions), 2 + len(labels)
+    region_end, type_end = 2 + max(len(named), 1), 2 + len(labels)     # vehicles with no region are in no chart
 
     title = dash.cell(row=1, column=1, value=f"{fleet_label.upper()} FLEET - DRIVER VIOLATION DASHBOARD")
     title.font = Font(name="Arial", size=20, bold=True, color=SPACE_CADET)
@@ -250,16 +307,20 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
     subtitle.font = Font(name="Arial", size=10, italic=True, color=GREY)
     dash.merge_cells("A3:R3")
 
+    # the average is over overspeed alerts alone, as on the page: not the speed at a seat belt alert
+    overspeed = ",".join('"%s"' % type_labels[k] for k in OVERSPEED_TYPES if k in type_labels) or '""'
     cards = [
         ("TOTAL EVENTS", "=COUNTA(%s)" % rng("A"), "0"),
         ("GENUINE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"GENUINE"))' % rng("H"), "0"),
         ("FALSE", '=SUMPRODUCT(--EXACT(UPPER(%s&""),"FALSE"))' % rng("H"), "0"),
         ("PENDING REVIEW", "=$A$6-$C$6-$E$6", "0"),
-        ("GENUINE %", '=IF($A$6=0,"no events",$C$6/$A$6)', "0%"),
+        ("GENUINE %", '=IF($A$6=0,"no events",$C$6/$A$6)', "0.0%"),
         ("VEHICLES INVOLVED", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("B"), rng("B"), rng("B")), "0"),
-        ("REGIONS", '=SUMPRODUCT((%s<>"")/COUNTIF(%s,%s&""))' % (rng("J"), rng("J"), rng("J")), "0"),
+        ("REGIONS", '=SUMPRODUCT((%s<>"")*(%s<>"%s")/COUNTIF(%s,%s&""))'
+         % (rng("J"), rng("J"), NO_REGION, rng("J"), rng("J")), "0"),
         ("MAX SPEED (km/h)", "=IFERROR(MAX(%s),0)" % rng("L"), "0"),
-        ("AVG O/S SPEED (km/h)", '=IFERROR(ROUND(AVERAGE(%s),1),"-")' % rng("L"), "0.0"),
+        ("AVG O/S SPEED (km/h)", '=IFERROR(ROUND(SUMPRODUCT(SUMIFS(%s,%s,{%s}))/SUMPRODUCT(COUNTIFS(%s,{%s},%s,"<>")),1),"-")'
+         % (rng("L"), rng("G"), overspeed, rng("G"), overspeed, rng("L")), "0.0"),
     ]
     for index, (label, formula, fmt) in enumerate(cards):
         col = 1 + index * 2
@@ -283,42 +344,66 @@ def build_workbook(payload, type_labels, fleet_label="Unilever", seatbelt=False)
     for col in range(1, 19):
         dash.column_dimensions[get_column_letter(col)].width = 9.5
 
-    def sized(chart, chart_title):
+    top, unset = figures["max_speed_at"], by_region.get(NO_REGION, 0)
+    note = dash.cell(row=7, column=1, value=" · ".join(filter(None, [
+        "Max speed: %s, %s, %s PKT" % (top["vehicle"], top["type"], top["time"]) if top else "",
+        "%d violation(s) from vehicles with no region set in Wialon are not in the region charts" % unset if unset else ""])))
+    note.font = Font(name="Arial", size=9, italic=True, color=GREY)
+    dash.merge_cells("A7:R7")
+
+    height = max(9.5, 0.62 * max(len(named), len(labels)) + 2.5)           # room for every name
+    below = 9 + int(height / 0.529) + 2                                    # the first row under those charts
+
+    region_chart = BarChart()
+    region_chart.add_data(Reference(summary, min_col=5, min_row=2, max_row=region_end), titles_from_data=True)
+    region_chart.set_categories(Reference(summary, min_col=1, min_row=3, max_row=region_end))
+    horizontal_bars(region_chart, "Total Violations by Region", "outEnd", height)
+    region_chart.legend = None
+    region_chart.series[0].graphicalProperties.solidFill = token("brand")
+    if named:
+        dash.add_chart(region_chart, "A9")
+
+    type_chart = BarChart()
+    type_chart.grouping, type_chart.overlap = "stacked", 100
+    type_chart.add_data(Reference(summary, min_col=7, max_col=9, min_row=2, max_row=type_end), titles_from_data=True)
+    type_chart.set_categories(Reference(summary, min_col=6, min_row=3, max_row=type_end))
+    horizontal_bars(type_chart, "Event Type - Genuine vs False", "ctr", height)
+    type_chart.legend.position, type_chart.legend.overlay = "t", False
+    for series, name in zip(type_chart.series, ("Genuine", "False", "Pending")):
+        series.graphicalProperties.solidFill = token(VERDICT_TOKENS[name])
+    dash.add_chart(type_chart, "J9")
+
+    def upright(chart, chart_title):
         chart.title = chart_title
-        chart.height, chart.width = 9.5, 17.5
-        chart.style = 2
-        chart.y_axis.title = "Violations"
+        chart.title.overlay = False
+        chart.height, chart.width, chart.style = 9.5, CHART_WIDTH, 2
+        chart.x_axis.delete = chart.y_axis.delete = False                  # openpyxl hides both otherwise
+        chart.y_axis.numFmt = NumFmt(formatCode="0", sourceLinked=False)
         return chart
 
-    by_region = sized(BarChart(), "Total Violations by Region")
-    by_region.type = "col"
-    by_region.add_data(Reference(summary, min_col=5, min_row=2, max_row=region_end), titles_from_data=True)
-    by_region.set_categories(Reference(summary, min_col=1, min_row=3, max_row=region_end))
-    dash.add_chart(by_region, "A9")
-
-    by_type = sized(BarChart(), "Event Type - Genuine vs False vs Pending")
-    by_type.type, by_type.grouping, by_type.overlap = "col", "stacked", 100
-    by_type.add_data(Reference(summary, min_col=7, max_col=9, min_row=2, max_row=type_end), titles_from_data=True)
-    by_type.set_categories(Reference(summary, min_col=6, min_row=3, max_row=type_end))
-    dash.add_chart(by_type, "J9")
-
-    hourly = sized(LineChart(), "Violations by Hour of Day")
+    hourly = upright(LineChart(), "Violations by Hour of Day")
     hourly.add_data(Reference(summary, min_col=15, min_row=2, max_row=26), titles_from_data=True)
     hourly.set_categories(Reference(summary, min_col=14, min_row=3, max_row=26))
-    dash.add_chart(hourly, "A29")
+    hourly.legend = None
+    hourly.series[0].graphicalProperties.line.solidFill = token("brand")
+    dash.add_chart(hourly, "A%d" % below)
 
-    mix = sized(BarChart(), "Region-wise Violation Mix by Event Type")
+    mix = upright(BarChart(), "Region-wise Violation Mix by Event Type")
     mix.type, mix.grouping, mix.overlap = "col", "stacked", 100
     mix.add_data(Reference(summary, min_col=18, max_col=17 + len(labels), min_row=2, max_row=region_end),
                  titles_from_data=True)
     mix.set_categories(Reference(summary, min_col=17, min_row=3, max_row=region_end))
-    dash.add_chart(mix, "J29")
+    mix.legend.position, mix.legend.overlay = "t", False                   # clear of the slanted region names
+    for series, key in zip(mix.series, types):
+        series.graphicalProperties.solidFill = token(TYPE_TOKENS.get(key, "ink3"))
+    if named:
+        dash.add_chart(mix, "J%d" % below)
 
     dash.sheet_view.showGridLines = False
-    dash.print_area = "A1:R48"
+    dash.print_area = "A1:R%d" % (below + 19)
     dash.page_setup.orientation = "landscape"
     dash.page_setup.fitToWidth = 1
-    dash.page_setup.fitToHeight = 0
+    dash.page_setup.fitToHeight = 1
     dash.sheet_properties.pageSetUpPr.fitToPage = True
 
     stream = io.BytesIO()
@@ -375,7 +460,6 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
     """payload: report_payload(); types: the tenant's violation_types; fleet: fleet_status_payload().
     Sheets: Dashboard, Reporting, Not Reporting, Violation Data, Summary. Returns workbook bytes."""
     import time
-    from dashboard_data import build as dashboard_build
 
     violations = sorted((v for item in payload["vehicles"] for v in item["violations"]),
                         key=lambda v: v["time_unix"])
@@ -383,7 +467,7 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
     c = dash_data["cards"]
     counts = Counter(v.get("vehicle_id") for v in violations)
     now = time.time()
-    unassigned_label = lambda r: "No region set" if r == UNASSIGNED else r     # noqa: E731
+    unassigned_label = lambda r: NO_REGION if r == UNASSIGNED else r     # noqa: E731
 
     every = [dict(v, region=unassigned_label(r["region"])) for r in fleet.get("by_region", [])
              for v in r.get("vehicles", [])]
@@ -503,43 +587,12 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
 
     height = max(9.5, 0.62 * max(len(named_fleet), len(named_vio), 1) + 2.5)   # room for every region name
 
-    def bars(chart, chart_title, position):
-        """A horizontal bar chart that shows what the page shows: every region name, the value axis, and
-        the number on each bar (openpyxl hides both axes unless told otherwise)."""
-        from openpyxl.chart.label import DataLabelList
-        from openpyxl.chart.text import RichText
-        from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
-        chart.title = chart_title
-        chart.title.overlay = False                      # the title above the bars, not on the top one
-        chart.height, chart.width, chart.style = height, 17.5, 2
-        chart.type = "bar"
-        chart.gapWidth = 45
-        chart.x_axis.delete = False                      # region names
-        chart.y_axis.delete = False                      # the count scale
-        chart.x_axis.scaling.orientation = "maxMin"      # biggest region on top, as on the page
-        chart.y_axis.crosses = "max"                     # ... with the scale along the bottom
-        chart.x_axis.title = chart.y_axis.title = None
-        chart.y_axis.majorGridlines = None
-        from openpyxl.chart.data_source import NumFmt
-        chart.y_axis.numFmt = NumFmt(formatCode="0", sourceLinked=False)   # the scale reads 0, not the cells' blank
-        small = lambda size, bold=False: RichText(p=[Paragraph(pPr=ParagraphProperties(   # noqa: E731
-            defRPr=CharacterProperties(sz=size, b=bold)), endParaRPr=CharacterProperties(sz=size))])
-        chart.x_axis.txPr = small(800)
-        chart.y_axis.txPr = small(800)
-        chart.dataLabels = DataLabelList()
-        chart.dataLabels.showVal = True                  # the number alone: Excel adds the series and
-        chart.dataLabels.showSerName = chart.dataLabels.showCatName = False   # region name unless told not to
-        chart.dataLabels.showLegendKey = chart.dataLabels.showPercent = False
-        chart.dataLabels.position = position
-        chart.dataLabels.txPr = small(800, True)
-        return chart
-
     fleet_chart = BarChart()
     fleet_chart.grouping, fleet_chart.overlap = "stacked", 100
     fleet_chart.add_data(Reference(summary, min_col=2, max_col=3, min_row=2, max_row=max(fleet_end, 3)),
                          titles_from_data=True)
     fleet_chart.set_categories(Reference(summary, min_col=1, min_row=3, max_row=max(fleet_end, 3)))
-    bars(fleet_chart, "Reporting Fleet by Region", "ctr")
+    horizontal_bars(fleet_chart, "Reporting Fleet by Region", "ctr", height)
     fleet_chart.legend.position = "t"                 # below the title, clear of the scale
     fleet_chart.legend.overlay = False                # its own room, not on the first bar
     fleet_chart.series[0].graphicalProperties.solidFill = "1F7A4D"
@@ -549,7 +602,7 @@ def build_fleet_workbook(payload, types, fleet, fleet_label="SOS", max_plausible
     vio_chart = BarChart()
     vio_chart.add_data(Reference(summary, min_col=7, min_row=2, max_row=max(vio_end, 3)), titles_from_data=True)
     vio_chart.set_categories(Reference(summary, min_col=6, min_row=3, max_row=max(vio_end, 3)))
-    bars(vio_chart, "Violations by Region", "outEnd")
+    horizontal_bars(vio_chart, "Violations by Region", "outEnd", height)
     vio_chart.legend = None
     vio_chart.series[0].graphicalProperties.solidFill = "8C1D18"
     dash.add_chart(vio_chart, "J9")
