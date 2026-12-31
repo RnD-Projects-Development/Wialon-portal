@@ -10,6 +10,7 @@ The sample's Metadata sheet (the vehicle master) is left out: the Dashboard tabl
 Colours, fonts, number formats and column widths follow sample/FFC_Fleet_Safety_Dashboard_03-Nov-2026.xlsx.
 """
 import io
+from copy import copy
 from datetime import datetime, timedelta
 
 from openpyxl import Workbook
@@ -285,6 +286,7 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
     al = wb.create_sheet("Audit_Logs")
     _band(al, 1, f"Audit Logs - {(period_name(d_from, d_to) + ' Report').strip()} ({period})", NAVY, 14, "FFFFFF")
     _header_row(al, 3, ["device_name", "time", "message", "speed", "latitude", "longitude", "location"])
+    looks = {}
     for r, e in enumerate(evs, start=4):
         try:
             when = datetime.fromisoformat(str(e["event_time"]).replace("T", " ")[:19])
@@ -295,12 +297,16 @@ def build_daily_report_xlsx(customer, d_from, d_to, rows, summary, events, title
                 f'=HYPERLINK("https://maps.google.com/maps?q={lat},{lon}", "View Location")' if lat is not None and lon is not None else ""]
         for c, v in enumerate(vals, start=1):
             cell = al.cell(row=r, column=c, value=v)
-            cell.font = Font(name="Calibri", color=_argb(LINK), underline="single") if c == 7 else Font(name="Calibri")
-            cell.alignment = CENTER
+            look = (c, isinstance(v, datetime))
+            if look not in looks:       # a month has 25,000+ rows: each kind of cell is styled once, then copied
+                cell.font = Font(name="Calibri", color=_argb(LINK), underline="single") if c == 7 else Font(name="Calibri")
+                cell.alignment = CENTER
+                if look == (2, True):
+                    cell.number_format = "yyyy-mm-dd h:mm:ss"
+                looks[look] = copy(cell._style)
+            cell._style = copy(looks[look])
             if c == 1 and v in dash_row and audit_row[v] == r:   # first row only: Excel allows 65,530 links a sheet
                 _link(cell, "Dashboard", f"A{dash_row[v]}", "Back to this vehicle on the dashboard")
-            if c == 2 and isinstance(v, datetime):
-                cell.number_format = "yyyy-mm-dd h:mm:ss"
     for col, width in (("A", 14), ("B", 27.4), ("C", 39), ("D", 9), ("E", 14), ("F", 14), ("G", 15)):
         al.column_dimensions[col].width = width
 

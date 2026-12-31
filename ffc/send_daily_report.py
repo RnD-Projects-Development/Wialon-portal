@@ -1,11 +1,11 @@
-"""Send the fleet-safety e-mails by hand (one e-mail per group; both groups unless --group is given), from the portal folder (the daily ones go out automatically after the nightly archive).
+"""Send the fleet-safety e-mail by hand (one e-mail; both groups unless --group is given), from the portal folder (the daily ones go out automatically after the nightly archive).
 
     python -m ffc.send_daily_report                       # yesterday, management + staff
     python -m ffc.send_daily_report --date 2026-11-03
     python -m ffc.send_daily_report --date yesterday --group management
     python -m ffc.send_daily_report --from 2026-10-28 --to 2026-11-03 --group staff --to-email x@y.com
 
-Exit code is non-zero if any group failed to send.
+Exit code is non-zero if it failed to send.
 """
 import argparse
 import sys
@@ -44,21 +44,21 @@ def main():
         db = dbm.get_db()
         customer = app.config["CUSTOMER_NAME"]
         to, cc = (args.to_email, []) if args.to_email else (emailer.report_to(), emailer.report_cc())
-        failed = 0
-        for g in groups:   # one e-mail per group, as at night
-            if args.dry_run:
-                rep = emailer.build_report(db, customer, g, d_from, d_to)
-                s = rep["summary"]
-                print(f"[dry-run] {rep['subject']}: {s['total_vehicles']} vehicles, {s['total_violations']} violations, "
-                      f"attachment {rep['filename']} ({len(rep['xlsx'])//1024} KB) -> To: {', '.join(to)}"
-                      + (f" · CC: {', '.join(cc)}" if cc else ""))
-                continue
-            # --to-email sends to those addresses only, as a manual send
-            ok, detail = emailer.send_report(db, customer, g, d_from, d_to, to, cc,
-                                             kind=("manual:" + g) if args.to_email else g)
-            print(f"{g}: {detail}")
-            failed += 0 if ok else 1
-    sys.exit(1 if failed else 0)
+        # one e-mail, as at night: a single day for both groups carries the non-reporting vehicles too
+        nightly = set(groups) == set(emailer.DAILY_GROUPS)
+        silent = nightly and d_from == d_to and emailer.scheduled_on(db)
+        if args.dry_run:
+            rep = emailer.build_report(db, customer, groups, d_from, d_to, non_reporting=silent)
+            s = rep["summary"]
+            print(f"[dry-run] {rep['subject']}: {s['total_vehicles']} vehicles, {s['total_violations']} violations, attachments "
+                  + ", ".join(f"{name} ({len(data)//1024} KB)" for data, name in rep["attachments"])
+                  + f" -> To: {', '.join(to)}" + (f" · CC: {', '.join(cc)}" if cc else ""))
+            return
+        # --to-email sends to those addresses only, as a manual send
+        kind = "manual:" + "+".join(groups) if args.to_email else emailer.NIGHTLY if nightly else groups[0]
+        ok, detail = emailer.send_report(db, customer, groups, d_from, d_to, to, cc, kind=kind, non_reporting=silent)
+        print(detail)
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

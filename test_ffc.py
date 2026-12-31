@@ -228,7 +228,36 @@ class Switches(unittest.TestCase):
         with mock.patch.object(dbm, "get_setting", side_effect=lambda _db, key, default="": stored.get(key, default)), \
                 mock.patch.object(emailer, "_log_count", return_value=0), mock.patch.object(emailer, "_archived", return_value=True):
             due = emailer.due_scheduled(None, date(2026, 12, 31))
-        self.assertEqual([d[0] for d in due], ["nonreporting", "fortnight:management", "fortnight:staff", "monthly:management", "monthly:staff"])
+            mid = emailer.due_scheduled(None, date(2027, 1, 15))
+        self.assertEqual(due, [("monthly", "2026-12-01", "2026-12-31")])          # one e-mail, the fortnight inside it
+        self.assertEqual(mid, [("fortnight", "2027-01-01", "2027-01-15")])
+
+    def nightly(self, done, on="1"):
+        """What send_daily_if_due hands to send_report when the groups in `done` have gone out."""
+        emailer._last_attempt.clear()
+        with mock.patch.object(dbm, "get_setting", return_value=on), mock.patch.object(dbm, "set_setting"), \
+                mock.patch.object(emailer, "config_problem", return_value=None), mock.patch.object(emailer, "_claim", return_value=True), \
+                mock.patch.object(emailer, "_release"), mock.patch.object(emailer, "_groups_sent", return_value=set(done)), \
+                mock.patch.object(emailer, "send_report", return_value=(True, "Sent")) as send:
+            emailer.send_daily_if_due(mock.Mock(), "FFC", DAY)
+        emailer._last_attempt.clear()
+        return [(c.args[2], c.kwargs["kind"], c.kwargs["non_reporting"]) for c in send.call_args_list]
+
+    def test_the_night_is_one_mail(self):
+        self.assertEqual(self.nightly([]), [(["management", "staff"], "daily", True)])
+        self.assertEqual(self.nightly([], on="0"), [(["management", "staff"], "daily", False)])
+        self.assertEqual(self.nightly(["management"]), [(["staff"], "staff", True)])
+        self.assertEqual(self.nightly(["management", "staff"]), [])
+
+    def test_the_months_mail_carries_its_last_fortnight(self):
+        emailer._last_attempt.clear()
+        with mock.patch.object(emailer, "config_problem", return_value=None), mock.patch.object(emailer, "_claim", return_value=True), \
+                mock.patch.object(emailer, "_release"), mock.patch.object(emailer, "_log_count", return_value=0), \
+                mock.patch.object(emailer, "send_report", return_value=(True, "Sent")) as send:
+            emailer.send_scheduled(None, "FFC", "monthly", "2026-12-01", "2026-12-31")
+            emailer.send_scheduled(None, "FFC", "fortnight", "2027-01-01", "2027-01-15")
+        emailer._last_attempt.clear()
+        self.assertEqual([c.kwargs["also"] for c in send.call_args_list], [[("2026-12-16", "2026-12-31")], []])
 
     def test_no_jobs_in_a_development_run(self):
         import ffc

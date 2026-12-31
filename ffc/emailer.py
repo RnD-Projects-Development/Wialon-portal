@@ -1,6 +1,7 @@
-"""Report e-mails. Every night: the daily report, one per fleet group (Management, then Staff / Pool), and the list
-of non-reporting vehicles. On the 16th and the 1st: the fortnight just ended. On the 1st: the month. All but
-the daily report wait for an admin to switch them on (Users tab), as does each vehicle user's own daily and monthly report (see "vehicle users" below).
+"""Report e-mails. Every night ONE e-mail: the daily report, Management then Staff / Pool, and the list of
+non-reporting vehicles. On the 16th and the 1st one more: the fortnight just ended, and on the 1st the month
+with it. The list and that second e-mail wait for an admin to switch them on (Users tab), as does each vehicle
+user's own daily and monthly report (see "vehicle users" below).
 
 Everything comes from the portal's .env (re-read at every send, so a corrected password needs no restart; .env wins
 over the process environment), nothing from the database:
@@ -11,15 +12,13 @@ over the process environment), nothing from the database:
     FFC_REPORT_CC     - comma-separated: its CC line (optional)
     FFC_BASE_URL      - public URL of the dashboard, used for links in the mail
 
-Each group's report is ONE e-mail: To + CC as above, that group's summary in the body and its Excel file
-attached, so two messages a night. (Until 2026-11-16 every address got its own copy of each group's report,
-eight messages a night, which ran into the Exchange server's per-minute sending limit; 2026-11-16 to
-2026-11-19 both groups went out together as one e-mail.)
+Each e-mail goes to To + CC as above, with every part's summary in the body and an Excel file per part. (Until
+2026-11-16 every address got its own copy of each group's report, eight messages a night, which ran into the
+Exchange server's per-minute sending limit; 2026-11-20 to 2026-12-30 every report was an e-mail of its own.)
 
 A worker thread of its own (start_worker) mails yesterday's report once the nightly Trakker archive has
 stored that day, just after 00:00 PKT. It is separate from the archive thread so a slow or unreachable
-mail server never holds the archive up. Each e-mail is one report_log row, under its group's name; a group
-that failed is retried on its own, without re-sending the one that went out. A day that could not be sent
+mail server never holds the archive up. Each e-mail is one report_log row. A day that could not be sent
 (mail server unreachable, PC off) is retried every RETRY_SEC and caught up later, as long as it is within
 the last CATCHUP_DAYS. The dashboard's Send button logs as a manual send, which never counts as the
 nightly one.
@@ -44,13 +43,13 @@ from .report import build_daily_report_xlsx, build_list_xlsx, period_name
 # the portal's .env, one folder up: the SMTP settings are shared with it
 ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 DAILY_GROUPS = ("management", "staff")
-NIGHTLY = "daily"                    # report_log.fleet_group of the combined nightly e-mail (2026-11-16 to 11-19);
-                                     # nightly rows are now the group's name, manual ones "manual:<group>"
+NIGHTLY = "daily"                    # report_log.fleet_group of the nightly e-mail; a group's name when it carried
+                                     # that group alone (2026-11-20 to 12-30), "manual:<groups>" when sent by hand
 SENT_KEY = "DAILY_REPORT_SENT_FOR"   # settings row: last day whose daily e-mail went out
 START_KEY = "DAILY_REPORT_START"     # settings row: first day the automatic send is responsible for
 PERIOD_CATCHUP_DAYS = 7              # the same for a fortnight or a month
-NON_REPORTING = "nonreporting"       # report_log kinds of the other scheduled mails: this, "fortnight:<group>",
-                                     # "monthly:<group>", "user:daily", "user:monthly"
+NON_REPORTING = "nonreporting"       # report_log kind of the list while it was an e-mail of its own (until 2026-12-30).
+                                     # The others: "fortnight", "monthly" (month and fortnight), "user:daily", "user:monthly"
 SCHEDULED_KEY = "SCHEDULED_REPORTS_ENABLED"      # settings row: "1" once an admin switches them on (Users tab)
 SCHEDULED_START_KEY = "SCHEDULED_REPORT_START"   # settings row: first day those are responsible for
 CATCHUP_DAYS = 3                     # a missed day is still sent if it is one of the last 3 days
@@ -202,23 +201,35 @@ def _section(db, customer, group, d_from, d_to, regs=None):
             "xlsx": xlsx.getvalue(), "filename": fname}
 
 
-def build_report(db, customer, groups, d_from, d_to, regs=None):
-    """Everything one e-mail needs: subject, html body, and one Excel attachment per group.
+def build_report(db, customer, groups, d_from, d_to, regs=None, also=(), non_reporting=False):
+    """Everything one e-mail needs: subject, html body, and one Excel attachment per part.
     groups: one group name, or several (the nightly e-mail: Management and Staff / Pool).
+    also: more periods, [(first day, last day)] inside this one, reported after it (the month's last fortnight).
+    non_reporting: add the list of vehicles out of contact at the end of the last day.
     regs: a vehicle user's own registrations. That report must hold nothing about any other vehicle."""
     groups = [groups] if isinstance(groups, str) else list(groups)
-    sections = [_section(db, customer, g, d_from, d_to, regs) for g in groups]
+    sections = []
+    for a, b in [(d_from, d_to), *also]:
+        for g in groups:
+            s = _section(db, customer, g, a, b, regs)
+            s["title"] = f"{period_name(a, b)} · {s['group_label']} · {_fmt(a)} to {_fmt(b)}" if also else s["group_label"]
+            sections.append(s)
+    main = sections[:len(groups)]            # the totals are the first period's: the others lie inside it
+    silent = build_non_reporting(db, customer, d_to) if non_reporting else None
+    attachments = [(s["xlsx"], s["filename"]) for s in sections] + (silent["attachments"] if silent else [])
     unregistered = [] if regs is not None else [r["reg_no"] for r in dbm.vehicle_day_rows(db, d_from, d_to, group="all") if r["unregistered"]]
     period = _fmt(d_from) if d_from == d_to else f"{_fmt(d_from)} to {_fmt(d_to)}"
-    title = " & ".join(s["group_label"] for s in sections)
-    heading = f"{period_name(d_from, d_to)} Fleet Safety Report".strip()
+    title = " & ".join(s["group_label"] for s in main)
+    names = [period_name(a, b) for a, b in [(d_from, d_to), *also]]
+    heading = f"{' and '.join(n for n in names if n)} Fleet Safety Report".strip()
     html = render_template("email_report.html", customer=customer, heading=heading, for_user=regs is not None, sections=sections, title_label=title,
                            period=period, unregistered=unregistered, base_url=smtp_config()["base_url"],
-                           d_from=d_from, d_to=d_to, event_labels=dbm.EVENT_LABELS)
-    total = {"total_violations": sum(s["summary"]["total_violations"] for s in sections),
-             "total_vehicles": sum(s["summary"]["total_vehicles"] for s in sections)}
+                           d_from=d_from, d_to=d_to, event_labels=dbm.EVENT_LABELS,
+                           silent=silent, files=len(attachments))
+    total = {"total_violations": sum(s["summary"]["total_violations"] for s in main),
+             "total_vehicles": sum(s["summary"]["total_vehicles"] for s in main)}
     return {"subject": f"{customer} – {heading} ({title}) – {period}", "html": html,
-            "attachments": [(s["xlsx"], s["filename"]) for s in sections], "sections": sections,
+            "attachments": attachments, "sections": sections, "silent": silent,
             "summary": sections[0]["summary"] if len(sections) == 1 else total,
             # single-group callers (the dashboard's Excel download) still get these two directly
             "xlsx": sections[0]["xlsx"], "filename": sections[0]["filename"], "label": title}
@@ -320,7 +331,7 @@ def send_email(to, cc, subject, html, attachments=(), cfg=None, sleep=time.sleep
             sleep(RATE_WAIT_SEC)       # the limit is per minute: wait it out, then try again
 
 
-def send_report(db, customer, groups, d_from, d_to, to, cc=(), kind=NIGHTLY):
+def send_report(db, customer, groups, d_from, d_to, to, cc=(), kind=NIGHTLY, also=(), non_reporting=False):
     """Build the report for `groups` and mail it as one e-mail (To + CC). One report_log row, under
     kind (NIGHTLY, or "manual:..." for the Send button). Returns (ok, detail); ok when the mail server took
     it for at least the To line."""
@@ -329,8 +340,10 @@ def send_report(db, customer, groups, d_from, d_to, to, cc=(), kind=NIGHTLY):
     who = "To: " + ", ".join(to) + (" · CC: " + ", ".join(cc) if cc else "")
     if not to:
         return False, "No To address: set FFC_REPORT_TO in .env."
-    rep = build_report(db, customer, groups, d_from, d_to)
+    rep = build_report(db, customer, groups, d_from, d_to, also=also, non_reporting=non_reporting)
     note = f"{rep['summary']['total_violations']} violations, {rep['summary']['total_vehicles']} vehicles"
+    if rep["silent"]:
+        note += f" · {rep['silent']['count']} not reporting"
     return _deliver(db, kind, d_from, d_to, to, cc, who, rep["subject"], rep["html"], rep["attachments"], note)
 
 
@@ -360,14 +373,13 @@ def _deliver(db, kind, d_from, d_to, to, cc, who, subject, html, attachments, no
 def log_label(kind):
     """How a report_log row's kind reads on the Users tab."""
     if kind == NIGHTLY:
-        return "Nightly report (both groups)"
+        return "Nightly report"
     if kind in DAILY_GROUPS:
         return "Nightly · " + dbm.FLEET_GROUPS[kind]["label"]
     if kind == NON_REPORTING:
         return "Non-reporting vehicles"
-    for prefix, name in (("fortnight:", "Fortnightly"), ("monthly:", "Monthly")):
-        if kind.startswith(prefix):
-            return f"{name} · " + dbm.FLEET_GROUPS[kind[len(prefix):]]["label"]
+    if kind in ("fortnight", "monthly"):
+        return "Fortnightly report" if kind == "fortnight" else "Monthly and fortnightly report"
     if kind.startswith("manual:"):
         return "Sent by hand · " + " & ".join(dbm.FLEET_GROUPS.get(g, {"short": g})["short"] for g in kind[7:].split("+"))
     return dbm.FLEET_GROUPS[kind]["label"] if kind in dbm.FLEET_GROUPS else kind
@@ -392,8 +404,8 @@ def _release(db, key):
 
 
 def _groups_sent(db, day):
-    """The groups whose nightly report for `day` went out: each group's own e-mail, or (2026-11-16 to 11-19)
-    the one e-mail that carried both. Manual sends never count."""
+    """The groups whose nightly report for `day` went out: in the one e-mail that carries both, or (2026-11-20 to
+    12-30) in an e-mail of the group's own. Manual sends never count."""
     rows = {r["fleet_group"] for r in db.execute(
         "SELECT DISTINCT fleet_group FROM report_log WHERE date_from = ? AND date_to = ? AND status = 'sent'",
         (day, day)).fetchall()}
@@ -401,13 +413,13 @@ def _groups_sent(db, day):
 
 
 def _sent_already(db, day):
-    """Whether both of `day`'s nightly e-mails went out."""
+    """Whether `day`'s nightly report went out, for both groups."""
     return _groups_sent(db, day) == set(DAILY_GROUPS)
 
 
 def send_daily_if_due(db, customer, day):
-    """Mail `day`'s two reports, Management then Staff / Pool, each its own e-mail, skipping one that went
-    out already. Returns None when nothing was tried, else (ok, detail)."""
+    """Mail `day`'s report as one e-mail: Management, Staff / Pool and the non-reporting vehicles (when switched
+    on), leaving out a group that went out already. Returns None when nothing was tried, else (ok, detail)."""
     if time.time() - _last_attempt.get(day, 0) < RETRY_SEC:
         return None
     _last_attempt[day] = time.time()
@@ -417,22 +429,19 @@ def send_daily_if_due(db, customer, day):
     key = f"DAILY_REPORT_CLAIM_{NIGHTLY}_{day}"
     if not _claim(db, key):
         return True, "being sent by another process"
-    results = []
     try:
         done = _groups_sent(db, day)   # read after taking the lock, so a send that just finished is seen
-        for group in DAILY_GROUPS:
-            if group in done:
-                continue
-            ok, detail = send_report(db, customer, group, day, day, report_to(), report_cc(), kind=group)
-            results.append((ok, f"{dbm.FLEET_GROUPS[group]['short']}: {detail}"))
+        groups = [g for g in DAILY_GROUPS if g not in done]
+        if not groups:
+            return True, "already sent"
+        ok, detail = send_report(db, customer, groups, day, day, report_to(), report_cc(),
+                                 kind=NIGHTLY if not done else groups[0], non_reporting=scheduled_on(db))
     finally:
         _release(db, key)
-    if not results:
-        return True, "already sent"
     if _sent_already(db, day) and day > dbm.get_setting(db, SENT_KEY, ""):
         dbm.set_setting(db, SENT_KEY, day)
         db.commit()
-    return all(ok for ok, _ in results), " · ".join(d for _, d in results)
+    return ok, detail
 
 
 def _due_days(db):
@@ -495,7 +504,7 @@ def _log_count(db, kind, d_from, d_to, status, who=None):
 
 
 def build_non_reporting(db, customer, day):
-    """The list of vehicles out of contact for 24 hours at the end of `day`."""
+    """The list of vehicles out of contact for 24 hours at the end of `day`: a part of the nightly e-mail."""
     end = datetime.fromisoformat(day) + timedelta(days=1)
     rows = trakker_archive.deduce_status(dbm.vehicle_day_rows(db, day, day), day)
     silent = sorted((r for r in rows if r["reporting_status"] == dbm.NOT_REPORTING), key=lambda r: (r["last_reported"], r["reg_no"]))
@@ -513,12 +522,9 @@ def build_non_reporting(db, customer, day):
     intro = (f"{n} of {len(rows)} vehicles were not reporting at the end of {_fmt(day)}: their trackers had been out of contact for 24 hours or more."
              if n else f"All vehicles with a known status were reporting at the end of {_fmt(day)}.")
     note = "Status not known (Trakker could not be reached): " + ", ".join(unknown) + "." if unknown else ""
-    html = render_template("email_notice.html", customer=customer, heading="Non-reporting vehicles", intro=intro,
-                           headers=headers, table=mail, note=note)
     files = [(build_list_xlsx("Non-reporting", f"{customer} - Non-reporting vehicles", f"Report Date: {_fmt(day)}", headers, sheet,
                               (18, 32, 26, 24, 20, 13, 16)), f"FFC_Non_Reporting_Vehicles_{day}.xlsx")] if n else []
-    return {"subject": f"{customer} – Non-reporting vehicles ({n}) – {_fmt(day)}", "html": html, "attachments": files,
-            "note": f"{n} not reporting, {len(rows)} vehicles"}
+    return {"count": n, "intro": intro, "headers": headers, "table": mail, "note": note, "attachments": files}
 
 
 def scheduled_on(db):
@@ -536,13 +542,12 @@ def save_scheduled(db, on):
 
 
 def due_scheduled(db, yesterday):
-    """[(kind, first day, last day)] of the non-reporting lists, fortnightly and monthly reports to send now."""
+    """[(kind, first day, last day)] of the fortnightly and monthly reports to send now: one e-mail for each day a
+    period ends. The month's carries its last fortnight too, so that one is not due by itself."""
     if not scheduled_on(db):
         return []
     start = dbm.get_setting(db, SCHEDULED_START_KEY, "") or yesterday.isoformat()
-    wanted = [(NON_REPORTING, d.isoformat(), d.isoformat()) for d in _recent(yesterday, CATCHUP_DAYS, start)]
-    for d in _recent(yesterday, PERIOD_CATCHUP_DAYS, start):
-        wanted += [(f"{kind}:{g}", a, b) for kind, a, b in periods_ending(d) for g in DAILY_GROUPS]
+    wanted = [periods_ending(d)[-1] for d in _recent(yesterday, PERIOD_CATCHUP_DAYS, start) if periods_ending(d)]
     return [w for w in wanted if not _log_count(db, *w, "sent") and _archived(db, w[1], w[2])]
 
 
@@ -561,12 +566,8 @@ def send_scheduled(db, customer, kind, d_from, d_to):
     try:
         if _log_count(db, kind, d_from, d_to, "sent"):
             return True, "already sent"
-        if kind != NON_REPORTING:
-            return send_report(db, customer, kind.split(":")[1], d_from, d_to, report_to(), report_cc(), kind=kind)
-        to, cc = report_to(), report_cc()
-        rep = build_non_reporting(db, customer, d_from)
-        who = "To: " + ", ".join(to) + (" · CC: " + ", ".join(cc) if cc else "")
-        return _deliver(db, kind, d_from, d_to, to, cc, who, rep["subject"], rep["html"], rep["attachments"], rep["note"])
+        also = [(a, b) for k, a, b in periods_ending(date.fromisoformat(d_to)) if k != kind]
+        return send_report(db, customer, DAILY_GROUPS, d_from, d_to, report_to(), report_cc(), kind=kind, also=also)
     finally:
         _release(db, key)
 

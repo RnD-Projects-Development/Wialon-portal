@@ -1,0 +1,13 @@
+  {# headers + table (rows of text, or {href, text}): shared by the report and notice e-mails #}
+  {% if table %}
+  <tr><td style="padding:8px 20px;">
+    <table width="100%" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
+      <tr style="background:#2c2c2a;color:#fff;">{% for h in headers %}<th align="left">{{ h }}</th>{% endfor %}</tr>
+      {% for row in table %}
+      <tr style="border-bottom:1px solid #e1e0d9;{% if loop.index is even %}background:#fafaf8;{% endif %}">
+        {% for cell in row %}<td>{% if cell is mapping %}<a href="{{ cell.href }}" style="color:#c8102e;">{{ cell.text }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+  </td></tr>
+  {% endif %}

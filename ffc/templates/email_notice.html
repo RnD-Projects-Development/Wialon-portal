@@ -1,4 +1,4 @@
-{# A short table by e-mail: the non-reporting vehicles list, and a vehicle user's violation alerts #}
+{# A short table by e-mail: a vehicle user's violation alerts #}
 <!doctype html>
 <html><head><meta charset="utf-8"><title>{{ heading }}</title></head>
 <body style="margin:0;padding:0;background:#f4f4f1;font-family:Segoe UI,Arial,sans-serif;color:#0b0b0b;">
@@ -13,18 +13,7 @@
     <div style="font-size:18px;font-weight:700;">{{ heading }}</div>
     <div style="font-size:13px;color:#52514e;">{{ intro }}</div>
   </td></tr>
-  {% if table %}
-  <tr><td style="padding:8px 20px;">
-    <table width="100%" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
-      <tr style="background:#2c2c2a;color:#fff;">{% for h in headers %}<th align="left">{{ h }}</th>{% endfor %}</tr>
-      {% for row in table %}
-      <tr style="border-bottom:1px solid #e1e0d9;{% if loop.index is even %}background:#fafaf8;{% endif %}">
-        {% for cell in row %}<td>{% if cell is mapping %}<a href="{{ cell.href }}" style="color:#c8102e;">{{ cell.text }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}
-      </tr>
-      {% endfor %}
-    </table>
-  </td></tr>
-  {% endif %}
+  {% include "_email_table.html" %}
   {% if note %}<tr><td style="padding:8px 20px 14px;font-size:12px;color:#52514e;">{{ note }}</td></tr>{% endif %}
   <tr><td style="background:#f4f4f1;border-top:1px solid #e1e0d9;padding:10px 20px;font-size:11px;color:#6b6963;">
     <i>{{ disclaimer }}<a href="mailto:{{ kam_email }}" style="color:#c8102e;">{{ kam_email }}</a>.</i>

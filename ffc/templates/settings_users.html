@@ -72,7 +72,7 @@
     {% else %}<span class="badge text-bg-success">live</span>{% endif %}
   </div>
   <form class="card-body small" method="post" action="{{ url_for('user_mail_save') }}">
-    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="scheduled" value="1" id="umSched" {% if um.scheduled %}checked{% endif %}><label class="form-check-label" for="umSched"><b>Management extras</b>: daily non-reporting vehicles, fortnightly and monthly reports, to the daily report's recipients</label></div>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="scheduled" value="1" id="umSched" {% if um.scheduled %}checked{% endif %}><label class="form-check-label" for="umSched"><b>Management extras</b>: non-reporting vehicles in the daily e-mail, and one more e-mail with the fortnightly report on the 16th and the monthly and fortnightly on the 1st</label></div>
     <div class="fw-semibold mt-3 mb-1">Vehicle users</div>
     <p class="text-muted mb-2">Each person gets e-mails about their own vehicles only, at the address on the Vehicles page. {{ um.people }} address{{ '' if um.people == 1 else 'es' }} on file; {{ um.without }} of {{ um.vehicles }} active vehicles have none.</p>
     <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="reports" value="1" id="umReports" {% if um.reports %}checked{% endif %}><label class="form-check-label" for="umReports"><b>Reports</b>: daily, and monthly on the 1st</label></div>

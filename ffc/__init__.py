@@ -555,18 +555,11 @@ def create_app(test_config=None, start_jobs=True):
     def email_preview():
         db = dbm.get_db()
         d_from, d_to, _ = resolve_range()
-        # "All" shows both nightly e-mails, Management then Staff / Pool, one under the other
+        # "All" shows the e-mail as it goes out at night, with the non-reporting vehicles when those are switched on
         group = current_group()
-        if group != "all":
-            return emailer.build_report(db, app.config["CUSTOMER_NAME"], group, d_from, d_to)["html"]
-        from html import escape
-        parts = []
-        for g in emailer.DAILY_GROUPS:
-            rep = emailer.build_report(db, app.config["CUSTOMER_NAME"], g, d_from, d_to)
-            parts.append(f'<h3 style="font:600 14px Segoe UI,Arial;margin:18px 16px 6px;color:#52514e">'
-                         f'E-mail {len(parts) + 1} of {len(emailer.DAILY_GROUPS)} · {escape(rep["subject"])}</h3>'
-                         f'<iframe srcdoc="{escape(rep["html"], quote=True)}" style="width:100%;height:1100px;border:0"></iframe>')
-        return "<!doctype html><meta charset='utf-8'><body style='margin:0;background:#e9e8e3'>" + "".join(parts)
+        groups = emailer.DAILY_GROUPS if group == "all" else group
+        return emailer.build_report(db, app.config["CUSTOMER_NAME"], groups, d_from, d_to,
+                                    non_reporting=group == "all" and d_from == d_to and emailer.scheduled_on(db))["html"]
 
     @app.route("/email/send", methods=["POST"])
     @auth.admin_required
@@ -580,7 +573,7 @@ def create_app(test_config=None, start_jobs=True):
         if bad:
             flash(f"Not a valid e-mail address: {', '.join(bad)}. Nothing was sent.", "danger")
             return redirect(request.referrer or url_for("dashboard"))
-        # One e-mail per ticked group, as at night. To: only the typed addresses, unless "also the regular
+        # One e-mail with the ticked groups, as at night. To: only the typed addresses, unless "also the regular
         # recipients" is ticked (then their To and CC lines are added): they already get every day's report
         # at night, so a manual send should not mail them again by default.
         regular = request.form.get("regular") == "1"
@@ -597,15 +590,14 @@ def create_app(test_config=None, start_jobs=True):
         def run():
             with app.app_context():
                 try:
-                    for g in groups:
-                        emailer.send_report(dbm.get_db(), customer, g, d_from, d_to, to, cc, kind="manual:" + g)
+                    emailer.send_report(dbm.get_db(), customer, groups, d_from, d_to, to, cc, kind="manual:" + "+".join(groups))
                 except Exception as exc:  # noqa: BLE001
                     app.logger.warning("Manual report send failed: %s", exc)
                 finally:
                     dbm.close_db()
         threading.Thread(target=run, name="manual-report-send", daemon=True).start()
         labels = " and ".join(dbm.FLEET_GROUPS[g]["label"] for g in groups)
-        flash(f"Sending: {labels}, {'one e-mail each' if len(groups) > 1 else 'one e-mail'} to {', '.join(to)}"
+        flash(f"Sending: {labels}, in one e-mail, to {', '.join(to)}"
               + (f" (CC {', '.join(cc)})" if cc else "")
               + ". The result appears in the e-mail log on the Users tab.", "info")
         return redirect(request.referrer or url_for("dashboard"))
