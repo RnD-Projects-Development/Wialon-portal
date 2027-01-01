@@ -100,7 +100,7 @@ function render(d) {
   document.getElementById('bN').textContent = fmt(s.n); document.getElementById('bRes').textContent = d.bucket ? (d.bucket >= 60 ? d.bucket / 60 + ' min avg' : d.bucket + ' s avg') : 'raw samples';
   document.getElementById('generated').textContent = `${t.tractor_id} · ${fmtTs(d.from, 'dd MMM')} – ${fmtTs(d.to, 'dd MMM yyyy')}`;
   document.querySelectorAll('[data-s]').forEach(el => countUp(el, s[el.dataset.s] ?? 0, '', +(el.dataset.dec || 0)));
-  document.getElementById('oilRed').textContent = fmt(s.oil_red_n); document.getElementById('coolRed').textContent = fmt(s.coolant_red_n);
+  document.getElementById('oilRed').textContent = s.oil_n ? fmt(s.oil_red_n) : '—'; document.getElementById('coolRed').textContent = s.coolant_n ? fmt(s.coolant_red_n) : '—';
   const lastRow = d.data[d.data.length - 1] || {};
   document.getElementById('fuelNow').textContent = lastRow.fuel_pct == null ? '—' : fmt(lastRow.fuel_pct * 100); document.getElementById('fuelMin').textContent = fmt((s.min_fuel || 0) * 100); document.getElementById('fuelAvg').textContent = fmt((s.avg_fuel || 0) * 100);
   document.getElementById('peakZone').textContent = s.max_temp_pos == null ? '—' : zoneOf(s.max_temp_pos);
@@ -116,8 +116,8 @@ function render(d) {
   const lampPts = (k, base) => d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition ? (r[k] ? base + 0.8 : base + 0.8) : null, red: r.ignition && !r[k] }));
   mk('cIgn', { type: 'line', data: { datasets: [
       { label: 'Ignition', data: P('ignition').map(p => ({ x: p.x, y: p.y ? 0.8 : 0 })), borderColor: GOOD, backgroundColor: alpha(GOOD, .35), stepped: true, pointRadius: 0, borderWidth: 1, fill: 'origin' },
-      { label: 'Oil lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition && !r.oil_di ? 1.8 : null })), borderColor: CRIT, backgroundColor: alpha(CRIT, .6), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 1 } },
-      { label: 'Coolant lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.ignition && !r.coolant_di ? 2.8 : null })), borderColor: CRIT, backgroundColor: alpha(SERIES[1], .7), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 2 } }] },
+      { label: 'Oil lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.oil_red ? 1.8 : null })), borderColor: CRIT, backgroundColor: alpha(CRIT, .6), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 1 } },
+      { label: 'Coolant lamp', data: d.data.map(r => ({ x: DT.fromISO(r.ts, { zone: 'utc' }).toMillis(), y: r.coolant_red ? 2.8 : null })), borderColor: CRIT, backgroundColor: alpha(SERIES[1], .7), stepped: true, pointRadius: 0, borderWidth: 0, fill: { value: 2 } }] },
     options: { maintainAspectRatio: false, animation: false, parsing: false, spanGaps: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + c.dataset.label + (c.datasetIndex === 0 ? (c.parsed.y ? ': ON' : ': OFF') : ': RED (0 V)') } } },
       scales: { x: { type: 'time', grid: { display: false }, ticks: { maxTicksLimit: 12, maxRotation: 0 } }, y: { min: 0, max: 3, ticks: { stepSize: 1, callback: v => ({ 0: 'OFF', 1: 'ON', 2: 'OIL', 3: 'COOL' })[v] || '' }, grid: { color: GRID } } } } });
   line('cRpm', P('rpm'), SERIES[0], { label: 'RPM', dec: 0, min: 0, smax: 3000, max: d.bucket ? P('rpm_max') : null, lines: [[th.rpm.warn, WARN, 'warn ' + th.rpm.warn], [th.rpm.crit, CRIT, 'crit ' + th.rpm.crit]] });

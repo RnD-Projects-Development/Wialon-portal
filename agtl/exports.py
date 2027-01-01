@@ -84,7 +84,8 @@ def live_workbook(d, cols):
             v = t.get(k)
             if k == "ignition": v = "ON" if v else "OFF"
             elif k == "status": v = (v or "").upper()
-            elif k in ("oil_di", "coolant_di"): v = None if v is None else ("GREEN (12 V)" if v else "RED (0 V)")
+            elif k in ("oil_di", "coolant_di"): v = None if v is None else "GREEN (12 V)" if v else "RED (0 V)" if t[k[:-2] + "lamp"] == "red" else "0 V (engine not running)"
+            elif k == "fuel_pct": v = None if v is None else round(100 * v)
             elif k == "temp_zone": v = (v or "").upper()
             row.append(v)
         rows.append(row)

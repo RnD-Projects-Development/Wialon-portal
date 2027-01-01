@@ -308,6 +308,7 @@
 [data-theme="skillex"] .kpi .ring .track{stroke:#f1ebe3}
 [data-theme="skillex"] .kpi .ring .bar{stroke:var(--s1)}
 [data-theme="skillex"] .btn{border-radius:999px;background:#fff}
+[data-theme="skillex"] .btn.primary{background:var(--brand)}
 [data-theme="skillex"] .btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
 [data-theme="skillex"] .chip{border-radius:999px;background:#fff}
 [data-theme="skillex"] .pill.ok{background:#eef5e8;border-color:#d6e6c9;color:#4d7a35}

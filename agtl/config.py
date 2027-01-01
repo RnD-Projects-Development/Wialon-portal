@@ -29,9 +29,11 @@ ENGINE_GAP_MAX_SEC = int(_env("ENGINE_GAP_MAX_SEC", "900"))
 # Battery / temperature alerts open only if the condition still holds this long after it was first seen
 # (engine cranking drops the battery to ~9 V and makes the temperature sender read ~110 °C for a few seconds)
 ALERT_CONFIRM_SEC = int(_env("ALERT_CONFIRM_SEC", "60"))
-ALERT_CONFIRM_TYPES = {"battery", "temperature"}
+# Oil pressure needs a second reading (~30 s later): it is still building up in the first seconds after the start
+OIL_CONFIRM_SEC = int(_env("OIL_CONFIRM_SEC", "20"))
+ALERT_CONFIRM = {"battery": ALERT_CONFIRM_SEC, "temperature": ALERT_CONFIRM_SEC, "oil_pressure": OIL_CONFIRM_SEC}
 
-# API key for device / gateway pushes to /api/ingest (blank = open)
+# API key for device / gateway pushes to /api/ingest (blank = pushes are refused; the Wialon feed does not need it)
 INGEST_API_KEY = _env("INGEST_API_KEY", "")
 
 BRAND = {

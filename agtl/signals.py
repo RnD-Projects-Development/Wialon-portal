@@ -138,6 +138,23 @@ def rpm_from_hz(hz):
     return round((hz or 0) * HZ_TO_RPM)
 
 
+CHARGING_V = 13.5   # battery at or above this = the alternator is charging, so the engine runs
+
+
+def lamp_state(r: dict, key: str) -> str:
+    """Warning lamp for "oil_di" / "coolant_di": "red", "green" or "" (ignition off, or the tractor sends no such signal).
+    Oil pressure is always 0 with the key on and the engine stopped, so oil is red only when the engine runs
+    (RPM above 0, or the battery is charging in case the RPM sensor fails)."""
+    v = r.get(key)
+    if not r.get("ignition") or v is None:
+        return ""
+    if v:
+        return "green"
+    if key == "oil_di" and not ((r.get("rpm") or 0) > 0 or (r.get("battery") or 0) >= CHARGING_V):
+        return ""
+    return "red"
+
+
 def derive(r: dict) -> dict:
     """Fill derived fields on a raw reading dict (in place). Raw: ignition, alt_hz, temp_v, fuel_v, oil_di, coolant_di."""
     on = bool(r.get("ignition"))

@@ -112,6 +112,7 @@ const DIAL = {
 const TEMPZ = { zones: [[0, .30, 'white'], [.30, .80, 'green'], [.80, 1, 'red']], left: 'C', right: 'H', label: 'ENGINE TEMP', icon: W.ICON_TEMP, marks: [[.80, '105°']] };
 const FUELZ = { zones: [[0, TH.fuel.red_end, 'red'], [TH.fuel.red_end, 1, 'green']], left: 'E', right: 'F', label: 'FUEL', icon: W.ICON_FUEL, marks: [[.5, '½']] };
 
+const diTxt = v => v == null ? 'no signal' : v ? '12 V' : '0 V';
 const stOf = t => t.status === 'ok' ? (t.ignition ? 'ok' : 'stopped') : t.status;
 const tempLvl = t => !t.ignition ? 'off' : t.temp_pos >= TH.temp.red_pos ? 'crit' : t.temp_pos >= TH.temp.warn_pos ? 'warn' : 'ok';
 const fuelLvl = t => t.fuel_pct == null ? 'off' : t.fuel_pct < TH.fuel.reserve ? 'crit' : t.fuel_pct < TH.fuel.red_end ? 'warn' : 'ok';
@@ -150,12 +151,12 @@ function clusterSet(el, t) {
   W.ignitionSet(I('ignition').querySelector('svg'), ign); I('ignition').dataset.level = ign ? 'ok' : 'off';
   const bl = battLvl(t);
   W.lampsSet(I('lamps').querySelector('svg'), {
-    oil: !ign ? '' : t.oil_di ? 'green' : 'red',
-    coolant: !ign ? '' : t.coolant_di ? 'green' : 'red',
+    oil: off ? '' : t.oil_lamp,
+    coolant: off ? '' : t.coolant_lamp,
     battery: off ? '' : bl === 'crit' ? 'red' : bl === 'warn' ? 'amber' : (ign ? 'green' : ''),
     engine: off ? '' : (t.alerts || []).some(a => a.severity === 'critical') ? 'red' : (t.alerts || []).length ? 'amber' : (ign ? 'green' : ''),
   });
-  I('lamps').title = `Oil input ${t.oil_di ? '12 V' : '0 V'} · Coolant input ${t.coolant_di ? '12 V' : '0 V'} · Battery ${fmt(t.battery, 1)} V`;
+  I('lamps').title = `Oil input ${diTxt(t.oil_di)} · Coolant input ${diTxt(t.coolant_di)} · Battery ${fmt(t.battery, 1)} V`;
   W.hourMeterSet(I('hours').querySelector('svg'), t.hours); I('hours').querySelector('.bv').textContent = fmt(t.battery, 1) + ' V'; I('hours').querySelector('.eh').textContent = fmt(t.engine_hours_today, 1) + ' h';
   el.querySelector('.tc-alerts').innerHTML = (t.alerts || []).map(a => `<span class="${a.severity}">${a.message}</span>`).join('');
   el.querySelector('.pos').textContent = t.lat ? `${t.lat.toFixed(4)}, ${t.lng.toFixed(4)}` : '';
@@ -201,7 +202,7 @@ function renderTable(rows) {
       <td class="c" title="${ign ? fmt(t.rpm) + ' rpm · ' + fmt(t.alt_hz) + ' Hz' : 'Engine off'}"><span class="gcell">${W.miniDial(ign ? t.rpm : null, MINI_RPM, rl, ign ? fmt(t.rpm) : '—')}</span></td>
       <td class="c" title="${t.temp_c != null ? fmt(t.temp_c, 1) + ' °C' : ign ? 'Zone ' + (t.temp_zone || '').toUpperCase() + ' · ' + fmt(t.temp_v, 2) + ' V' : 'Engine off'}"><span class="gcell">${W.zoneBar(t.temp_c != null || ign ? t.temp_pos : null, [[0, .3, 'white'], [.3, .8, 'green'], [.8, 1, 'red']], tl, 'C', 'H')}</span></td>
       <td class="c" title="${t.fuel_pct == null ? '' : (t.fuel_l != null ? fmt(t.fuel_l, 1) + ' L · ' : '') + fmt(t.fuel_pct * 100) + '%'}"><span class="gcell">${W.zoneBar(off && t.fuel_l == null ? null : t.fuel_pct, [[0, TH.fuel.red_end, 'red'], [TH.fuel.red_end, 1, 'green']], fl, 'E', 'F')}</span></td>
-      <td class="c"><span class="gcell">${W.lampDot('oil', !ign ? '' : t.oil_di ? 'green' : 'red', 'Oil pressure input ' + (t.oil_di ? '12 V' : '0 V'))}${W.lampDot('coolant', !ign ? '' : t.coolant_di ? 'green' : 'red', 'Coolant level input ' + (t.coolant_di ? '12 V' : '0 V'))}</span></td>
+      <td class="c"><span class="gcell">${W.lampDot('oil', off ? '' : t.oil_lamp, 'Oil pressure input ' + diTxt(t.oil_di))}${W.lampDot('coolant', off ? '' : t.coolant_lamp, 'Coolant level input ' + diTxt(t.coolant_di))}</span></td>
       <td class="c"><span class="gcell">${W.miniBattery(off ? null : t.battery, bl, ign && t.battery >= 13)}</span></td>
       <td class="c" title="${off ? 'No data' : fmt(t.speed) + ' km/h (GPS)'}"><span class="gcell">${W.miniDial(off ? null : t.speed, MINI_SPD, sl, '')}</span></td>
       <td class="c"><span class="gcell stack">${W.miniLcd(off || t.hours == null ? '-----.-' : (Math.floor(t.hours * 10) / 10).toFixed(1).padStart(7, '0'))}<span class="gv"><small>today ${fmt(t.engine_hours_today, 1)} h</small></span></span></td>

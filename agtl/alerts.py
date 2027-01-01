@@ -1,6 +1,8 @@
 """Alert engine — evaluates one (derived) reading against the AGTL signal spec + thresholds."""
 from datetime import datetime
 
+from .signals import lamp_state
+
 ALERT_META = {
     "temperature":   {"label": "Engine Temperature", "icon": "🌡"},
     "oil_pressure":  {"label": "Oil Pressure Lamp",  "icon": "🛢"},
@@ -23,9 +25,9 @@ def evaluate(r: dict, th: dict) -> list:
             out.append({"type": "temperature", "severity": "critical", "value": r.get("temp_v"), "message": "Temperature in RED zone (≥105 °C)"})
         elif pos >= th["temp"]["warn_pos"]:
             out.append({"type": "temperature", "severity": "warning", "value": r.get("temp_v"), "message": "Temperature approaching RED zone"})
-    if ign and r.get("oil_di") is not None and not r["oil_di"]:
+    if lamp_state(r, "oil_di") == "red":
         out.append({"type": "oil_pressure", "severity": "critical", "value": 0, "message": "Oil pressure lamp RED (0 V input)"})
-    if ign and r.get("coolant_di") is not None and not r["coolant_di"]:
+    if lamp_state(r, "coolant_di") == "red":
         out.append({"type": "coolant_level", "severity": "critical", "value": 0, "message": "Coolant level lamp RED (0 V input)"})
     pct = r.get("fuel_pct")
     if pct is not None and pct < th["fuel"]["reserve"]:

@@ -9,6 +9,7 @@ Export: /export/live.(csv|xlsx)  /export/history.(csv|xlsx)  /export/alerts.(csv
 from __future__ import annotations
 
 import csv
+import hmac
 import io
 import logging
 import sqlite3
@@ -122,9 +123,9 @@ def _escalate(c, ts, alert_id, a, pending):
     row = c.execute("SELECT severity FROM alerts WHERE id=?", (alert_id,)).fetchone()
     if row is None or row["severity"] == "critical":
         return
-    if a["type"] in config.ALERT_CONFIRM_TYPES:
+    if a["type"] in config.ALERT_CONFIRM:
         first = pending.setdefault(a["type"] + ":critical", ts)
-        if (datetime.fromisoformat(ts) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM_SEC:
+        if (datetime.fromisoformat(ts) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM[a["type"]]:
             return
     c.execute("UPDATE alerts SET severity=?, message=?, value=?, acknowledged=0 WHERE id=?",
               (a["severity"], a["message"], a["value"], alert_id))
@@ -160,11 +161,11 @@ def ingest(c, r: dict, run_alerts: bool = True):
                 _escalate(c, r["ts"], opened[t], a, pending)
                 continue
             started = r["ts"]
-            if t in config.ALERT_CONFIRM_TYPES:
-                # must still hold ALERT_CONFIRM_SEC after it was first seen: the voltage dip and the temperature
+            if t in config.ALERT_CONFIRM:
+                # must still hold for its confirm time after it was first seen: the voltage dip and the temperature
                 # sender's jump while the engine cranks last only seconds and must not raise an alert
                 first = pending.setdefault(t, r["ts"])
-                if (datetime.fromisoformat(r["ts"]) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM_SEC:
+                if (datetime.fromisoformat(r["ts"]) - datetime.fromisoformat(first)).total_seconds() < config.ALERT_CONFIRM[t]:
                     continue
                 started = pending.pop(t)
             cur = c.execute("INSERT INTO alerts(tractor_id, type, severity, message, value, started_at) VALUES (?,?,?,?,?,?)",
@@ -302,6 +303,7 @@ def _latest_rows(db):
             if f:
                 d.update(fuel_l=f["fuel_l"], fuel_pct=f["fuel_pct"], fuel_zone=f["fuel_zone"], fuel_ts=f["ts"])
         d["status"], d["alerts"], d["age_sec"] = status_of(d, config.THRESHOLDS, now, config.OFFLINE_AFTER_SEC, config.OFFLINE_PARKED_SEC)
+        d["oil_lamp"], d["coolant_lamp"] = signals.lamp_state(d, "oil_di"), signals.lamp_state(d, "coolant_di")
         out.append(d)
     return out
 
@@ -384,8 +386,9 @@ def compute_live(args):
     recent = [dict(a) for a in recent if a["tractor_id"] in ids][:40]
     today_list = [a for a in db.execute("SELECT tractor_id, type, severity FROM alerts WHERE started_at >= ? AND type <> 'offline'",
                                         (day_start,)).fetchall() if a["tractor_id"] in ids]
-    alerts_today = db.execute("SELECT type, severity, COUNT(*) n FROM alerts WHERE started_at >= ? GROUP BY type, severity",
-                              (day_start,)).fetchall()
+    alerts_today = {}   # per type and severity, for the tractors in view
+    for a in today_list:
+        alerts_today[a["type"], a["severity"]] = alerts_today.get((a["type"], a["severity"]), 0) + 1
 
     def avg(key, src):
         v = [x[key] for x in src if x.get(key) is not None]
@@ -417,8 +420,8 @@ def compute_live(args):
         "temp_red": sum(1 for r in running if (r.get("temp_pos") or 0) >= config.THRESHOLDS["temp"]["red_pos"]),
         "temp_warn": sum(1 for r in running if config.THRESHOLDS["temp"]["warn_pos"] <= (r.get("temp_pos") or 0) < config.THRESHOLDS["temp"]["red_pos"]),
         "temp_zones": {z: sum(1 for r in running if r.get("temp_zone") == z) for z in ("white", "green", "red")},
-        "oil_red": sum(1 for r in running if r.get("oil_di") == 0),
-        "coolant_red": sum(1 for r in running if r.get("coolant_di") == 0),
+        "oil_red": sum(1 for r in running if r["oil_lamp"] == "red"),
+        "coolant_red": sum(1 for r in running if r["coolant_lamp"] == "red"),
         "fuel_reserve": sum(1 for r in rows if r["status"] != "offline" and r.get("fuel_pct") is not None and r["fuel_pct"] < config.THRESHOLDS["fuel"]["reserve"]),
         "low_batt": sum(1 for r in rows if any(a["type"] == "battery" for a in r["alerts"])),
         "overspeed": sum(1 for r in rows if any(a["type"] == "speed" for a in r["alerts"])),
@@ -427,7 +430,7 @@ def compute_live(args):
         "hour_meter_total": round(sum((r.get("hours") or 0) for r in rows), 1),
         "rpm_bands": rpm_bands,
         "fuel_bands": [sum(1 for r in rows if r["status"] != "offline" and r.get("fuel_pct") is not None and lo <= r["fuel_pct"] * 100 < hi) for lo, hi in ((0, 10), (10, 34), (34, 50), (50, 75), (75, 101))],
-        "alerts_today": [dict(a) for a in alerts_today],
+        "alerts_today": [{"type": t, "severity": sev, "n": n} for (t, sev), n in alerts_today.items()],
         # alerts raised today (open or already ended) for the tractors in view: most last only a minute or two,
         # so "Active Alerts" alone is usually 0
         "alerts_today_n": len(today_list),
@@ -482,12 +485,36 @@ def _range(args):
     return from_, to_
 
 
+def _epoch(ts):
+    return (datetime.fromisoformat(ts) - datetime(1970, 1, 1)).total_seconds()
+
+
+def _lamp_red(db, tid, from_, to_):
+    """Times at which the oil / coolant warning was really on, and how many. Same rules as the alerts: see
+    signals.lamp_state; an oil reading counts only when it holds OIL_CONFIRM_SEC (not the first second of a start)."""
+    rows = [dict(r) for r in db.execute("""SELECT ts, ignition, rpm, battery, oil_di, coolant_di FROM telemetry
+                                           WHERE tractor_id=? AND ts BETWEEN ? AND ? ORDER BY ts""", (tid, from_, to_))]
+    out = {}
+    for key, name, hold in (("oil_di", "oil_red", config.OIL_CONFIRM_SEC), ("coolant_di", "coolant_red", 0)):
+        times, run = [], []
+        for r in rows + [{}]:
+            if r and signals.lamp_state(r, key) == "red":
+                run.append(r["ts"])
+                continue
+            if run and _epoch(run[-1]) - _epoch(run[0]) >= hold:
+                times += run
+            run = []
+        out[name] = times
+    return out, {k: len(v) for k, v in out.items()}
+
+
 def compute_history(tid, args):
     db = get_db()
     from_, to_ = _range(args)
     span = max(1, (datetime.fromisoformat(to_) - datetime.fromisoformat(from_)).total_seconds())
-    bucket = int(args.get("bucket") or 0)
-    if not bucket:
+    raw_rows = args.get("bucket") == "raw"      # every stored reading, whatever the period
+    bucket = 0 if raw_rows else int(args.get("bucket") or 0)
+    if not bucket and not raw_rows:
         bucket = 0 if span <= 6 * 3600 else 120 if span <= 24 * 3600 else 600 if span <= 3 * 86400 else 1800
     if bucket:
         rows = db.execute(f"""
@@ -504,6 +531,11 @@ def compute_history(tid, args):
                                     battery, speed, lat, lng, hours, temp_c, fuel_l
                              FROM telemetry WHERE tractor_id=? AND ts BETWEEN ? AND ? ORDER BY ts""", (tid, from_, to_)).fetchall()
     data = [dict(r) for r in rows]
+    red_ts, red_n = _lamp_red(db, tid, from_, to_)
+    for k, times in red_ts.items():
+        marks = {int(_epoch(t) // bucket) for t in times} if bucket else set(times)
+        for d in data:
+            d[k] = (int(_epoch(d["ts"]) // bucket) if bucket else d["ts"]) in marks
     for d in data:
         for k in ("rpm", "alt_hz", "temp_v", "temp_pos", "temp_pos_max", "fuel_v", "fuel_pct", "battery", "speed", "temp_c", "temp_c_max", "fuel_l"):
             if d.get(k) is not None:
@@ -514,14 +546,14 @@ def compute_history(tid, args):
                AVG(CASE WHEN ignition=1 THEN rpm END) avg_rpm, MAX(rpm) max_rpm,
                AVG(CASE WHEN ignition=1 THEN temp_pos END) avg_temp_pos, MAX(CASE WHEN ignition=1 THEN temp_pos END) max_temp_pos,
                SUM(CASE WHEN ignition=1 AND temp_pos>=0.8 THEN 1 ELSE 0 END) red_n,
-               SUM(CASE WHEN ignition=1 AND oil_di=0 THEN 1 ELSE 0 END) oil_red_n,
-               SUM(CASE WHEN ignition=1 AND coolant_di=0 THEN 1 ELSE 0 END) coolant_red_n,
+               COUNT(oil_di) oil_n, COUNT(coolant_di) coolant_n,
                MIN(fuel_pct) min_fuel, AVG(fuel_pct) avg_fuel,
                MIN(battery) min_batt, AVG(battery) avg_batt,
                MAX(speed) max_speed, AVG(CASE WHEN ignition=1 AND speed>0.5 THEN speed END) avg_speed,
                SUM(CASE WHEN ignition=1 AND speed<=0.5 THEN 1 ELSE 0 END) idle_n,
                MIN(odo) odo0, MAX(odo) odo1, MIN(hours) h0, MAX(hours) h1
         FROM telemetry WHERE tractor_id=? AND ts BETWEEN ? AND ?""", (tid, from_, to_)).fetchone())
+    s["oil_red_n"], s["coolant_red_n"] = red_n["oil_red"], red_n["coolant_red"]
     # engine / idle hours: actual ignition-on time in the window (time-weighted), also split per UTC day
     t_from, t_to = datetime.fromisoformat(from_), datetime.fromisoformat(to_)
     on_sec = idle_sec = 0.0
@@ -674,10 +706,10 @@ def api_ack(aid):
 # --------------------------------------------------------------------------- device ingest
 @app.route("/api/ingest", methods=["POST"])
 def api_ingest():
-    """Gateway / tracker push. JSON object or list. Header X-API-Key when INGEST_API_KEY is set.
+    """Gateway / tracker push. JSON object or list. Header X-API-Key must equal INGEST_API_KEY; without a configured key every push is refused.
     Raw signals: ignition (0/1), alt_hz, temp_v, fuel_v, oil_di (0/1 or volts), coolant_di (0/1 or volts), battery, speed, lat, lng, odo.
     rpm / hours are derived if absent."""
-    if config.INGEST_API_KEY and request.headers.get("X-API-Key") != config.INGEST_API_KEY:
+    if not config.INGEST_API_KEY or not hmac.compare_digest(request.headers.get("X-API-Key", "").encode(), config.INGEST_API_KEY.encode()):
         return jsonify({"error": "bad api key"}), 403
     payload = request.get_json(force=True, silent=True)
     if payload is None:
@@ -748,7 +780,7 @@ def export_live_xlsx():
 @app.route("/export/history.csv")
 @login_required
 def export_history_csv():
-    d = compute_history(_require_tractor(), dict(request.args, bucket="0"))
+    d = compute_history(_require_tractor(), dict(request.args, bucket="raw"))
     return _csv(d["data"], [h for _, h in HIST_COLS], [k for k, _ in HIST_COLS], f"AGTL_{d['tractor']['tractor_id']}_History")
 
 
