@@ -32,6 +32,7 @@ import re
 import time
 import threading
 import functools
+import mimetypes
 from collections import deque
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -54,7 +55,7 @@ if JWT_ALGORITHM not in ("HS256", "HS384", "HS512"):
 JWT_EXPIRE_MINUTES = int(os.environ.get("JWT_EXPIRE_MINUTES") or 1440)
 COOKIE_SECURE = (os.environ.get("AUTH_COOKIE_SECURE") or "true").strip().lower() != "false"
 TRUST_PROXY = (os.environ.get("AUTH_TRUST_PROXY") or "").strip().lower() == "true"
-MIN_PASSWORD_LENGTH = 6
+MIN_PASSWORD_LENGTH = 12    # checked when a password is set, never at sign-in: older ones keep working
 ACCOUNT_CACHE_SEC = 30      # how long a request may reuse an account lookup instead of asking Supabase
 
 # reachable without a session
@@ -111,6 +112,32 @@ def verify_password(password, password_hash):
         return pbkdf2_sha256.verify(password, password_hash)
     except (ValueError, TypeError):
         return False
+
+
+# what people type to get past a length rule; compared with case, spaces and punctuation removed
+COMMON_PASSWORDS = {
+    "password1234", "password12345", "password123456", "passwordpassword", "123456789012", "1234567890123",
+    "12345678901234", "1234567890123456", "123456123456", "qwertyuiop12", "qwertyuiop123", "qwertyuiopasdf",
+    "qwerty123456", "1q2w3e4r5t6y", "administrator", "administrator1", "administrator123", "admin1234567",
+    "admin12345678", "adminadminadmin", "adminpassword", "changeme1234", "changemenow123", "welcome12345",
+    "welcome123456", "letmein12345", "iloveyou1234", "pakistan1234", "pakistan12345", "trakker12345",
+    "tpltrakker123", "tpltrakker1234",
+}
+
+
+def password_problem(password, username=""):
+    """Why a new password is not acceptable, as a sentence to show, or None when it is fine."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+    if len(set(password)) < 5:
+        return "Password repeats too few characters."
+    plain = re.sub(r"[\W_]", "", password.lower())
+    if plain in COMMON_PASSWORDS:
+        return "That password is too common."
+    name = re.sub(r"[\W_]", "", str(username or "").lower())
+    if name and name in plain:
+        return "Password must not contain the username."
+    return None
 
 
 # verified against when no account matches, so an unknown username costs the same time as a known one
@@ -285,6 +312,49 @@ def _client_ip():
     return request.remote_addr or "-"
 
 
+def _log_refused(reason, account=None):
+    """One line in the server log per refused sign-in. Names only a real account: what was typed for an
+    unknown one is left out, because people type passwords into the username box by mistake."""
+    who = account["username"] if account else "-"
+    print(f"[Auth] {_now().isoformat(timespec='seconds')} sign-in refused: {reason}, account={who}, ip={_client_ip()!r}",
+          flush=True)
+
+
+# --------------------------------------------------------------------------- response headers
+
+SECURITY_HEADERS = [
+    ("X-Frame-Options", "SAMEORIGIN"),                       # no other site may show these pages in a frame
+    ("Content-Security-Policy", "frame-ancestors 'self'"),   # the same rule, for current browsers
+    ("X-Content-Type-Options", "nosniff"),                   # a file is only ever what its type says
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),  # other sites see our address, not the page
+]
+
+
+def security_headers(wsgi_app):
+    """Wraps the whole site, so the mounted apps (FFC, TCS trips, AGTL) get the headers as well. A header
+    a response already carries is left as it is.
+
+    HTML pages are also marked no-store, so Back after signing out or switching accounts asks the server
+    instead of showing the last account's page from the browser's cache. Only pages: report data keeps its
+    "no-cache" and ETag (send_cached, TCS trips' /api/data), so an unchanged report still costs a 304 and
+    the gate still checks the account before the browser may reuse its copy. Static files are untouched."""
+    # Python on Windows takes file types from the registry, where another program may have made .js
+    # text/plain; with nosniff the browser would then refuse the script
+    mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
+
+    def wrapped(environ, start_response):
+        def start(status, headers, exc_info=None):
+            have = {name.lower() for name, _ in headers}
+            headers = list(headers) + [h for h in SECURITY_HEADERS if h[0].lower() not in have]
+            kind = next((v for n, v in headers if n.lower() == "content-type"), "")
+            if kind.lower().startswith("text/html") and "cache-control" not in have:
+                headers.append(("Cache-Control", "no-store"))
+            return start_response(status, headers, exc_info)
+        return wsgi_app(environ, start)
+    return wrapped
+
+
 # --------------------------------------------------------------------------- the gate
 
 def path_client(path):
@@ -369,6 +439,7 @@ def api_login():
 
     if not LIMITER.hit(("login-ip", _client_ip()), *LOGIN_LIMIT_PER_IP) or \
        not LIMITER.hit(("login-id", value.lower()), *LOGIN_LIMIT_PER_IDENTIFIER):
+        _log_refused("too many attempts")
         return _deny(429, "Too many sign-in attempts. Please wait a minute and try again.")
 
     if not value or not password:
@@ -382,10 +453,12 @@ def api_login():
 
     # Same work and same answer whether the account is missing or the password is wrong
     if not verify_password(password, account["password_hash"] if account else _DUMMY_HASH) or not account:
+        _log_refused("wrong password" if account else "unknown account", account)
         return _deny(401, "Invalid credentials")
 
     if account.get("client") not in CLIENTS:
         # a real account, but no portal it can open: no session, so it can never loop between pages
+        _log_refused("no portal assigned", account)
         return _deny(403, "This account has no portal assigned. Please contact the administrator.")
 
     try:
@@ -502,6 +575,13 @@ PAGE_SCRIPT = r"""
     if (res.status === 401) window.location.href = '/login';
     return res;
   };
+  // A page the browser kept whole in memory (Back / Forward) comes back without asking the server, and may
+  // be another account's: hide it and load it afresh, so the server decides what this account sees.
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    document.documentElement.style.visibility = 'hidden';
+    window.location.reload();
+  });
   window.portalSignOut = function () {
     // never let the network call hold the person on the page
     nativeFetch('/api/logout', { method: 'POST' }).catch(() => {}).finally(() => { window.location.href = '/login'; });

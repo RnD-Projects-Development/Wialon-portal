@@ -18,10 +18,11 @@ import sys
 import auth
 
 
-def _ask_password():
+def _ask_password(username):
     password = getpass.getpass("Password: ")
-    if len(password) < auth.MIN_PASSWORD_LENGTH:
-        sys.exit(f"Password must be at least {auth.MIN_PASSWORD_LENGTH} characters.")
+    problem = auth.password_problem(password, username)
+    if problem:
+        sys.exit(problem)
     if getpass.getpass("Confirm password: ") != password:
         sys.exit("Passwords do not match.")
     return password
@@ -44,7 +45,7 @@ def main():
     if a.reset_password:
         if not existing:
             sys.exit(f"No account named {username}.")
-        auth.STORE.set_password(existing["id"], auth.hash_password(_ask_password()))
+        auth.STORE.set_password(existing["id"], auth.hash_password(_ask_password(existing["username"])))
         print(f"Password updated for {existing['username']}. Other devices are signed out.")
         return
 
@@ -61,7 +62,7 @@ def main():
 
     row = auth.STORE.create({
         "username": username, "email": email, "name": a.name.strip(), "client": a.client,
-        "password_hash": auth.hash_password(_ask_password()),
+        "password_hash": auth.hash_password(_ask_password(username)),
     })
     print(f"Created {row['username']} ({row['client']}) - id {row['id']}")
 

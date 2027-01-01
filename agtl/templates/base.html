@@ -146,6 +146,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 {% block head %}{% endblock %}
+<script src="/auth.js"></script>
 </head>
 <body>
 {% set _nm = (user or '?').replace('_', ' ').split() %}

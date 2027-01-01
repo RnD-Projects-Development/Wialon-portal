@@ -6,6 +6,8 @@ touches the network or starts app.py's background jobs.
   python -m unittest test_auth -v      (or: pytest test_auth.py)
 """
 
+import contextlib
+import io
 import os
 import time
 import unittest
@@ -15,7 +17,8 @@ from datetime import datetime, timedelta, timezone
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-" + "x" * 32)
 
 import jwt
-from flask import Flask, abort
+from flask import Flask, abort, jsonify, request
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
 import auth
 
@@ -112,6 +115,67 @@ class AuthTests(unittest.TestCase):
         r = self.login("hiba.uni", "secret123")
         self.assertEqual(r.status_code, 429)
         self.assertIn("detail", r.get_json())
+
+    # ---- refused sign-ins in the log, new-password rules, response headers
+
+    def test_refused_sign_ins_are_logged_without_what_was_typed(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.login("Hiba.Uni", "typed-pass-1")
+            self.login("typed-name", "typed-pass-2")
+            for _ in range(auth.LOGIN_LIMIT_PER_IDENTIFIER[0]):
+                self.login("Hiba.Uni", "typed-pass-1")
+        log = out.getvalue()
+        self.assertIn("wrong password, account=Hiba.Uni", log)
+        self.assertIn("unknown account, account=-", log)
+        self.assertIn("too many attempts", log)
+        self.assertNotIn("typed-", log)
+
+    def test_new_password_rules(self):
+        for bad in ("short1", "elevenchars", "aaaaaaaaaaaaaa", "Password-1234", "my-hiba.uni-login-9"):
+            self.assertTrue(auth.password_problem(bad, "Hiba.Uni"), bad)
+        self.assertIsNone(auth.password_problem("copper lantern 48 river", "Hiba.Uni"))
+
+    def test_short_existing_password_still_signs_in(self):
+        self.store.add("old_user", "abc123", "tcs")
+        self.assertEqual(self.login("old_user", "abc123").status_code, 200)
+
+    def test_security_headers_cover_mounted_apps_and_keep_existing_ones(self):
+        mounted = Flask("mounted")
+        mounted.add_url_rule("/", "home", lambda: ("ok", 200, {"X-Frame-Options": "DENY"}))
+        app = make_app()
+        app.wsgi_app = auth.security_headers(DispatcherMiddleware(app.wsgi_app, {"/mounted": mounted}))
+        client = app.test_client()
+        r = client.get("/login")
+        for name, value in auth.SECURITY_HEADERS:
+            self.assertEqual(r.headers.getlist(name), [value])
+        r = client.get("/mounted/")
+        self.assertEqual(r.headers.getlist("X-Frame-Options"), ["DENY"])
+        self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
+
+    def test_pages_are_not_kept_but_data_and_files_still_are(self):
+        app = make_app()
+        app.add_url_rule("/page", "page", lambda: "<p>fleet</p>")
+
+        def data():
+            r = jsonify(rows=[1, 2])
+            r.headers["Cache-Control"] = "private, no-cache"
+            r.set_etag("v1")
+            return r.make_conditional(request)
+        app.add_url_rule("/api/data", "data", data)
+        app.wsgi_app = auth.security_headers(app.wsgi_app)
+        client = app.test_client()
+        self.login("Hiba.Uni", "secret123", client=client)
+        self.assertEqual(client.get("/page").headers["Cache-Control"], "no-store")
+        self.assertNotIn("no-store", client.get("/auth.js").headers.get("Cache-Control", ""))
+        r = client.get("/api/data")
+        self.assertEqual(r.headers["Cache-Control"], "private, no-cache")
+        again = {"If-None-Match": r.headers["ETag"]}
+        r = client.get("/api/data", headers=again)
+        self.assertEqual((r.status_code, r.data), (304, b""))          # unchanged: nothing is sent again
+        self.login("tcs_ops", "tcspass1", client=client)               # another organisation signs in
+        self.assertEqual(client.get("/api/data", headers=again).status_code, 403)
+        self.assertEqual(client.get("/page").headers["Location"], "/tcs")
 
     # ---- the gate
 

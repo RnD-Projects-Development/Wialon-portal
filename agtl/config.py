@@ -31,10 +31,6 @@ ENGINE_GAP_MAX_SEC = int(_env("ENGINE_GAP_MAX_SEC", "900"))
 ALERT_CONFIRM_SEC = int(_env("ALERT_CONFIRM_SEC", "60"))
 ALERT_CONFIRM_TYPES = {"battery", "temperature"}
 
-# single operator login (replace with AD / SSO in production)
-LOGIN_USER = _env("LOGIN_USER", "agtl")
-LOGIN_PASSWORD = _env("LOGIN_PASSWORD", "agtl123")
-
 # API key for device / gateway pushes to /api/ingest (blank = open)
 INGEST_API_KEY = _env("INGEST_API_KEY", "")
 

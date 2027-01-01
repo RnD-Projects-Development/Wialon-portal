@@ -1,6 +1,6 @@
 """
 AGTL Tractor Telemetry Dashboard — Flask + SQLite
-Run:  python app.py   ->  http://127.0.0.1:5000   (login: agtl / agtl123)
+Run:  python app.py   ->  http://127.0.0.1:5000   (sign-in: the portal's)
 
 Pages : Live Fleet (multi-tractor), Tractor Detail / Historical Analytics, Alert Log
 APIs  : /api/live  /api/history  /api/alerts  /api/tractor/<id>  POST /api/ingest

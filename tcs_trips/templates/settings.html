@@ -32,7 +32,7 @@ td input{width:110px}code{background:var(--card-2);padding:1px 5px;border-radius
     <div><label>Customer name</label><input type="text" name="customer_name" value="{{ s.customer_name }}" required></div>
     <div><label>Customer unit / department</label><input type="text" name="customer_unit" value="{{ s.customer_unit }}" placeholder="e.g. Line-Haul Operations"></div>
     <div><label>Report title</label><input type="text" name="report_title" value="{{ s.report_title }}"></div>
-    <div><label>Customer logo (PNG / SVG / JPG, max 4 MB)</label><input type="file" name="customer_logo" accept=".png,.jpg,.jpeg,.svg,.webp">
+    <div><label>Customer logo (PNG / JPG / WebP, max 4 MB)</label><input type="file" name="customer_logo" accept=".png,.jpg,.jpeg,.webp">
       {% if s.customer_logo %}<img class="logo-prev" src="{{ url_for('static', filename=s.customer_logo) }}" alt="logo"><div class="chk"><input type="checkbox" name="remove_logo" id="rm"><label for="rm" style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-2)">Remove customer logo</label></div>{% else %}<div class="hint" style="margin-top:6px">No logo uploaded: customer name is shown as text.</div>{% endif %}
     </div>
   </div>

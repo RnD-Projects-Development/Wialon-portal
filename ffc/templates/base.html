@@ -9,6 +9,7 @@
   <link href="{{ asset('css/app.css') }}" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/tpl-logo.svg') }}">
   {% block head %}{% endblock %}
+<script src="/auth.js"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {# The portal's side menu (theme.side_menu + SIDE_RAIL via theme.rail_kit), as on every portal page: a rail of

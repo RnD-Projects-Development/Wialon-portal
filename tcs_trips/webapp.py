@@ -26,7 +26,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = feed.DB_PATH          # wialon_output/tcs/tcs_trips.db unless TCS_TRIPS_DB is set
 CLIENT = "tcs"   # the portal account client that may open this report
 LOGO_DIR = os.path.join(BASE, "static", "logos")
-ALLOWED = {"png", "jpg", "jpeg", "svg", "webp"}
+ALLOWED = {"png", "jpg", "jpeg", "webp"}   # not svg: it can carry scripts
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024

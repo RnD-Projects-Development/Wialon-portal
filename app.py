@@ -3964,6 +3964,10 @@ except Exception as e:  # noqa: BLE001 - the rest of the portal still serves whe
     print(f"[AGTL] not started: {e}")
 
 
+# Last, outside every mounted app, so all of them send the security headers (auth.py)
+app.wsgi_app = auth.security_headers(app.wsgi_app)
+
+
 @app.route(agtl.URL_PREFIX, defaults={"rest": ""})
 @app.route(agtl.URL_PREFIX + "/<path:rest>")
 def agtl_unavailable(rest):
